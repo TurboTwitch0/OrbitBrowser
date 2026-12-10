@@ -119,6 +119,14 @@
 .or-recall-hint { color: #a7b3ca; font-size: 11px; }
 .orbit-results :is(.or-reveal-button, .or-inline-citation) { min-height: 32px; color: #bbcbdf !important; font-size: 11px !important; }
 .or-market-proxy { margin: 10px 0 0; font-size: 11px; color: #b2c1d2; }
+.or-market-headlines { margin-top: 18px; }
+.or-market-headlines h3 { margin: 0 0 7px; font-size: 13px; font-weight: 630; color: #dbe3ed; }
+.or-market-headlines ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.or-market-headlines button { display: flex; align-items: center; justify-content: space-between; gap: 9px; width: 100%; padding: 8px 10px; border: 1px solid #aac3d62e; border-radius: 7px; background: #2334494a; text-align: start; }
+.or-market-headlines button:hover { border-color: #91d3bd7d; background: #31455d69; }
+.or-market-headlines :is(strong, small) { display: block; color: #d7e4ed; font-size: 12px; line-height: 1.4; }
+.or-market-headlines small { margin-top: 2px; color: #a7b8ca; font-size: 11px; }
+.or-market-headlines svg { flex-shrink: 0; color: #a4cabf; }
 @container (max-width: 480px) {
   .or-source-grid { grid-template-columns: 1fr; }
   .or-data-footer { flex-wrap: wrap; }

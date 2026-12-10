@@ -75,6 +75,13 @@ test('Auto market orchestration validates daily data and cites observed closing 
   assert.match(result.sources[0].excerpt, /104 USD on 2026-12-08/); assert.match(result.sources[0].excerpt, /daily closing/);
 });
 
+test('market context presents valid dated headlines without treating them as price causes', async () => {
+  const headline = { title: 'Apple announces quarterly results', publisher: 'Apple', url: 'https://www.apple.com/newsroom/', publishedAt: '2026-12-08T21:00:00Z' };
+  const result = await dispatchOrbitPrompt('AAPL daily update', { fetchMarket: async () => ({ ...market, headlines: [headline, { ...headline, url: 'http://example.com' }] }) });
+  assert.deepEqual(result.market.headlines, [headline]);
+  assert.doesNotMatch(result.text, /because|caused/i);
+});
+
 test('invalid market data and failed provider requests cannot become successful charts', async () => {
   for (const data of [{ ...market, symbol: 'MSFT' }, { ...market, rows: [] }, { ...market, rows: [{ ...market.rows[0], close: NaN }] }]) {
     const result = await dispatchOrbitPrompt('AAPL', { fetchMarket: async () => data });

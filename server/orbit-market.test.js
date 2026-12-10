@@ -11,13 +11,13 @@ const chart = (symbol, rows, metadata = {}) => ({
 });
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 const session = day => Date.UTC(2025, 8, day, 14) / 1000;
-async function call(fetcher, url = '/api/orbit-market?symbol=AAPL', method = 'GET') {
+async function call(fetcher, url = '/api/orbit-market?symbol=AAPL', method = 'GET', newsFetcher = null) {
   const headers = new Map();
   const response = {
     setHeader(name, value) { headers.set(name.toLowerCase(), value); },
     end(value) { this.body = JSON.parse(value); },
   };
-  await createOrbitMarketHandler({ fetcher })({ url, method }, response);
+  await createOrbitMarketHandler({ fetcher, newsFetcher })({ url, method }, response);
   return { status: response.statusCode, headers, body: response.body };
 }
 
@@ -99,5 +99,62 @@ test('unknown ticker, network failure, HTML error and oversized feed have clear 
     assert.equal(result.status, 503);
     assert.equal(result.headers.get('cache-control'), 'no-store');
     assert.doesNotMatch(result.body.error, /private|upstream/i);
+  }
+});
+
+test('market news uses the fixed ticker search and returns bounded factual headline links only', async () => {
+  const story = (title, slug, attributes = {}) => ({
+    title,
+    link: `https://finance.yahoo.com/markets/stocks/articles/${slug}.html?track=test#item`,
+    publisher: 'Example Wire',
+    providerPublishTime: session(2),
+    relatedTickers: ['AAPL'],
+    ...attributes,
+  });
+  const stories = [
+    story('Apple is one of the best stocks to buy', 'stock-pick'),
+    story('Cintas files annual results', 'unrelated', { relatedTickers: ['CTAS', 'AAPL'] }),
+    story('Apple announces a recall', 'non-https', { link: 'http://finance.yahoo.com/news/notice.html' }),
+    story('Apple announces a recall', 'private-url', { link: 'https://127.0.0.1/news/notice.html' }),
+    story('Apple reports earnings', 'earnings'),
+    story('Apple reports earnings', 'same-title'),
+    story('Apple updates board members', 'earnings'),
+    story('Court hears a filing from Apple', 'court', { providerPublishTime: session(3) }),
+    story('Apple announces a supply contract', 'contract'),
+    story('Apple settles lawsuit', 'settlement', { providerPublishTime: session(1) }),
+    story('Apple updates product rollout', 'product', { providerPublishTime: session(1) }),
+  ];
+  const result = await call(() => json(chart('AAPL', [[session(1), 10, 14, 9, 11, 100]], { longName: 'Apple Inc.' })),
+    '?symbol=AAPL', 'GET', (url, options) => {
+      assert.equal(url.origin, 'https://query1.finance.yahoo.com');
+      assert.equal(url.pathname, '/v1/finance/search');
+      assert.deepEqual(Object.fromEntries(url.searchParams), { q: 'AAPL', quotesCount: '0', newsCount: '18' });
+      assert.equal(options.redirect, 'error');
+      assert.ok(options.signal instanceof AbortSignal);
+      return json({ news: stories });
+    });
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.headlines.map(item => item.title), [
+    'Court hears a filing from Apple', 'Apple reports earnings', 'Apple announces a supply contract', 'Apple settles lawsuit',
+  ]);
+  assert.deepEqual(result.body.headlines[0], {
+    title: 'Court hears a filing from Apple',
+    url: 'https://finance.yahoo.com/markets/stocks/articles/court.html',
+    publisher: 'Example Wire',
+    publishedAt: '2025-09-03T14:00:00.000Z',
+  });
+});
+
+test('unavailable or oversized optional news leaves validated price history available', async () => {
+  const prices = () => json(chart('AAPL', [[session(1), 10, 14, 9, 11, 100]]));
+  for (const fetchNews of [
+    () => { throw new Error('news network error'); },
+    () => json({ error: 'limit' }, 429),
+    () => json({ news: ['oversized'.repeat(10_000)] }),
+  ]) {
+    const result = await call(prices, '?symbol=AAPL', 'GET', fetchNews);
+    assert.equal(result.status, 200);
+    assert.equal(result.body.rows.length, 1);
+    assert.deepEqual(result.body.headlines, []);
   }
 });

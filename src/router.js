@@ -128,7 +128,13 @@ function marketResult(route, input) {
   const contextLinks = Array.isArray(input.contextLinks) ? input.contextLinks.slice(0, 5).flatMap(link => {
     const url = publicURL(link?.url); return url ? [{ label: clean(link.label).slice(0, 120) || 'Market reference', url }] : [];
   }) : [];
-  const market = { symbol: route.ticker, currency: clean(input.currency).slice(0, 8), exchange: clean(input.exchange).slice(0, 40), timezone: clean(input.timezone).slice(0, 80), asOf: clean(input.asOf).slice(0, 80), rows, source, contextLinks };
+  const headlines = Array.isArray(input.headlines) ? input.headlines.slice(0, 4).flatMap(item => {
+    const url = publicURL(item?.url);
+    const title = clean(item?.title).slice(0, 220);
+    if (!url || !title || typeof item.publishedAt !== 'string' || !Number.isFinite(Date.parse(item.publishedAt))) return [];
+    return [{ title, url, publisher: clean(item.publisher).slice(0, 80), publishedAt: item.publishedAt.slice(0, 30) }];
+  }) : [];
+  const market = { symbol: route.ticker, currency: clean(input.currency).slice(0, 8), exchange: clean(input.exchange).slice(0, 40), timezone: clean(input.timezone).slice(0, 80), asOf: clean(input.asOf).slice(0, 80), rows, source, contextLinks, headlines };
   const latest = rows.at(-1);
   return { ...route, kind: 'market', address: null, market, sources: [{ id: `market:${route.ticker}`, title: source.label, url: source.url, excerpt: `${route.ticker} closed at ${latest.close}${market.currency ? ` ${market.currency}` : ''} on ${latest.date}. This is a source-reported daily closing observation, not a live quote.` }],
     text: `${route.ticker} daily market history · ${rows.length} recorded sessions\nLast recorded date: ${rows.at(-1).date}. These are source-reported daily observations, not a live quote.${route.marketProxy ? '\nSPY is shown as an ETF proxy for the US equity market, not an index-level quote.' : ''}` };

@@ -135,6 +135,7 @@ function MarketResult({ result, sources, onOpenSource }) {
   const symbol = market.symbol || result.ticker || 'Market';
   const source = market.source?.url ? { id: 'market-data-source', title: market.source.label || 'Market data source', url: market.source.url } : null;
   const links = Array.isArray(market.contextLinks) ? market.contextLinks.filter(link => safeUrl(link?.url)) : [];
+  const headlines = Array.isArray(market.headlines) ? market.headlines.filter(item => typeof item?.title === 'string' && safeUrl(item.url)) : [];
   return <>
     <section className="or-market-panel">
       <div className="or-market-heading"><div><div className="or-eyebrow">{market.exchange || 'DAILY MARKET DATA'} {market.currency && <span>· {market.currency}</span>}</div><h2>{symbol}<span>Closing price</span></h2></div><span className="or-market-badge"><span />Daily history</span></div>
@@ -143,6 +144,15 @@ function MarketResult({ result, sources, onOpenSource }) {
       <MarketChart rows={rows} currency={market.currency} symbol={symbol} />
       <div className="or-data-footer"><span>As of {formatDate(market.asOf || latest?.date)}{market.timezone ? ` · ${market.timezone}` : ''}</span>{source && <SourceLink source={source} onOpenSource={onOpenSource}>Source: {source.title} <Icon name="external" size={11} /></SourceLink>}</div>
     </section>
+    {headlines.length > 0 && <section className="or-market-headlines" aria-label="Recent company headlines">
+      <h3>Recent company headlines</h3>
+      <ul>{headlines.map(item => {
+        const meta = [item.publisher, formatDate(item.publishedAt)].filter(Boolean).join(' · ');
+        return <li key={item.url}><SourceLink source={{ ...item, excerpt: meta }} onOpenSource={onOpenSource}>
+          <span><strong>{item.title}</strong><small>{meta}</small></span><Icon name="external" size={13} />
+        </SourceLink></li>;
+      })}</ul>
+    </section>}
     {links.length > 0 && <section className="or-market-links" aria-label="Market context links">
       <div><Icon name="globe" size={15} /><span>Market news and filings</span></div>
       {links.map(link => <SourceLink key={link.url} source={{ id: link.url, title: link.label || 'Market context', url: link.url }} onOpenSource={onOpenSource}>

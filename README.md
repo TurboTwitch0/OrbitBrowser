@@ -8,7 +8,7 @@ The app stores workspace data and settings in this browser. The ambient backgrou
 
 ## Orbit AI Dashboard
 
-Open [Orbit AI Dashboard](https://orbitcloudbrowser.vercel.app/#orbit-dashboard) or choose **Search or go anywhere** from Orbit Today. **TurboStocks** reads daily closes and trading history for a ticker from Yahoo Finance, with links for news and filings. **OrbitStudy** builds notes and active-recall cards from cited reference passages. **TurboBrowser** looks up public sources, including Wikipedia, Hacker News for recent technology stories, and Crossref for academic references.
+Open [Orbit AI Dashboard](https://orbitcloudbrowser.vercel.app/#orbit-dashboard) or choose **Search or go anywhere** from Orbit Today. **TurboStocks** reads daily closes and trading history for a ticker from Yahoo Finance. It shows related company headlines when the feed provides them, with links for news and filings. **OrbitStudy** builds notes and active-recall cards from cited reference passages. **TurboBrowser** looks up public sources, including Wikipedia, Hacker News for recent technology stories, and Crossref for academic references.
 
 Use **Browse Web → Off** to send dashboard questions to the on-device model. A cached model can load offline. The first setup requires an explicit download, and simple calculations work immediately. **Auto** sends the search topic to the relevant public source and opens the selected source in the dock.
 
