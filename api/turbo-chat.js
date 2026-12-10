@@ -132,7 +132,7 @@ function validateBody(body) {
   if (body.provider !== 'groq') throw new RequestError(400, 'Choose a supported hosted provider.');
   if (typeof body.agent !== 'string' || !Object.hasOwn(AGENTS, body.agent)) throw new RequestError(400, 'Choose a supported agent.');
   const prompt = agentSystemPrompt(body.agent);
-  if (!prompt) throw new RequestError(400, 'This agent uses the local app catalog, not hosted AI.');
+  if (!prompt) throw new RequestError(400, 'This agent does not use hosted AI.');
   if (!Array.isArray(body.messages) || !body.messages.length || body.messages.length > MAX_MESSAGES) {
     throw new RequestError(400, 'Send between 1 and 16 conversation messages.');
   }

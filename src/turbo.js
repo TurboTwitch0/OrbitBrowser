@@ -7,9 +7,12 @@ import { createTurboLite, getTurboLiteOfflineStatus, TURBO_LITE_MODEL_DOWNLOAD_M
 import { TURBO_TOOLS, runTurboTool, detectTurboToolCommand } from './turbo-tools.js';
 import { AGENTS, agentSystemPrompt } from './turbo-agents.js';
 import { getTurboProviders, streamTurboCloud } from './turbo-cloud.js';
+import { REFERENCE_ATTRIBUTION, searchReferences } from './turbo-search.js';
 
 const TURBO_APPS = [...UNIVERSE_APPS, ...TURBO_AI_DESTINATIONS, ...EXTERNAL_APPS];
 const LOCAL = 'local';
+const SEARCH = 'search';
+const needsModel = id => Boolean(AGENTS[id]?.instruction);
 const hostedIds = /^[a-z][a-z0-9-]{0,39}$/;
 const providerLabels = new Map([['groq', 'Groq']]);
 let cloudAccessCode = '';
@@ -125,6 +128,29 @@ function suggestApps(prompt, previousApps = []) {
   };
 }
 
+function safeReferences(results) {
+  if (!Array.isArray(results)) return [];
+  return results.flatMap(result => {
+    const id = typeof result?.id === 'string' && /^wikipedia:([1-9]\d{0,14})$/.exec(result.id);
+    if (!id || typeof result.title !== 'string' || typeof result.excerpt !== 'string') return [];
+    return [{
+      id: result.id,
+      title: result.title.slice(0, 300),
+      excerpt: result.excerpt.slice(0, 500),
+      url: `https://en.wikipedia.org/?curid=${id[1]}`
+    }];
+  }).slice(0, 5);
+}
+
+function referenceCards(references) {
+  if (!references.length) return '';
+  return `<ol class="turbo-search-results" aria-label="Search sources">${references.map(reference => `
+    <li class="turbo-search-card">
+      <a href="${escape(reference.url)}" ${attrs}>${escape(reference.title)} ${icon('diagonal', 14)}</a>
+      ${reference.excerpt ? `<p>${escape(reference.excerpt)}</p>` : ''}
+    </li>`).join('')}</ol><p class="turbo-search-credit">${escape(REFERENCE_ATTRIBUTION.notice)} <a href="${escape(REFERENCE_ATTRIBUTION.licenseUrl)}" ${attrs}>${escape(REFERENCE_ATTRIBUTION.license)}</a></p>`;
+}
+
 function restoreChats() {
   const value = read(STORAGE, null);
   const list = Array.isArray(value?.threads) ? value.threads : [];
@@ -136,7 +162,8 @@ function restoreChats() {
       updated: Number.isFinite(thread.updated) ? thread.updated : Date.now(),
       messages: thread.messages.filter(message => ['user', 'assistant'].includes(message?.role) && typeof message.text === 'string').slice(-MAX_MESSAGES).map(message => ({
         role: message.role, text: message.text.slice(0, 7000), directory: message.directory === true,
-        apps: Array.isArray(message.apps) ? message.apps.filter(id => catalogById.has(id)).slice(0, 8) : []
+        apps: Array.isArray(message.apps) ? message.apps.filter(id => catalogById.has(id)).slice(0, 8) : [],
+        ...(thread.agent === SEARCH && message.role === 'assistant' ? { references: safeReferences(message.references) } : {})
       }))
     }));
   return {
@@ -159,8 +186,17 @@ function appCard(app) {
   </article>`;
 }
 
-export function mountTurbo(root, { notify = () => {} } = {}) {
+export function mountTurbo(root, {
+  notify = () => {},
+  initialAgent,
+  webSearch = text => 'https://duckduckgo.com/?q=' + encodeURIComponent(text)
+} = {}) {
   const state = restoreChats();
+  if (Object.hasOwn(AGENTS, initialAgent) && (state.threads.find(item => item.id === state.active)?.agent ?? state.agent) !== initialAgent) {
+    state.active = null;
+    state.agent = initialAgent;
+    state.provider = LOCAL;
+  }
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
   const drafts = readDrafts();
@@ -178,6 +214,7 @@ export function mountTurbo(root, { notify = () => {} } = {}) {
   let providers = [];
   let statusRequest;
   let disposed = false;
+  let searchFallback;
 
   root.innerHTML = `<div class="turbo">
     <aside class="turbo-rail" aria-label="TurboAgents chat history">
@@ -192,9 +229,11 @@ export function mountTurbo(root, { notify = () => {} } = {}) {
         <button type="button" class="turbo-history-toggle" id="turbo-history" aria-label="Show chat history" aria-expanded="false">${icon('menu', 18)}</button>
         <label class="turbo-agent-label"><span class="turbo-sr-only">Choose an agent</span><select class="turbo-agent-select" id="turbo-agent">${Object.entries(AGENTS).map(([id, agent]) => `<option value="${id}">${escape(agent.label)}</option>`).join('')}</select></label>
         <span class="turbo-chip">Catalog</span>
+        <button type="button" class="turbo-apps-trigger" id="turbo-search" aria-label="Search without a model">${icon('search', 16)}<span>Search</span></button>
         <button type="button" class="turbo-apps-trigger" id="turbo-tools" aria-label="Quick tools">${icon('sparkles', 16)}<span>Tools</span></button>
         <button type="button" class="turbo-apps-trigger" id="turbo-apps">${icon('canvas', 16)}<span>All apps</span></button>
       </header>
+      <p id="turbo-search-announcement" class="turbo-sr-only" role="status"></p>
       <div class="turbo-scroll"></div>
       <div class="turbo-bottom">
         <div class="turbo-provider" hidden>
@@ -220,6 +259,7 @@ export function mountTurbo(root, { notify = () => {} } = {}) {
           <button type="submit" id="turbo-send" aria-label="Send message">${icon('right', 19)}</button>
         </form>
         <p class="turbo-caption"></p>
+        <div class="turbo-search-fallback" hidden></div>
       </div>
     </section>
     <dialog class="turbo-directory" aria-labelledby="turbo-directory-title">
@@ -328,6 +368,17 @@ export function mountTurbo(root, { notify = () => {} } = {}) {
       : '<p class="turbo-rail-empty">Your chats will appear here.</p>'}`;
   }
 
+  function webLink(text) {
+    return `<a class="turbo-web-link" href="${escape(webSearch(text))}" ${attrs}>Search the wider web ${icon('diagonal', 14)}</a>`;
+  }
+
+  function renderSearchFallback() {
+    const container = query('.turbo-search-fallback');
+    const show = agent() === SEARCH && searchFallback?.key === draftKey();
+    container.hidden = !show;
+    container.innerHTML = show ? webLink(searchFallback.text) : '';
+  }
+
   function renderTranscript({ scrollToEnd = true } = {}) {
     const active = thread();
     const transcript = active?.messages ?? [];
@@ -337,15 +388,16 @@ export function mountTurbo(root, { notify = () => {} } = {}) {
         <section class="turbo-quick-tools" aria-labelledby="turbo-quick-title"><h2 id="turbo-quick-title">Quick tools</h2><div class="turbo-tools-grid">${TURBO_TOOLS.map(tool => `<button class="turbo-tool" type="button" data-turbo-tool="${escape(tool.id)}">${escape(tool.label)}</button>`).join('')}</div></section></div>`;
       return;
     }
-    scroll.innerHTML = `<div class="turbo-messages" role="log" aria-label="Conversation" aria-live="off">${transcript.map(message => `
+    scroll.innerHTML = `<div class="turbo-messages" role="log" aria-label="Conversation" aria-live="off">${transcript.map((message, index) => `
       <article class="turbo-message" data-role="${message.role}">
         <span class="turbo-message-icon" aria-hidden="true">${message.role === 'assistant' ? '✦' : 'Y'}</span>
         <div class="turbo-message-content"><strong>${message.role === 'assistant' ? escape(AGENTS[active.agent].label) : 'You'}</strong><p>${escape(message.text)}</p>
         ${message.apps?.length ? `<div class="turbo-result-apps">${message.apps.map(id => catalogById.get(id)).filter(Boolean).map(appCard).join('')}</div>` : ''}
-        ${message.directory ? '<button type="button" class="turbo-apps-trigger" data-open-directory>Browse all apps</button>' : ''}</div>
-      </article>`).join('')}${streaming ? '<article class="turbo-message" data-role="assistant" aria-busy="true"><span class="turbo-message-icon" aria-hidden="true">✦</span><div class="turbo-message-content"><strong>Reply in progress</strong><p id="turbo-stream"></p></div></article>' : ''}</div>`;
+        ${message.directory ? '<button type="button" class="turbo-apps-trigger" data-open-directory>Browse all apps</button>' : ''}
+        ${active.agent === SEARCH && message.role === 'assistant' ? referenceCards(message.references ?? []) + (transcript[index - 1]?.role === 'user' ? webLink(transcript[index - 1].text) : '') : ''}</div>
+      </article>`).join('')}${streaming ? `<article class="turbo-message" data-role="assistant" aria-busy="true"><span class="turbo-message-icon" aria-hidden="true">${streaming.mode === SEARCH ? icon('search', 15) : '✦'}</span><div class="turbo-message-content"><strong>${streaming.mode === SEARCH ? 'Search in progress' : 'Reply in progress'}</strong><p id="turbo-stream"${streaming.mode === SEARCH ? ' role="status"' : ''}></p></div></article>` : ''}</div>`;
     if (streaming) {
-      query('#turbo-stream').textContent = streaming.text || 'Thinking…';
+      query('#turbo-stream').textContent = streaming.text || (streaming.mode === SEARCH ? 'Looking up reference articles…' : 'Thinking…');
       if (streaming.prompt) {
         const provisional = document.createElement('article');
         provisional.className = 'turbo-message';
@@ -359,13 +411,12 @@ export function mountTurbo(root, { notify = () => {} } = {}) {
   }
 
   function renderModel() {
-    const discover = agent() === 'discover';
     const model = query('.turbo-model');
     const load = query('#turbo-load-model');
     model.dataset.model = modelKind;
     model.dataset.cached = String(Boolean(offlineState?.ready));
     const progress = model.querySelector('progress');
-    model.hidden = discover || provider() !== LOCAL;
+    model.hidden = !needsModel(agent()) || provider() !== LOCAL;
     model.dataset.status = modelStatus;
     if (!model.hidden) {
       modelSelect.value = modelKind;
@@ -378,29 +429,36 @@ export function mountTurbo(root, { notify = () => {} } = {}) {
       load.textContent = modelStatus === 'loading' ? 'Cancel download' : modelStatus === 'ready' ? 'Unload model' : modelStatus === 'error' ? 'Try model again' : offlineState?.ready ? 'Load offline model' : 'Download model';
     }
     const stop = pending && pending.id === state.active;
-    send.setAttribute('aria-label', stop ? 'Stop reply' : 'Send message');
-    send.innerHTML = stop ? '<span aria-hidden="true">■</span>' : icon('right', 19);
+    const search = agent() === SEARCH;
+    send.setAttribute('aria-label', stop ? search ? 'Cancel search' : 'Stop reply' : search ? 'Search' : 'Send message');
+    send.innerHTML = stop ? '<span aria-hidden="true">■</span>' : icon(search ? 'search' : 'right', 19);
   }
 
   function render() {
     query('#turbo-agent').value = agent();
     renderProvider();
-    query('.turbo-chip').textContent = agent() === 'discover' ? 'Catalog search' : provider() === LOCAL ? 'On-device AI' : providerName(provider());
-    query('.turbo-caption').textContent = agent() === 'discover'
-      ? 'App Finder searches the catalog. Websites open in a new tab.'
-      : provider() === LOCAL
-        ? 'Replies are generated on your device. Check important details.'
-        : 'Sending shares recent messages in this online chat with the selected provider.';
-    input.placeholder = agent() === 'discover' ? 'Ask for an app, or enter an app name' : `Message ${AGENTS[agent()].label}`;
+    const search = agent() === SEARCH;
+    query('#turbo-search').setAttribute('aria-pressed', String(search));
+    query('.turbo-chip').textContent = search ? 'Web sources' : agent() === 'discover' ? 'Catalog search' : provider() === LOCAL ? 'On-device AI' : providerName(provider());
+    query('.turbo-caption').textContent = search
+      ? navigator.onLine ? 'Search sends only the current question to Wikipedia.' : 'You’re offline. Saved search results are still available.'
+      : agent() === 'discover' ? 'App Finder searches the catalog. Websites open in a new tab.'
+        : provider() === LOCAL ? 'Replies are generated on your device. Check important details.'
+          : 'Sending shares recent messages in this online chat with the selected provider.';
+    query('.turbo-compose').setAttribute('aria-label', search ? 'Search Wikipedia' : 'Send a message');
+    input.setAttribute('enterkeyhint', search ? 'search' : 'send');
+    input.labels[0].textContent = search ? 'Search question' : 'Message';
+    input.placeholder = search ? 'Type a question or topic' : agent() === 'discover' ? 'Ask for an app, or enter an app name' : `Message ${AGENTS[agent()].label}`;
     input.readOnly = Boolean(pending && pending.id === state.active);
     input.value = draft;
     renderHistory();
     renderTranscript();
     renderModel();
+    renderSearchFallback();
   }
 
-  function saveMessage(item, message) {
-    item.messages.push(message);
+  function saveMessage(item, ...messages) {
+    item.messages.push(...messages);
     if (item.messages.length > MAX_MESSAGES) item.messages.splice(0, item.messages.length - MAX_MESSAGES);
     item.updated = Date.now();
     state.threads = [item, ...state.threads.filter(candidate => candidate.id !== item.id)].slice(0, MAX_THREADS);
@@ -415,7 +473,7 @@ export function mountTurbo(root, { notify = () => {} } = {}) {
   }
 
   function beginChat(agentId = agent(), nextProvider = provider()) {
-    state.provider = agentId === 'discover' ? LOCAL : nextProvider;
+    state.provider = needsModel(agentId) ? nextProvider : LOCAL;
     state.active = null;
     state.agent = agentId;
     recallDraft();
@@ -423,7 +481,10 @@ export function mountTurbo(root, { notify = () => {} } = {}) {
     setHistory(false);
     render();
     input.focus();
-    if (agentId !== 'discover') void refreshProviders();
+    if (needsModel(agentId)) {
+      void refreshProviders();
+      void refreshOffline();
+    }
   }
 
   function renderApps() {
@@ -449,7 +510,7 @@ export function mountTurbo(root, { notify = () => {} } = {}) {
     const bar = query('.turbo-provider');
     const online = navigator.onLine;
     const id = provider();
-    bar.hidden = agent() === 'discover';
+    bar.hidden = !needsModel(agent());
     if (bar.hidden) return;
     const choices = [...new Set(['groq', ...providers.map(item => item.id)])];
     if (id !== LOCAL && !choices.includes(id)) choices.push(id);
@@ -618,8 +679,13 @@ export function mountTurbo(root, { notify = () => {} } = {}) {
       notify('This message is too long. Try a shorter prompt.', 'error');
       return;
     }
-    const mode = agent() === 'discover' ? LOCAL : provider();
-    if (agent() !== 'discover' && mode === LOCAL && modelStatus !== 'ready') {
+    const currentAgent = agent();
+    if (currentAgent === SEARCH && !navigator.onLine) {
+      notify('Connect to the internet to search. Your question is still here.', 'error');
+      return;
+    }
+    const mode = needsModel(currentAgent) ? provider() : LOCAL;
+    if (needsModel(currentAgent) && mode === LOCAL && modelStatus !== 'ready') {
       notify('Load the local model first. Your draft is still here.', 'error');
       if (!query('#turbo-load-model').disabled) query('#turbo-load-model').focus();
       return;
@@ -648,7 +714,39 @@ export function mountTurbo(root, { notify = () => {} } = {}) {
       input.focus();
       return;
     }
-    await streamReply(item, text, previousDraftKey);
+    if (item.agent === SEARCH) await runSearch(item, text, previousDraftKey);
+    else await streamReply(item, text, previousDraftKey);
+  }
+
+  async function runSearch(item, text, previousDraftKey) {
+    const request = { id: item.id, mode: SEARCH, prompt: text, controller: new AbortController() };
+    pending = request;
+    searchFallback = undefined;
+    render();
+    let announcement;
+    try {
+      const references = safeReferences(await searchReferences(text, { signal: request.controller.signal }));
+      if (disposed || request.controller.signal.aborted) return;
+      const resultText = references.length
+        ? `Found ${references.length} Wikipedia ${references.length === 1 ? 'article' : 'articles'}.`
+        : 'No results on Wikipedia. Try a shorter topic or search the wider web.';
+      announcement = resultText;
+      rememberDraft('', previousDraftKey);
+      saveMessage(item, { role: 'user', text }, { role: 'assistant', text: resultText, references });
+    } catch (error) {
+      if (disposed || request.controller.signal.aborted) return;
+      searchFallback = { key: previousDraftKey, text };
+      notify(error.message || 'Search couldn’t finish. Try again.', 'error');
+    } finally {
+      if (!disposed) {
+        pending = null;
+        if (state.active === item.id && !thread()) state.active = null;
+        if (state.active === item.id || draftKey() === previousDraftKey) recallDraft();
+        render();
+        if (announcement && state.active === item.id) query('#turbo-search-announcement').textContent = announcement;
+        if (state.active === item.id || draftKey() === previousDraftKey) input.focus();
+      }
+    }
   }
 
   async function streamReply(item, text, previousDraftKey) {
@@ -712,7 +810,10 @@ export function mountTurbo(root, { notify = () => {} } = {}) {
     const action = event.target.closest('button');
     if (!action) return;
     if (action.id === 'turbo-new') beginChat();
-    else if (action.id === 'turbo-apps' || action.hasAttribute('data-open-directory')) openDirectory();
+    else if (action.id === 'turbo-search') {
+      if (agent() === SEARCH) input.focus();
+      else beginChat(SEARCH);
+    } else if (action.id === 'turbo-apps' || action.hasAttribute('data-open-directory')) openDirectory();
     else if (action.id === 'turbo-close-apps') drawer.close();
     else if (action.id === 'turbo-load-model') void toggleModel();
     else if (action.id === 'turbo-tools' || action.dataset.turboTool) displayTool(action.dataset.turboTool ?? toolSelect.value);
@@ -751,7 +852,10 @@ export function mountTurbo(root, { notify = () => {} } = {}) {
       persist();
       setHistory(false);
       render();
-      if (agent() !== 'discover') void refreshProviders();
+      if (needsModel(agent())) {
+        void refreshProviders();
+        void refreshOffline();
+      }
       input.focus();
     } else if (action.dataset.deleteThread) {
       threadToDelete = action.dataset.deleteThread;
@@ -809,16 +913,21 @@ export function mountTurbo(root, { notify = () => {} } = {}) {
     beginChat(agent(), nextProvider);
   }, options);
   window.addEventListener('online', () => {
-    if (agent() !== 'discover') void refreshProviders(true);
-    void refreshOffline();
+    if (needsModel(agent())) {
+      void refreshProviders(true);
+      void refreshOffline();
+    } else if (agent() === SEARCH) render();
   }, options);
   window.addEventListener('offline', () => {
     statusRequest?.abort();
     statusRequest = undefined;
     providers = [];
     providerStatus = 'offline';
-    renderProvider();
-    void refreshOffline();
+    if (agent() === SEARCH) render();
+    else if (needsModel(agent())) {
+      renderProvider();
+      void refreshOffline();
+    }
   }, options);
   query('#turbo-tool-form').addEventListener('submit', event => {
     event.preventDefault();
@@ -839,7 +948,13 @@ export function mountTurbo(root, { notify = () => {} } = {}) {
     renderModel();
     void refreshOffline();
   }, options);
-  input.addEventListener('input', () => { rememberDraft(input.value); }, options);
+  input.addEventListener('input', () => {
+    rememberDraft(input.value);
+    if (searchFallback) {
+      searchFallback = undefined;
+      renderSearchFallback();
+    }
+  }, options);
   input.addEventListener('keydown', event => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
@@ -851,8 +966,11 @@ export function mountTurbo(root, { notify = () => {} } = {}) {
     void sendMessage();
   }, options);
   render();
-  if (agent() !== 'discover') void refreshProviders();
-  void refreshOffline();
+  if (initialAgent) persist();
+  if (needsModel(agent())) {
+    void refreshProviders();
+    void refreshOffline();
+  }
   return () => {
     disposed = true;
     statusRequest?.abort();

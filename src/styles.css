@@ -375,6 +375,12 @@ dialog::backdrop { background: #07080bb5; backdrop-filter: blur(5px); }
   .sidebar input, .command-field input, .settings-dialog input, .settings-dialog select { font-size: 16px; }
 }
 
+.hero-turbo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 13px;
+}
 .hero-turbo {
   display: inline-flex;
   align-items: center;
@@ -383,7 +389,6 @@ dialog::backdrop { background: #07080bb5; backdrop-filter: blur(5px); }
   background: #ffe2cc13;
   border: 1px solid #ffe2cc33;
   padding: 8px 11px;
-  margin-top: 13px;
   border-radius: 8px;
   font-size: 12px;
   font-weight: 600;

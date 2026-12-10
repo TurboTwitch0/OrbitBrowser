@@ -3,6 +3,10 @@ export const AGENTS = {
     label: 'App Finder', detail: 'Searches the TurboUniverse catalog',
     prompts: ['Find a focus app', 'Open TurboGames', 'Find an app to make a business plan', 'Show all apps']
   },
+  search: {
+    label: 'Search', detail: 'Find reference articles with sources. No model setup needed.',
+    prompts: ['How do lunar eclipses happen?', 'What is photosynthesis?', 'History of the internet']
+  },
   general: {
     label: 'Turbo AI', detail: 'General help and brainstorming',
     prompts: ['Help me organize a project', 'Brainstorm a few app ideas', 'Make a checklist for my week'],

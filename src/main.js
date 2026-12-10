@@ -56,7 +56,9 @@ if (Array.isArray(savedNavigation.visits)) {
 }
 
 let canvas = savedNavigation.canvas === true;
-if (location.hash.toLowerCase() === '#turboagents' || /^\/orbitbrowser\/?$/.test(location.pathname)) {
+const requestedMode = location.hash.toLowerCase();
+let turboEntryAgent = requestedMode === '#turbo-search' ? 'search' : undefined;
+if (turboEntryAgent || requestedMode === '#turboagents' || /^\/orbitbrowser\/?$/.test(location.pathname)) {
   const destination = { spaceId: 'home', tabId: 'turboagents' };
   if (visits[visitIndex]?.tabId !== destination.tabId) {
     visits.splice(visitIndex + 1, Infinity, destination);
@@ -255,7 +257,10 @@ function dashboard(space) {
         <button type="button" data-action="search" class="hero-search">
           ${icon('search', 19)}<span>Search or go anywhere</span><span class="hero-go">${icon('right', 17)}</span>
         </button>
-        <button type="button" id="open-turbo" class="hero-turbo" data-tab="turboagents" data-tab-space="home">${icon('sparkles', 16)} Open TurboAgents ${icon('diagonal', 14)}</button>
+        <div class="hero-turbo-actions">
+          <button type="button" id="open-turbo" class="hero-turbo" data-tab="turboagents" data-tab-space="home">${icon('sparkles', 16)} Open TurboAgents ${icon('diagonal', 14)}</button>
+          <button type="button" id="open-turbo-search" class="hero-turbo" data-action="turbo-search">${icon('search', 16)} Search with sources</button>
+        </div>
       </div>
     </section>
     <section class="quick-access" aria-labelledby="quick-title">
@@ -314,7 +319,10 @@ function renderWorkspace(tab) {
   if (canvas) return;
   if (isDashboard(tab)) workspace.innerHTML = dashboard(currentSpace());
   else if (tab.category === 'bookmark') workspace.innerHTML = savedLinkPage(tab);
-  else if (tab.category === 'agents') disposePage = mountTurbo(workspace, { notify: showToast });
+  else if (tab.category === 'agents') {
+    disposePage = mountTurbo(workspace, { notify: showToast, initialAgent: turboEntryAgent, webSearch: searchDestination });
+    turboEntryAgent = undefined;
+  }
   else {
     let container = workspace.querySelector('.page-container');
     if (!container) {
@@ -596,6 +604,11 @@ app.addEventListener('click', async event => {
       setTimeout(() => closeDialog(dialog), 0);
     } else pickCommand(commandChoices[Number(choiceIndex)]);
   } else if (control.id === 'command' || action === 'search') openCommand();
+  else if (action === 'turbo-search') {
+    turboEntryAgent = 'search';
+    selectTab('home', 'turboagents');
+    app.querySelector('#turbo-input')?.focus();
+  }
   else if (control.id === 'canvas-toggle' || action === 'canvas') toggleCanvas();
   else if (control.id === 'sidebar-toggle' || action === 'close-sidebar') setDrawer(!mobileSidebar);
   else if (control.id === 'focus-toggle') {
