@@ -9,7 +9,7 @@ export const AGENTS = {
   },
   actions: {
     label: 'Workspace Actions', detail: 'Open tabs, run tools, and work with a folder you choose.',
-    prompts: ['Open Study', 'Share my screen', 'Open computer', 'List files', 'Search photosynthesis', 'Save note: Plan a weekend project']
+    prompts: ['Open Study', 'Share my screen', 'Open computer', 'Find meeting notes in files', 'Search photosynthesis', 'Save note: Plan a weekend project']
   },
   general: {
     label: 'Turbo AI', detail: 'General help and brainstorming',

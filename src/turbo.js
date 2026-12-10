@@ -796,9 +796,9 @@ export function mountTurbo(root, {
       notify('Choose a folder, then send the command again.');
       return;
     }
-    if (plan.kind === 'read') {
+    if (plan.kind === 'read' || plan.kind === 'find') {
       clearComputerAction();
-      computer.open({ fileName: plan.name });
+      computer.open(plan.kind === 'find' ? { searchQuery: plan.query } : { fileName: plan.name });
       return;
     }
     const controller = new AbortController();
@@ -838,7 +838,7 @@ export function mountTurbo(root, {
     if (plan && plan.kind !== 'help') {
       messages.push({ role: 'assistant', text: 'Review this action before running it.', actionId: uuid(), actionQuery: text });
     } else {
-      messages.push({ role: 'assistant', text: 'Try “Open Study”, “Open Canvas”, “Share my screen”, “Open computer”, “Search photosynthesis”, or “Save note: Review chapter 2”. You can also use /calc, /focus, and /checklist.' });
+      messages.push({ role: 'assistant', text: 'Try “Open Study”, “Share my screen”, “Find meeting notes in files”, “Search photosynthesis”, or “Save note: Review chapter 2”. You can also use /calc, /focus, and /checklist.' });
     }
     rememberDraft('', previousDraftKey);
     saveMessage(item, ...messages);

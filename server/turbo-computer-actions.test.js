@@ -7,6 +7,9 @@ test('explicit computer requests produce one reviewable plan', () => {
   assert.equal(planTurboComputerAction('List files').kind, 'list');
   assert.equal(planTurboComputerAction('Can you show the folder contents?').kind, 'list');
   assert.equal(planTurboComputerAction('Could you open file “Plan.txt”?').name, 'Plan.txt');
+  assert.deepEqual(planTurboComputerAction('Find “meeting notes” in my files?'), {
+    kind: 'find', query: 'meeting notes', label: 'Find “meeting notes” in the chosen folder',
+  });
   assert.deepEqual(planTurboComputerAction('Read file “Project Notes.txt”'), {
     kind: 'read', name: 'Project Notes.txt', label: 'Read Project Notes.txt',
   });
@@ -20,12 +23,13 @@ test('unsafe filenames and invalid computer requests stay in the private review 
     'Read file ../notes.txt', 'Read file C:\\notes.txt', 'Read file .hidden.txt',
     'Read file apiKeys.txt', 'Read file notes.txt\nopen something else',
     'Create file ../notes.md: text', 'Create file program.sh: text',
-    'Create file notes.md: ', 'Create file notes.md: bad\x00text',
+    'Create file notes.md: ', 'Create file notes.md: bad\x00text', 'Find in files',
+    'Find multiple\nlines in files',
   ]) assert.equal(planTurboComputerAction(command).kind, 'help', command);
 });
 
 test('computer commands never replace ordinary actions or execute arbitrary text', () => {
-  for (const command of ['Open Study', 'Save note: review chapter 2', 'Print notes', 'Open Terminal']) {
+  for (const command of ['Open Study', 'Save note: review chapter 2', 'Search for photosynthesis', 'Print notes', 'Open Terminal']) {
     assert.equal(planTurboComputerAction(command), null, command);
   }
   assert.equal(planTurboAction('Open Study').kind, 'space');

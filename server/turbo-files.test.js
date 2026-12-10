@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   canReadTurboFolderName, canSaveTurboFolderName, chooseTurboFolder, listTurboFolder,
-  readTurboFolderText, readTurboTextFile, saveTurboFolderNote, TURBO_TEXT_MAX_BYTES,
+  readTurboFolderText, readTurboTextFile, saveTurboFolderNote, searchTurboFolderText,
+  TURBO_FOLDER_SEARCH_MAX_QUERY, TURBO_TEXT_MAX_BYTES,
 } from '../src/turbo-files.js';
 
 const native = (name) => new DOMException(name, name);
@@ -146,4 +147,83 @@ test('a file changed by another writer is detected before close', async () => {
   await assert.rejects(saveTurboFolderNote(folder, 'new.txt', 'local', {}), code('exists'));
   assert.deepEqual(events.at(-1), ['abort', 'new.txt']);
   assert.equal(files.get('new.txt').bytes, 'outside');
+});
+
+test('folder search is literal and case-insensitive, with one bounded excerpt per original line', async () => {
+  const long = `${'x'.repeat(250)} C++ is here ${'y'.repeat(250)}`;
+  const { folder, events } = mockDirectory({
+    'Guide.md': `cc is different\r\nC++ and c++ in this line\rOther line\n${long}`,
+    'unrelated.csv': 'no match',
+    'Passwords.txt': 'C++ ignored',
+    '.private.md': 'C++ ignored',
+    'image.png': 'C++ ignored',
+    'Examples': null,
+  });
+  const result = await searchTurboFolderText(folder, '  c++ ');
+  assert.equal(result.filesScanned, 2);
+  assert.equal(result.limited, false);
+  assert.deepEqual(result.matches.map(({ name, lineNumber }) => [name, lineNumber]), [['Guide.md', 2], ['Guide.md', 4]]);
+  assert.equal(result.matches[0].excerpt, 'C++ and c++ in this line');
+  assert.match(result.matches[1].excerpt, /^….*C\+\+ is here.*…$/);
+  assert.ok(result.matches[1].excerpt.length <= 160);
+  assert.deepEqual(events, [['lookup', 'Guide.md'], ['lookup', 'unrelated.csv']]);
+});
+
+test('folder search skips oversized, unreadable, or missing files without counting them', async () => {
+  const { folder } = mockDirectory({
+    'large.txt': 'x'.repeat(TURBO_TEXT_MAX_BYTES + 1),
+    'binary.txt': new Uint8Array([0, 255, 10]),
+    'removed.txt': 'matching phrase',
+    'kept.txt': 'Matching Phrase',
+  });
+  const getFileHandle = folder.getFileHandle.bind(folder);
+  folder.getFileHandle = async (name) => {
+    if (name === 'removed.txt') throw native('NotFoundError');
+    return getFileHandle(name);
+  };
+  assert.deepEqual(await searchTurboFolderText(folder, 'matching phrase'), {
+    matches: [{ name: 'kept.txt', lineNumber: 1, excerpt: 'Matching Phrase' }],
+    filesScanned: 1,
+    limited: false,
+  });
+});
+
+test('folder search bounds candidate visits, matching lines, and directory entries', async () => {
+  const { folder, events } = mockDirectory(Object.fromEntries(Array.from({ length: 42 }, (_, i) => [`note-${i}.txt`, 'other'])));
+  assert.deepEqual(await searchTurboFolderText(folder, 'find'), { matches: [], filesScanned: 35, limited: true });
+  assert.equal(events.length, 35);
+  const matchDirectory = mockDirectory({ 'many.txt': Array.from({ length: 19 }, () => 'name').join('\n') });
+  const capped = await searchTurboFolderText(matchDirectory.folder, 'name');
+  assert.equal(capped.matches.length, 15);
+  assert.equal(capped.matches.at(-1).lineNumber, 15);
+  assert.equal(capped.limited, true);
+
+  let entries = 0;
+  const crowded = {
+    async *entries() { for (let i = 0; i < 1500; i++) { entries++; yield [`.hidden${i}`, { kind: 'file' }]; } },
+    getFileHandle() { assert.fail('Should never open hidden names'); },
+  };
+  assert.deepEqual(await searchTurboFolderText(crowded, 'find'), { matches: [], filesScanned: 0, limited: true });
+  assert.equal(entries, 1001);
+});
+
+test('folder search rejects empty or multiline queries before file access and stops when disconnected', async () => {
+  const { folder, events } = mockDirectory({ 'one.txt': 'hit', 'two.txt': 'hit' });
+  for (const query of ['', ' \n ', 'a\nb', 'x'.repeat(TURBO_FOLDER_SEARCH_MAX_QUERY + 1)]) {
+    await assert.rejects(searchTurboFolderText(folder, query), code('query'));
+  }
+  assert.deepEqual(events, []);
+  const reading = defer();
+  const controller = new AbortController();
+  const getFileHandle = folder.getFileHandle.bind(folder);
+  folder.getFileHandle = async (name) => {
+    const file = await getFileHandle(name);
+    reading.resolve();
+    controller.abort();
+    return file;
+  };
+  const result = searchTurboFolderText(folder, 'hit', { signal: controller.signal });
+  await reading.promise;
+  await assert.rejects(result, { name: 'AbortError' });
+  assert.deepEqual(events, [['lookup', 'one.txt']]);
 });

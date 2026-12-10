@@ -1,8 +1,8 @@
 import './turbo-computer.css';
 import { icon } from './icons.js';
 import {
-  chooseTurboFolder, listTurboFolder, readTurboFolderText, readTurboTextFile,
-  canReadTurboFolderName, TurboFolderError, TURBO_TEXT_ACCEPT
+  chooseTurboFolder, listTurboFolder, readTurboFolderText, readTurboTextFile, searchTurboFolderText,
+  canReadTurboFolderName, TurboFolderError, TURBO_TEXT_ACCEPT, TURBO_FOLDER_SEARCH_MAX_QUERY
 } from './turbo-files.js';
 
 const PASSAGE_LIMIT = 1200;
@@ -25,8 +25,20 @@ export function renderTurboComputer() {
     <section class="turbo-computer-folder" aria-labelledby="turbo-computer-folder-heading" hidden>
       <div class="turbo-computer-folder-heading">
         <h3 id="turbo-computer-folder-heading"></h3>
-        <button type="button" id="turbo-computer-disconnect">Disconnect folder</button>
+        <div class="turbo-computer-folder-actions">
+          <button type="button" id="turbo-computer-refresh">Refresh files</button>
+          <button type="button" id="turbo-computer-disconnect">Disconnect folder</button>
+        </div>
       </div>
+      <form class="turbo-computer-search" id="turbo-computer-search-form" aria-labelledby="turbo-computer-search-label">
+        <label id="turbo-computer-search-label" for="turbo-computer-search-query">Find text in this folder</label>
+        <div class="turbo-computer-search-controls">
+          <input type="search" id="turbo-computer-search-query" maxlength="${TURBO_FOLDER_SEARCH_MAX_QUERY}" autocomplete="off" spellcheck="false" enterkeyhint="search" required>
+          <button type="submit" id="turbo-computer-search">${icon('search', 15)} Find</button>
+          <button type="button" id="turbo-computer-search-clear" aria-label="Clear search" hidden>Clear</button>
+        </div>
+      </form>
+      <ul class="turbo-computer-matches" role="list" aria-label="Matching lines" hidden></ul>
       <ul class="turbo-computer-files" role="list" aria-label="Folder contents"></ul>
       <p class="turbo-computer-list-note" hidden></p>
     </section>
@@ -63,10 +75,16 @@ export function bindTurboComputer(root, { onAttach = () => false, onFolderChange
   const actions = get('actions');
   const fileInput = get('file');
   const closeButton = get('close');
+  const refresh = get('refresh');
   const disconnect = get('disconnect');
   const folderPane = dialog.querySelector('.turbo-computer-folder');
   const listing = dialog.querySelector('.turbo-computer-files');
   const listNote = dialog.querySelector('.turbo-computer-list-note');
+  const searchForm = get('search-form');
+  const searchInput = get('search-query');
+  const searchButton = get('search');
+  const clearSearchButton = get('search-clear');
+  const matchesList = dialog.querySelector('.turbo-computer-matches');
   const unsupported = dialog.querySelector('.turbo-computer-unsupported');
   const status = dialog.querySelector('.turbo-computer-status');
   const preview = dialog.querySelector('.turbo-computer-preview');
@@ -78,6 +96,7 @@ export function bindTurboComputer(root, { onAttach = () => false, onFolderChange
   let folder;
   let fileName;
   let job;
+  let showingMatches = false;
   const isWorking = () => Boolean(job);
 
   function say(message, kind = '') {
@@ -98,8 +117,16 @@ export function bindTurboComputer(root, { onAttach = () => false, onFolderChange
     upload.disabled = isWorking();
     actions.hidden = typeof onActions !== 'function';
     folderPane.hidden = !folder;
+    refresh.disabled = isWorking();
     disconnect.disabled = !folder;
-    listing.querySelectorAll('button').forEach(button => { button.disabled = isWorking(); });
+    searchInput.readOnly = isWorking();
+    searchButton.disabled = isWorking() || !searchInput.value.trim();
+    clearSearchButton.hidden = !showingMatches && !searchInput.value;
+    clearSearchButton.disabled = isWorking();
+    matchesList.hidden = !showingMatches || !matchesList.children.length;
+    listing.hidden = showingMatches;
+    listNote.hidden = showingMatches || !listNote.textContent;
+    folderPane.querySelectorAll('li button').forEach(button => { button.disabled = isWorking(); });
     preview.hidden = !fileName;
     updatePassage();
   }
@@ -108,6 +135,7 @@ export function bindTurboComputer(root, { onAttach = () => false, onFolderChange
     fileName = undefined;
     fileInput.value = '';
     documentText.value = '';
+    documentText.wrap = 'soft';
     passage.value = '';
     get('preview-title').textContent = '';
   }
@@ -119,23 +147,54 @@ export function bindTurboComputer(root, { onAttach = () => false, onFolderChange
     get('folder-heading').textContent = '';
   }
 
+  function clearSearch({ keepQuery = false } = {}) {
+    if (!keepQuery) searchInput.value = '';
+    matchesList.replaceChildren();
+    showingMatches = false;
+  }
+
   function setFolder(nextFolder) {
     if (nextFolder === folder) return;
     folder = nextFolder;
     onFolderChange(folder ?? null);
   }
 
-  function showPreview(name, text) {
+  function showPreview(name, text, match) {
     fileName = name;
     get('preview-title').textContent = name;
     documentText.value = text;
+    documentText.wrap = match ? 'off' : 'soft';
     documentText.scrollTop = 0;
-    passage.value = text.slice(0, PASSAGE_LIMIT);
-    say(!text.trim() ? 'This file has no text.'
-      : text.length > PASSAGE_LIMIT ? 'File opened. The first 1,200 characters are ready to attach.' : 'File opened.');
+    passage.value = match ? '' : text.slice(0, PASSAGE_LIMIT);
+    if (!match) {
+      say(!text.trim() ? 'This file has no text.'
+        : text.length > PASSAGE_LIMIT ? 'File opened. The first 1,200 characters are ready to attach.' : 'File opened.');
+    }
     update();
     documentText.focus({ preventScroll: true });
+    if (match) selectMatchLine(match);
     preview.scrollIntoView({ block: 'nearest' });
+  }
+
+  function selectMatchLine({ lineNumber, query }) {
+    const lines = documentText.value.split('\n');
+    const line = lines[lineNumber - 1];
+    const literal = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = line && new RegExp(literal, 'iu').exec(line);
+    if (!match) {
+      say('This line has changed. Search again for the updated match.', 'error');
+      return;
+    }
+    let offset = 0;
+    for (let index = 0; index < lineNumber - 1; index++) offset += lines[index].length + 1;
+    const context = Math.floor((PASSAGE_LIMIT - match[0].length) / 2);
+    const start = Math.max(0, Math.min(match.index - context, line.length - PASSAGE_LIMIT));
+    const end = Math.min(line.length, start + PASSAGE_LIMIT);
+    documentText.setSelectionRange(offset + start, offset + end);
+    documentText.scrollTop = Math.max(0, lineNumber - 2) * parseFloat(getComputedStyle(documentText).lineHeight);
+    passage.value = line.slice(start, end);
+    say(`Line ${lineNumber} selected.`);
+    updatePassage();
   }
 
   async function work(action) {
@@ -194,7 +253,7 @@ export function bindTurboComputer(root, { onAttach = () => false, onFolderChange
     return true;
   }
 
-  async function readFromFolder(name) {
+  async function readFromFolder(name, match) {
     clearPreview();
     if (!folder || !canReadTurboFolderName(name)) {
       say(folder ? 'Choose a supported text file in the selected folder.' : 'Choose a folder in Computer first.', 'error');
@@ -206,15 +265,70 @@ export function bindTurboComputer(root, { onAttach = () => false, onFolderChange
     return work(async (active, signal) => {
       const text = await readTurboFolderText(selected, name, { signal });
       if (!active()) return false;
-      showPreview(name, text);
+      showPreview(name, text, match);
       return true;
     });
   }
 
-  async function open({ fileName: requestedFile } = {}) {
+  function addMatch(match, query, selected) {
+    const row = document.createElement('li');
+    const button = document.createElement('button');
+    const title = document.createElement('span');
+    const name = document.createElement('strong');
+    const line = document.createElement('small');
+    const excerpt = document.createElement('span');
+    button.type = 'button';
+    title.className = 'turbo-computer-match-title';
+    name.textContent = match.name;
+    line.textContent = `Line ${match.lineNumber}`;
+    excerpt.className = 'turbo-computer-match-excerpt';
+    excerpt.textContent = match.excerpt;
+    title.append(name, line);
+    button.append(title, excerpt);
+    button.addEventListener('click', () => {
+      if (!isWorking() && folder === selected && dialog.open) void readFromFolder(match.name, { lineNumber: match.lineNumber, query });
+    });
+    row.append(button);
+    return row;
+  }
+
+  function findText(value) {
+    if (!folder) {
+      say('Choose a folder in Computer first.', 'error');
+      return false;
+    }
+    const query = typeof value === 'string' ? value.trim() : '';
+    if (!query || query.length > TURBO_FOLDER_SEARCH_MAX_QUERY) {
+      say(`Enter up to ${TURBO_FOLDER_SEARCH_MAX_QUERY} characters to find.`, 'error');
+      searchInput.focus();
+      return false;
+    }
+    if (isWorking()) return false;
+    const selected = folder;
+    clearPreview();
+    clearSearch();
+    searchInput.value = query;
+    say('Searching text in the selected folder…');
+    return work(async (active, signal) => {
+      const { matches, filesScanned, limited } = await searchTurboFolderText(selected, query, { signal });
+      if (!active()) return false;
+      showingMatches = true;
+      matchesList.replaceChildren(...matches.map(match => addMatch(match, query, selected)));
+      const checked = filesScanned === 1 ? '1 text file' : `${filesScanned} text files`;
+      let summary = filesScanned === 0 ? 'No supported text files could be searched.'
+        : matches.length === 0 ? `No matches in ${checked}.`
+          : `${matches.length} ${matches.length === 1 ? 'match' : 'matches'}. Checked ${checked}.`;
+      if (limited) summary += ' Search limit reached. Try a more specific phrase or a smaller folder.';
+      say(summary);
+      return true;
+    });
+  }
+
+  async function open({ fileName: requestedFile, searchQuery } = {}) {
     if (!dialog.open) {
       clearPreview();
       clearList();
+      clearSearch();
       say('');
       update();
       dialog.showModal();
@@ -225,10 +339,15 @@ export function bindTurboComputer(root, { onAttach = () => false, onFolderChange
       const selected = folder;
       get('folder-heading').textContent = selected.name;
       say('Reading folder…');
-      if (!await work((active, signal) => showFolder(selected, active, signal, Boolean(requestedFile)))) return false;
+      if (!await work((active, signal) => showFolder(selected, active, signal, Boolean(requestedFile || searchQuery)))) return false;
       if (!dialog.open || folder !== selected) return false;
     }
-    return requestedFile ? readFromFolder(requestedFile) : true;
+    if (requestedFile) return readFromFolder(requestedFile);
+    if (searchQuery) {
+      if (folder) searchInput.focus();
+      return findText(searchQuery);
+    }
+    return true;
   }
 
   function reset({ disconnect: dropFolder = false } = {}) {
@@ -237,6 +356,7 @@ export function bindTurboComputer(root, { onAttach = () => false, onFolderChange
     if (dropFolder) setFolder(undefined);
     clearPreview();
     clearList();
+    clearSearch();
     say('');
     update();
   }
@@ -254,6 +374,7 @@ export function bindTurboComputer(root, { onAttach = () => false, onFolderChange
       if (!selected || !active()) return false;
       clearPreview();
       clearList();
+      clearSearch();
       setFolder(selected);
       get('folder-heading').textContent = selected.name;
       say('Reading folder…');
@@ -279,6 +400,32 @@ export function bindTurboComputer(root, { onAttach = () => false, onFolderChange
     reset({ disconnect: true });
     say('Folder disconnected.');
     (canChooseFolder ? choose : upload).focus();
+  });
+  refresh.addEventListener('click', () => {
+    if (!folder || isWorking()) return;
+    const selected = folder;
+    clearSearch();
+    clearList();
+    get('folder-heading').textContent = selected.name;
+    say('Refreshing files…');
+    void work((active, signal) => showFolder(selected, active, signal));
+  });
+  searchForm.addEventListener('submit', event => {
+    event.preventDefault();
+    void findText(searchInput.value);
+  });
+  searchInput.addEventListener('input', () => {
+    if (showingMatches) {
+      clearSearch({ keepQuery: true });
+      say('');
+    }
+    update();
+  });
+  clearSearchButton.addEventListener('click', () => {
+    clearSearch();
+    say('');
+    update();
+    searchInput.focus();
   });
   closeButton.addEventListener('click', () => close());
   actions.addEventListener('click', () => {

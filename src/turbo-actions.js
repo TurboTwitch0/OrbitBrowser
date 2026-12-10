@@ -113,6 +113,13 @@ export function planTurboComputerAction(text) {
   if (/^(?:list|show)(?: (?:my|the|local))? (?:files|folder contents)$/i.test(command)) {
     return { kind: 'list', label: 'List files in the chosen folder' };
   }
+  const find = /^(?:find|search(?: for)?)\b[ \t]*([\s\S]*?)[ \t]+in[ \t]+(?:(?:my|the|local|this|selected)[ \t]+)?(?:files|folder)[ \t]*[.!?]*$/i.exec(request);
+  if (find) {
+    const query = unquote(find[1]);
+    return query && query.length <= 120 && !/[\p{Cc}]/u.test(query)
+      ? { kind: 'find', query, label: `Find “${query}” in the chosen folder` }
+      : { kind: 'help', label: 'Use “Find meeting notes in files” with a short phrase.' };
+  }
   const read = /^(?:read|preview|open)[ \t]+(?:a[ \t]+)?file\b([\s\S]*)$/i.exec(request);
   if (read) {
     const name = unquote(read[1].replace(/[!?]+$/, ''));

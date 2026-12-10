@@ -2,11 +2,15 @@ const textExtensions = ['.txt', '.md', '.markdown', '.rst', '.adoc', '.org', '.c
 const MAX_NAME_LENGTH = 180;
 const MAX_LISTED = 200;
 const MAX_SCANNED = 1000;
+const MAX_SEARCH_FILES = 35;
+const MAX_SEARCH_MATCHES = 15;
+const MAX_EXCERPT_LENGTH = 160;
 const SAVE_LOCK = 'orbit-turbo-note-save';
 let saveQueue = Promise.resolve();
 
 export const TURBO_TEXT_ACCEPT = textExtensions.join(',');
 export const TURBO_TEXT_MAX_BYTES = 64 * 1024;
+export const TURBO_FOLDER_SEARCH_MAX_QUERY = 120;
 
 export class TurboFolderError extends Error {
   constructor(code, message) {
@@ -135,6 +139,77 @@ export async function readTurboFolderText(folder, name, { signal } = {}) {
     }
     throw new TurboFolderError('read', 'That file could not be read.');
   }
+}
+
+function searchExcerpt(line, matchIndex) {
+  if (line.length <= MAX_EXCERPT_LENGTH) return line.trim();
+  const available = MAX_EXCERPT_LENGTH - 2;
+  const start = Math.max(0, Math.min(matchIndex - 24, line.length - available));
+  const end = start + available;
+  const content = line.slice(start, end).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, '').trim();
+  return `${start > 0 ? '…' : ''}${content}${end < line.length ? '…' : ''}`;
+}
+
+/** Find matching lines in top-level text files without writing or making a network request. */
+export async function searchTurboFolderText(folder, query, { signal } = {}) {
+  signal?.throwIfAborted();
+  const phrase = typeof query === 'string' ? query.trim() : '';
+  if (!phrase || phrase.length > TURBO_FOLDER_SEARCH_MAX_QUERY || /[\r\n]/.test(phrase)) {
+    throw new TurboFolderError('query', 'Enter one line of text up to 120 characters to find in the folder.');
+  }
+  if (typeof folder?.entries !== 'function' || typeof folder.getFileHandle !== 'function') {
+    throw new TurboFolderError('no-folder', 'Connect a folder first.');
+  }
+  // Escape every regex metacharacter so punctuation remains a literal part of the query.
+  const expression = new RegExp(phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
+  const matches = [];
+  let entries = 0;
+  let candidates = 0;
+  let filesScanned = 0;
+  let limited = false;
+  try {
+    search: for await (const [name, entry] of folder.entries()) {
+      signal?.throwIfAborted();
+      entries += 1;
+      if (entries > MAX_SCANNED) {
+        limited = true;
+        break;
+      }
+      if (entry.kind !== 'file' || !canReadTurboFolderName(name)) continue;
+      candidates += 1;
+      if (candidates > MAX_SEARCH_FILES) {
+        limited = true;
+        break;
+      }
+      let text;
+      try {
+        text = await readTurboFolderText(folder, name, { signal });
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (nativeAbort(error)) throw error;
+        // Files can be removed or become unreadable while a folder remains connected.
+        continue;
+      }
+      filesScanned += 1;
+      const lines = text.split(/\r\n|[\r\n]/);
+      for (const [index, line] of lines.entries()) {
+        const match = expression.exec(line);
+        if (!match) continue;
+        if (matches.length >= MAX_SEARCH_MATCHES) {
+          limited = true;
+          break search;
+        }
+        matches.push({ name, lineNumber: index + 1, excerpt: searchExcerpt(line, match.index) });
+      }
+    }
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (nativeAbort(error)) throw error;
+    if (isAccessError(error)) throw noPermission();
+    throw new TurboFolderError('search', 'The folder could not be searched. Reconnect it and try again.');
+  }
+  signal?.throwIfAborted();
+  return { matches, filesScanned, limited };
 }
 
 function withSaveLock(callback, signal) {

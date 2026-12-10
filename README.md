@@ -2,6 +2,8 @@
 
 Orbit is a browser workspace with Home, Study, and Workshop spaces. Save websites as tabs, filter tabs in the sidebar, and drag them into place on the canvas. You can also edit journal entries, change the study plan, save library readings, and keep notes on the idea board. The address bar opens web searches and websites in your regular browser.
 
+[Open OrbitBrowser](https://orbitcloudbrowser.vercel.app/orbitbrowser/)
+
 The app stores workspace data and settings in this browser. The ambient background follows your device's reduced motion setting and can be turned off in Workspace settings. Focus radio generates audio on the device and starts when you press Play.
 
 ## TurboAgents
@@ -15,6 +17,8 @@ Open **Screen** in TurboAgents to choose a tab, window, or screen through your b
 Choose **Workspace Actions** and type something like **Open Study**, **Open Canvas**, **Share my screen**, **Search photosynthesis**, or **Save note: Review chapter 2**. Review what OrbitBrowser plans to do, then choose **Run action**. Search is prepared in the Search box for you to submit. Notes go to Workshop's idea board. Calculator, focus plans, and checklists also work through Workspace Actions and use no model.
 
 Open **Computer** to choose a folder on your device in a browser that supports folder access, such as Chrome or Edge on desktop. You can also select a single text file. Preview supported text files, then select a passage to discuss in a private on-device chat. **Workspace Actions** accepts commands such as **List files**, **Read file notes.txt**, and **Create file ideas.md: My next project**. Review the folder, file name, and text before running the action. The browser may ask for write permission when creating a file. Creation is limited to new `.txt` and `.md` files in the selected folder. File previews and action drafts stay in memory. Choose **Disconnect** or leave TurboAgents to drop the folder connection. Computer actions work offline without a model or Groq key.
+
+Use **Find in folder** in Computer to look for a phrase in supported text files, or ask Workspace Actions to **Find meeting notes in files**. Results include line numbers and open directly in the file preview. Searches inspect a limited number of files at the top level of the chosen folder. Queries and results stay on your device.
 
 Choose **On-device** in **Reply mode** to use local AI. **Lite** runs SmolLM2 135M on the CPU and downloads about 160 MB the first time. It works without WebGPU and is best for short, simple prompts. **Standard** runs Qwen2.5 0.5B through WebGPU and downloads about 300 MB. Both models need HTTPS or localhost. On a production build, wait for the app to confirm that the model is saved before disconnecting. Reopen the same site in the same browser profile and select **Load offline model**. Clearing site data or moving to a different site address requires downloading it again.
 
