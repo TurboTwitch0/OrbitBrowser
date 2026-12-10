@@ -6,7 +6,7 @@ import './pages.css';
 import './canvas.css';
 import './motion.css';
 import { icon } from './icons.js';
-import { SPACES, renderPage, bindPageActions } from './pages.js';
+import { SPACES, renderPage, bindPageActions, addStudioNote } from './pages.js';
 import { mountCanvas } from './canvas.js';
 import { getAudioState, subscribeAudio, toggleAudio } from './audio.js';
 import { mountAmbient } from './ambient.js';
@@ -320,7 +320,21 @@ function renderWorkspace(tab) {
   if (isDashboard(tab)) workspace.innerHTML = dashboard(currentSpace());
   else if (tab.category === 'bookmark') workspace.innerHTML = savedLinkPage(tab);
   else if (tab.category === 'agents') {
-    disposePage = mountTurbo(workspace, { notify: showToast, initialAgent: turboEntryAgent, webSearch: searchDestination });
+    disposePage = mountTurbo(workspace, {
+      notify: showToast,
+      initialAgent: turboEntryAgent,
+      webSearch: searchDestination,
+      navigation: {
+        spaces,
+        openTab: selectTab,
+        openSpace: selectSpace,
+        openCanvas: () => { if (!canvas) toggleCanvas(); },
+        saveNote(text) {
+          addStudioNote(pageState, text);
+          return save('orbit.pages', pageState);
+        }
+      }
+    });
     turboEntryAgent = undefined;
   }
   else {

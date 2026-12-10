@@ -19,6 +19,9 @@
     "@fontsource-variable/inter": "5.3.1",
     "@fontsource/instrument-serif": "5.3.1",
     "@huggingface/transformers": "3.8.1",
-    "@mlc-ai/web-llm": "0.2.86"
+    "@mlc-ai/web-llm": "0.2.86",
+    "@tesseract.js-data/eng": "1.0.0",
+    "tesseract.js": "7.0.0",
+    "tesseract.js-core": "7.0.0"
   }
 }

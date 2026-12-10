@@ -7,6 +7,10 @@ export const AGENTS = {
     label: 'Search', detail: 'Find reference articles with sources. No model setup needed.',
     prompts: ['How do lunar eclipses happen?', 'What is photosynthesis?', 'History of the internet']
   },
+  actions: {
+    label: 'Workspace Actions', detail: 'Open tabs, run tools, and save ideas with a confirmation.',
+    prompts: ['Open Study', 'Share my screen', 'Search photosynthesis', 'Save note: Plan a weekend project']
+  },
   general: {
     label: 'Turbo AI', detail: 'General help and brainstorming',
     prompts: ['Help me organize a project', 'Brainstorm a few app ideas', 'Make a checklist for my week'],

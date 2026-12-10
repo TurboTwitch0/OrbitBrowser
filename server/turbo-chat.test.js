@@ -183,6 +183,7 @@ test('strict request schema rejects role injection, endpoint overrides and inval
     { ...VALID_BODY, provider: 'unknown' },
     { ...VALID_BODY, agent: 'discover' },
     { ...VALID_BODY, agent: 'search' },
+    { ...VALID_BODY, agent: 'actions' },
     { ...VALID_BODY, agent: '__proto__' },
     { ...VALID_BODY, agent: 'does-not-exist' },
     { ...VALID_BODY, messages: [] },

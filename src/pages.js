@@ -158,6 +158,18 @@ const INITIAL_NOTES=[
   {id:'try-next',color:'paper',label:'THINGS TO TRY',text:'A warmer palette\nA slower animation\nMore breathing room\nSomething unexpected'},
   {id:'shape',color:'lilac',label:'A REMINDER',text:'Good things\ntake shape.'},
 ];
+export function addStudioNote(state, text = '') {
+  state.studioNotes ||= INITIAL_NOTES.map(note => ({ ...note }));
+  const note = {
+    id: globalThis.crypto?.randomUUID?.() ?? `note-${Date.now()}`,
+    color: ['yellow', 'mint', 'paper', 'lilac'][state.studioNotes.length % 4],
+    label: 'A NEW LITTLE IDEA',
+    text
+  };
+  state.studioNotes.push(note);
+  return note;
+}
+
 function studio(context) {
   const state=stateFor(context); state.studioNotes ||= INITIAL_NOTES.map(note=>({...note}));
   return `<div class="orbit-page page-studio">${pageHead('in the making <span>↗</span>', 'Every good thing starts somewhere.')}<div class="studio-intro"><div class="page-eyebrow">THE IDEA BOARD</div><h1>A little messy.<br><em>Full of possibility.</em></h1><p>Catch an idea. Let it become something.</p><div class="studio-tools"><button class="page-action-button" data-page-action="add-note">+ Add an idea</button><button class="page-text-button" data-page-action="navigate" data-space="workshop" data-tab="palette">Find a color palette ↗</button></div></div><div class="studio-board">${state.studioNotes.map((note,index)=>`<div class="studio-note studio-note-${['yellow','mint','paper','lilac'].includes(note.color)?note.color:'yellow'}"><div class="studio-note-heading"><span class="page-eyebrow">${html(note.label)}</span><button class="studio-delete page-text-button" data-page-action="delete-note" data-note="${html(note.id)}" aria-label="Delete idea ${index+1}">×</button></div>${note.color==='mint'?'<div class="studio-circles" aria-hidden="true"><i></i><i></i><i></i></div>':''}<label class="page-sr-only" for="studio-note-${html(note.id)}">Idea ${index+1}</label><textarea id="studio-note-${html(note.id)}" class="studio-note-input" data-studio-note="${html(note.id)}" maxlength="2000" rows="${note.color==='mint'?2:4}" placeholder="A little thought goes here…">${html(note.text)}</textarea><span class="studio-note-hint">EDIT THIS THOUGHT, MAKE IT YOURS.</span></div>`).join('')}</div>${!state.studioNotes.length?'<div class="page-empty-state"><h2>A fresh little page.</h2><p>Add an idea to get started.</p></div>':''}<footer class="page-footer"><span>${state.studioNotes.length} ${state.studioNotes.length===1?'idea':'ideas'} in this browser.</span><span>${state.deletedStudioNotes?.length?'<button class="page-text-button" data-page-action="restore-note">Undo last deletion ↶</button>':'Changes are kept as you type.'}</span></footer></div>`;
@@ -264,8 +276,7 @@ export function bindPageActions(root, context = {}) {
       if (action === 'schedule-week') { state.weekOffset=Number(state.weekOffset||0)+Number(element.dataset.offset); state.editEvent=null; }
       if (action === 'schedule-today') { state.weekOffset=0; state.editEvent=null; }
       if (action === 'add-note') {
-        const id=globalThis.crypto?.randomUUID?.() || `note-${Date.now()}`;
-        state.studioNotes.push({id,color:['yellow','mint','paper','lilac'][state.studioNotes.length%4],label:'A NEW LITTLE IDEA',text:''});
+        const { id } = addStudioNote(state);
         refresh({message:'Room for a new idea.'});
         focus(`[data-studio-note="${id}"]`);
         return;

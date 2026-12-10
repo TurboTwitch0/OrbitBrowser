@@ -1,4 +1,6 @@
 const icons = {
+  screen: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-4 0h8"/>',
+  bolt: '<path d="M13 2 4 14h7l-1 8 10-12h-7z"/>',
   sparkles: '<path d="M12 2 9.5 9.5 2 12l7.5 2.5L12 22l2.5-7.5L22 12l-7.5-2.5L12 2z"/><path d="M5 4v4M3 6h4m12 10v5m-2.5-2.5h5"/>',
   orbit: '<circle cx="12" cy="12" r="5"/><ellipse cx="12" cy="12" rx="11" ry="4" transform="rotate(-34 12 12)"/><circle cx="19.5" cy="5.3" r="1.2" fill="currentColor" stroke="none"/>',
   home: '<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/>',
