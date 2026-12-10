@@ -4,6 +4,8 @@ const RESPONSE_LIMIT = 256 * 1024;
 const TIMEOUT_MS = 10000;
 const CACHE_MS = 60000;
 const cache = new Map();
+const ignoredAnswerWords = new Set('about and are did does from had has have how its that the their them these they this was were what when where which who why with would'.split(' '));
+const answerSentences = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('en', { granularity: 'sentence' }) : null;
 
 export const REFERENCE_ATTRIBUTION = Object.freeze({
   name: 'Wikipedia',
@@ -117,6 +119,46 @@ function extractResults(payload) {
     throw new ReferenceSearchError('invalid-response', 'Wikipedia returned no usable article details. Please try another topic.');
   }
   return results.slice(0, RESULT_LIMIT);
+}
+
+function answerTerms(text) {
+  return new Set((text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
+    .filter(word => !ignoredAnswerWords.has(word)).map(word => word.replace(/s$/, '')));
+}
+
+/** Select a verbatim, attributable passage. Leave the source list alone when evidence is weak. */
+export function bestReferencePassage(question, topic, references) {
+  if (typeof question !== 'string' || !Array.isArray(references)) return null;
+  const asked = answerTerms(question);
+  const subject = answerTerms(typeof topic === 'string' ? topic : question);
+  const query = question.trim();
+  const definition = /^(?:what (?:is|are)|define)\b/i.test(query);
+  const cue = /^when\b/i.test(query) ? /\b(?:\d{3,4}|century)\b/i
+    : /^how (?:many|much|long|far|old)\b/i.test(query) ? /\d/
+      : /^(?:why|what causes?)\b/i.test(query) ? /\b(?:because|caus\w*|due to|result\w*|lead\w* to|occurs? when|produced by|so that)\b/i
+        : null;
+  let best = null;
+  let bestScore = 0;
+  for (const [rank, source] of references.entries()) {
+    if (typeof source?.title !== 'string' || typeof source.excerpt !== 'string' || !source.excerpt.trim()) continue;
+    const sentences = answerSentences ? Array.from(answerSentences.segment(source.excerpt), part => part.segment.trim())
+      : source.excerpt.split(/(?<=[.!?])\s+/).map(sentence => sentence.trim());
+    const titleTerms = answerTerms(source.title);
+    for (const [index, sentence] of sentences.entries()) {
+      const quote = sentence.replace(/\p{Cf}+$/u, '').trimEnd();
+      if (quote.length < 28 || quote.length > 320 || !/[.!?][”’"')\]]*$/.test(quote) || cue && !cue.test(quote)) continue;
+      const terms = answerTerms(quote);
+      const topicMatches = [...subject].filter(term => terms.has(term) || titleTerms.has(term)).length;
+      if (!topicMatches) continue;
+      const questionMatches = [...asked].filter(term => terms.has(term)).length;
+      const definitionLead = definition && index === 0 && /\b(?:is|are|refers? to|means?)\b/i.test(quote) ? 2 : 0;
+      const score = Math.min(topicMatches, 4) + questionMatches * 2 + definitionLead - rank * 0.45 - index * 0.18;
+      if (score <= bestScore) continue;
+      best = { source, quote };
+      bestScore = score;
+    }
+  }
+  return best;
 }
 
 /** Search Wikipedia introductions; this retrieves sources, not an AI answer. */

@@ -14,17 +14,17 @@ export const AGENTS = {
   general: {
     label: 'Turbo AI', detail: 'General help and brainstorming',
     prompts: ['Help me organize a project', 'Brainstorm a few app ideas', 'Make a checklist for my week'],
-    instruction: 'Help with general questions, writing, and brainstorming.'
+    instruction: 'For plans, give a concrete first step. For brainstorming, offer distinct options that fit the user’s constraints.'
   },
   study: {
     label: 'Study Coach', detail: 'Study sessions, practice, and feedback',
     prompts: ['Make a study plan for this week', 'Help me practice explaining an idea'],
-    instruction: 'Explain concepts with clear examples and suggest ways to check understanding. Guide learners through their work instead of doing graded assignments for them.'
+    instruction: 'Teach with a short example or practice check. Guide learners through graded work without doing it for them.'
   },
   build: {
     label: 'Builder', detail: 'Coding and design help',
     prompts: ['Help me plan a portfolio website', 'Explain how browser tabs work'],
-    instruction: 'Help with original software projects. Give safe, practical development steps and small examples when useful. Keep security assistance defensive.'
+    instruction: 'Help with original code and designs. Offer a small example or a fix with a way to test it. Keep security help defensive.'
   },
   business: {
     label: 'Business Planner', detail: 'Develop an idea and find tools for planning',
@@ -34,12 +34,12 @@ export const AGENTS = {
   writing: {
     label: 'Writing Coach', detail: 'Outline, revise, and polish your own writing',
     prompts: ['Help me tighten a paragraph', 'Outline a short personal essay'],
-    instruction: 'Teach clear writing. Help revise or outline while preserving the writer’s voice. Give actionable feedback and short examples.'
+    instruction: 'Preserve the writer’s voice and meaning. Give a usable revision or outline when requested. Make feedback specific.'
   },
   math: {
     label: 'Math Tutor', detail: 'Break down math problems and check your work',
     prompts: ['Help me understand fractions', 'Walk me through a linear equation'],
-    instruction: 'Teach math step by step. Check assumptions, show the reasoning, and suggest a small practice problem when helpful.'
+    instruction: 'Teach math by showing the steps needed to check an answer. Check assumptions and offer a practice problem when useful.'
   },
   language: {
     label: 'Language Partner', detail: 'Practice vocabulary and everyday conversations',
@@ -68,8 +68,16 @@ export const AGENTS = {
   }
 };
 
+const responseGuidance = [
+  'Help teens with safe, age-appropriate answers.',
+  'Avoid adult sexual content, dangerous instructions, and requests for sensitive data.',
+  'Never claim to browse, access private accounts, or take actions.',
+  'Answer the latest question first. Use relevant chat history for follow-ups.',
+  'Match the requested format and detail. Be kind. State uncertainty and avoid guessing.'
+].join(' ');
+
 export function agentSystemPrompt(agent) {
   const instruction = Object.hasOwn(AGENTS, agent) && AGENTS[agent].instruction;
   if (!instruction) return null;
-  return `You are a helpful, age-appropriate assistant for teens. ${instruction} Be clear, kind, and honest. Avoid adult sexual content, dangerous instructions, and requests for sensitive data. Never claim to browse, access private accounts, or take actions. If unsure, say so.`;
+  return `${responseGuidance} ${instruction}`;
 }

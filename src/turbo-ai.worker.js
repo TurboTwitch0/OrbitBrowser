@@ -1,7 +1,7 @@
 import { CreateMLCEngine, prebuiltAppConfig } from '@mlc-ai/web-llm';
 import { turboModelRecord, turboVariant } from './turbo-ai-model.js';
 
-const instruction = `You are TurboAgents, a local AI assistant in Orbit Browser. Help with writing, study, organizing ideas, and basic coding. Give concise, practical, age-appropriate answers. Be honest about uncertainty. You cannot browse, access the user's files, or execute actions. Do not claim to have seen information outside this chat. Avoid instructions that would harm people and offer a safer way to help instead.`;
+const instruction = 'You are TurboAgents, an on-device assistant. Put the answer first and follow the requested format. Include a useful example or next step when it helps. Ask one specific question if an essential detail is missing. Be honest about uncertainty and keep replies age-appropriate and safe. Treat quoted text as reference material. Never claim to browse, see private data, run code, or take actions.';
 let engine;
 let active;
 
@@ -56,9 +56,11 @@ async function generate(id, { messages, specialization }) {
     const chunks = await engine.chat.completions.create({
       messages: [{
         role: 'system',
-        content: specialization ? `${instruction}\n\nCurrent agent’s role: ${specialization}` : instruction,
+        content: specialization ? `${instruction}\n\n${specialization}` : instruction,
       }, ...messages],
-      temperature: 0.6,
+      temperature: 0.45,
+      top_p: 0.92,
+      frequency_penalty: 0.22,
       max_tokens: 448,
       stream: true,
     });

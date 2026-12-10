@@ -26,6 +26,16 @@ export function detectTurboToolCommand(text) {
   return match ? { id: COMMANDS[match[1].toLowerCase()], input: match[2].trim() } : null;
 }
 
+/** Answer an explicit numeric question while leaving other chat to the selected mode. */
+export function answerTurboCalculation(text) {
+  if (typeof text !== 'string') return null;
+  const question = /^(?:please[ \t]+)?(?:what is|what's|calculate|compute|solve)[ \t]+([\d.()+*/%^×÷−\- \t]{1,512})[?!.]*$/i.exec(text.trim());
+  if (!question || !/\d/.test(question[1]) || !/[+*/%^×÷−-]/.test(question[1].trim().slice(1)) || /%\s*$/.test(question[1])) return null;
+  const expression = question[1].trim().replaceAll('×', '*').replaceAll('÷', '/').replaceAll('−', '-');
+  try { return runTurboTool('calculator', expression).text; }
+  catch { return null; }
+}
+
 function inputText(input, limit, emptyMessage) {
   if (typeof input !== 'string' || !input.trim()) throw new Error(emptyMessage);
   if (input.length > limit) throw new Error(`Keep this tool’s input to ${limit.toLocaleString('en-US')} characters or fewer.`);

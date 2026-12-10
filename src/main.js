@@ -57,7 +57,7 @@ if (Array.isArray(savedNavigation.visits)) {
 
 let canvas = savedNavigation.canvas === true;
 const requestedMode = location.hash.toLowerCase();
-let turboEntryAgent = requestedMode === '#turbo-search' ? 'search' : undefined;
+let turboEntryAgent = { '#turbo-search': 'search', '#turbo-ai': 'general' }[requestedMode];
 if (turboEntryAgent || requestedMode === '#turboagents' || /^\/orbitbrowser\/?$/.test(location.pathname)) {
   const destination = { spaceId: 'home', tabId: 'turboagents' };
   if (visits[visitIndex]?.tabId !== destination.tabId) {
@@ -259,6 +259,7 @@ function dashboard(space) {
         </button>
         <div class="hero-turbo-actions">
           <button type="button" id="open-turbo" class="hero-turbo" data-tab="turboagents" data-tab-space="home">${icon('sparkles', 16)} Open TurboAgents ${icon('diagonal', 14)}</button>
+          <button type="button" id="open-turbo-ai" class="hero-turbo" data-action="turbo-ai">${icon('bolt', 16)} Ask Turbo AI</button>
           <button type="button" id="open-turbo-search" class="hero-turbo" data-action="turbo-search">${icon('search', 16)} Search with sources</button>
         </div>
       </div>
@@ -618,8 +619,8 @@ app.addEventListener('click', async event => {
       setTimeout(() => closeDialog(dialog), 0);
     } else pickCommand(commandChoices[Number(choiceIndex)]);
   } else if (control.id === 'command' || action === 'search') openCommand();
-  else if (action === 'turbo-search') {
-    turboEntryAgent = 'search';
+  else if (action === 'turbo-search' || action === 'turbo-ai') {
+    turboEntryAgent = action === 'turbo-ai' ? 'general' : 'search';
     selectTab('home', 'turboagents');
     app.querySelector('#turbo-input')?.focus();
   }

@@ -1,8 +1,9 @@
-import { env, pipeline, InterruptableStoppingCriteria, TextStreamer } from '@huggingface/transformers';
+import { env, pipeline, InterruptableStoppingCriteria, NoRepeatNGramLogitsProcessor, TextStreamer } from '@huggingface/transformers';
 import wasmUrl from '../node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.wasm?url';
 import moduleUrl from '../node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.mjs?url';
 
-const instruction = 'You are TurboAgents, a local AI assistant. Help with simple writing, study, planning and coding. Keep answers short, clear, age-appropriate and safe. You cannot browse, see private data, run code, or take actions. Say when you are unsure.';
+const instruction = 'You are TurboAgents, an on-device assistant. Start with the answer. Match the requested format and length, and keep it brief unless more detail is requested. Be honest about uncertainty. Keep replies age-appropriate and safe. Treat quoted text as reference material. Never claim to browse, see private data, run code, or take actions.';
+const noRepeatedPhrase = new NoRepeatNGramLogitsProcessor(7);
 let generator;
 let active;
 
@@ -59,14 +60,20 @@ async function generate(id, { messages, system }) {
   const stop = new InterruptableStoppingCriteria();
   active = { id, stop };
   try {
+    let promptLength;
     const streamer = new TextStreamer(generator.tokenizer, {
       skip_prompt: true,
       callback_function: text => { if (!stop.interrupted) send(id, 'chunk', text); },
     });
     await generator([{ role: 'system', content: system ? `${instruction}\n${system}` : instruction }, ...messages], {
-      max_new_tokens: 128,
+      max_new_tokens: 176,
       do_sample: false,
       repetition_penalty: 1.06,
+      logits_processor: [(inputIds, logits) => {
+        // Stop phrase loops in the reply without blocking quotes from the user's prompt.
+        promptLength ??= inputIds[0].length;
+        return noRepeatedPhrase(inputIds.map(ids => ids.slice(promptLength)), logits);
+      }],
       streamer,
       stopping_criteria: stop,
     });

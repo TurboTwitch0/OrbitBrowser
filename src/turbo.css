@@ -455,6 +455,21 @@
 .turbo-result-apps { display: grid; gap: 7px; margin-top: 9px; }
 .turbo-message-content > .turbo-apps-trigger { margin: 9px 0 0; min-height: 33px; }
 
+.turbo-source-answer {
+  min-width: 0;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px solid #abd9c54d;
+  border-inline-start: 3px solid #a5e0c9;
+  border-radius: 9px;
+  background: #3044434f;
+  overflow-wrap: anywhere;
+}
+.turbo-source-answer blockquote, .turbo-source-answer blockquote p { margin: 0; }
+.turbo-source-answer blockquote p { color: #edf8f5; }
+.turbo-source-answer figcaption { margin-top: 6px; color: #c4d6d1; font-size: 11px; }
+.turbo-source-answer figcaption a { color: #c4f0dc; text-underline-offset: 2px; }
+
 .turbo-message-content .turbo-search-results {
   display: grid;
   gap: 7px;
@@ -642,6 +657,17 @@
   min-width: 0;
   max-width: 100%;
 }
+.turbo-model #turbo-search-draft {
+  min-height: 33px;
+  padding: 4px 8px;
+  border: 1px solid #a5d4c378;
+  border-radius: 7px;
+  background: #a5e0c919;
+  color: #d3f6e8;
+  font-size: 11px;
+  font-weight: 600;
+}
+.turbo-model #turbo-search-draft:hover { background: #a5e0c932; }
 .turbo-model-variant {
   display: inline-flex;
   align-items: center;
