@@ -8,8 +8,8 @@ export const AGENTS = {
     prompts: ['How do lunar eclipses happen?', 'What is photosynthesis?', 'History of the internet']
   },
   actions: {
-    label: 'Workspace Actions', detail: 'Open tabs, run tools, and save ideas with a confirmation.',
-    prompts: ['Open Study', 'Share my screen', 'Search photosynthesis', 'Save note: Plan a weekend project']
+    label: 'Workspace Actions', detail: 'Open tabs, run tools, and work with a folder you choose.',
+    prompts: ['Open Study', 'Share my screen', 'Open computer', 'List files', 'Search photosynthesis', 'Save note: Plan a weekend project']
   },
   general: {
     label: 'Turbo AI', detail: 'General help and brainstorming',

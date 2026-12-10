@@ -7,7 +7,7 @@
     "dev": "vite --host 0.0.0.0 --port 3000 --strictPort",
     "build": "vite build && node scripts/add-orbit-route.mjs",
     "preview": "vite preview --host 0.0.0.0 --port 3000 --strictPort",
-    "test": "node --test server/turbo-chat.test.js"
+    "test": "node --test server/*.test.js"
   },
   "engines": {
     "node": ">=22.12"

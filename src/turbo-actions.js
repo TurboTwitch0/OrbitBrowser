@@ -1,5 +1,6 @@
 import { TURBO_APPS, EXTERNAL_APPS, TURBO_AI_DESTINATIONS, TURBO_UNIVERSE_URL } from './turbo-catalog.js';
 import { TURBO_TOOLS, detectTurboToolCommand } from './turbo-tools.js';
+import { canReadTurboFolderName, canSaveTurboFolderName } from './turbo-files.js';
 
 const SPACES = Object.freeze([
   { id: 'home', label: 'Home' },
@@ -100,6 +101,32 @@ function resolveDestination(rawTarget, tabs) {
   if (tools.length) return toolPlan(tools[0].id);
   if (tabMatches.length) return tabPlan(tabMatches[0]);
   return appPlan(apps[0]);
+}
+
+export function planTurboComputerAction(text) {
+  if (typeof text !== 'string') return null;
+  const request = text.trim().replace(/^(?:(?:please|(?:can|could|would) you)[ \t]+)+/i, '');
+  const command = cleanName(request).replace(/[.!?]+$/, '');
+  if (['/files', 'open computer', 'open files', 'open computer files'].includes(command)) {
+    return { kind: 'open', label: 'Open Computer' };
+  }
+  if (/^(?:list|show)(?: (?:my|the|local))? (?:files|folder contents)$/i.test(command)) {
+    return { kind: 'list', label: 'List files in the chosen folder' };
+  }
+  const read = /^(?:read|preview|open)[ \t]+(?:a[ \t]+)?file\b([\s\S]*)$/i.exec(request);
+  if (read) {
+    const name = unquote(read[1].replace(/[!?]+$/, ''));
+    return canReadTurboFolderName(name) ? { kind: 'read', name, label: `Read ${name}` }
+      : { kind: 'help', label: 'Use “Read file notes.txt” with a plain-text file in the chosen folder.' };
+  }
+  const create = /^(?:create|write|save)[ \t]+(?:a[ \t]+)?file\b([\s\S]*)$/i.exec(request);
+  if (!create) return null;
+  const parts = /^[ \t]+([^:\r\n]+):([\s\S]*)$/.exec(create[1]);
+  const name = parts ? unquote(parts[1]) : '';
+  const body = parts?.[2].trim();
+  return canSaveTurboFolderName(name) && body && body.length <= 1200 && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(body)
+    ? { kind: 'create', name, body, label: `Create ${name}` }
+    : { kind: 'help', label: 'Use “Create file notes.txt: My note”. Choose a new .txt or .md filename.' };
 }
 
 /**
