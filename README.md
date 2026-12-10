@@ -6,6 +6,14 @@ Orbit is a browser workspace with Home, Study, and Workshop spaces. Save website
 
 The app stores workspace data and settings in this browser. The ambient background follows your device's reduced motion setting and can be turned off in Workspace settings. Focus radio generates audio on the device and starts when you press Play.
 
+## Orbit AI Dashboard
+
+Open [Orbit AI Dashboard](https://orbitcloudbrowser.vercel.app/#orbit-dashboard) or choose **Search or go anywhere** from Orbit Today. **TurboStocks** reads daily closes and trading history for a ticker from Yahoo Finance, with links for news and filings. **OrbitStudy** builds notes and active-recall cards from cited reference passages. **TurboBrowser** looks up public sources, including Wikipedia, Hacker News for recent technology stories, and Crossref for academic references.
+
+Use **Browse Web → Off** to send dashboard questions to the on-device model. A cached model can load offline. The first setup requires an explicit download, and simple calculations work immediately. **Auto** sends the search topic to the relevant public source and opens the selected source in the dock.
+
+Drag the divider or use its arrow keys to resize the workspace. The source browser has address history, swap, expand, and close controls. **Resume browser** reopens the session. Source history, split settings, and dashboard conversations are stored in this browser. On narrow screens the two panes stack and scroll independently. The pane renders source readers and sandboxed website embeds. Sites that block embedding still provide an **Open original** link.
+
 ## TurboAgents
 
 Open **TurboAgents** from Orbit Today, find it with the command palette, or visit `/orbitbrowser/` in a production build. App Finder searches the 38-project TurboUniverse catalog and supports follow-up requests about its results. The directory also includes TurboUniverse AI Studio and an independent PrometAI link. It opens each app at its original destination. OrbitBrowser does not send conversations to these apps or access their accounts.

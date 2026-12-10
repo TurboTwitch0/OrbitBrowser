@@ -1,0 +1,221 @@
+import React, { useEffect, useId, useMemo, useState } from 'react';
+import './orbit-results.css';
+
+const AGENT_LABELS = { stocks: 'TurboStocks', study: 'OrbitStudy', browser: 'TurboBrowser' };
+const RANGE_OPTIONS = [['1M', 31], ['3M', 93], ['ALL', Infinity]];
+
+function Icon({ name, size = 17, ...props }) {
+  const paths = {
+    arrow: <><path d="M5 12h14M12 5l7 7-7 7" /></>,
+    external: <><path d="M14 4h6v6M20 4l-9 9" /><path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5" /></>,
+    book: <><path d="M4 5h6a3 3 0 0 1 3 3v12a3 3 0 0 0-3-2H4zM13 8a3 3 0 0 1 3-3h5v13h-5a3 3 0 0 0-3 2" /></>,
+    chart: <><path d="M4 4v16h17M7 14l4-5 4 3 6-7" /></>,
+    globe: <><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" /></>,
+    spark: <><path d="m12 3 2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z" /></>,
+    check: <path d="m5 12 4 4L19 6" />,
+    eye: <><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></>,
+  };
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>{paths[name] || paths.spark}</svg>;
+}
+
+function safeUrl(value) {
+  if (typeof value !== 'string') return null;
+  try { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password ? url.href : null; }
+  catch { return null; }
+}
+
+function sourceList(input) {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set();
+  return input.filter(source => {
+    if (!source || typeof source.title !== 'string' || !source.title.trim() || !safeUrl(source.url)) return false;
+    const key = source.id || source.url;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function SourceLink({ source, onOpenSource, children, className = '', ...props }) {
+  const url = safeUrl(source?.url);
+  if (!url) return <span className={className}>{children}</span>;
+  return typeof onOpenSource === 'function'
+    ? <button type="button" className={className} onClick={() => onOpenSource({ ...source, url })} {...props}>{children}</button>
+    : <a className={className} href={url} target="_blank" rel="noopener noreferrer" {...props}>{children}</a>;
+}
+
+function PlainText({ text, className = '' }) {
+  return typeof text === 'string' && text.trim() ? <div className={`or-plain-text ${className}`}>{text}</div> : null;
+}
+
+function Sources({ sources, onOpenSource }) {
+  if (!sources.length) return null;
+  return <section className="or-sources" aria-label="Sources">
+    <div className="or-section-label"><span>Sources</span><span>{sources.length} {sources.length === 1 ? 'source' : 'sources'}</span></div>
+    <div className="or-source-grid">
+      {sources.map(source => <SourceLink key={source.id || source.url} source={source} onOpenSource={onOpenSource} className="or-source-card" aria-label={`Read source: ${source.title}`}>
+        <span className="or-source-copy">
+          <span className="or-source-domain">{new URL(source.url).hostname.replace(/^www\./, '')}</span>
+          <strong>{source.title}</strong>
+          {source.excerpt && <span className="or-source-excerpt">{source.excerpt}</span>}
+        </span>
+        <Icon name="external" size={14} />
+      </SourceLink>)}
+    </div>
+  </section>;
+}
+
+function formatDate(value, options = { month: 'short', day: 'numeric', year: 'numeric' }) {
+  const date = new Date(`${String(value).slice(0, 10)}T12:00:00Z`);
+  return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' }).format(date) : String(value || 'Date unavailable');
+}
+
+function money(value, currency) {
+  if (!Number.isFinite(value)) return '—';
+  const digits = Math.abs(value) > 0 && Math.abs(value) < 1 ? 4 : 2;
+  if (currency === 'GBp') return `${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: digits }).format(value)} GBp`;
+  try { return new Intl.NumberFormat('en-US', { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: digits }).format(value); }
+  catch { return `${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: digits }).format(value)}${currency ? ` ${currency}` : ''}`; }
+}
+
+function MarketChart({ rows, currency, symbol }) {
+  const [range, setRange] = useState('1M');
+  const gradientId = `orbit-chart-${useId().replace(/:/g, '')}`;
+  const filtered = useMemo(() => {
+    const days = RANGE_OPTIONS.find(option => option[0] === range)?.[1] || Infinity;
+    const latestTime = Date.parse(rows.at(-1)?.date || '');
+    const subset = rows.filter(row => days === Infinity || Date.parse(row.date) >= latestTime - days * 86400000);
+    return subset.length ? subset : rows;
+  }, [rows, range]);
+  const [selectedIndex, setSelectedIndex] = useState(Math.max(filtered.length - 1, 0));
+  useEffect(() => { setSelectedIndex(Math.max(filtered.length - 1, 0)); }, [filtered]);
+  const index = Math.max(0, Math.min(selectedIndex, filtered.length - 1));
+  const selected = filtered[index];
+  if (!filtered.length) return <p className="or-empty-chart">Closing price history is unavailable.</p>;
+  const prices = filtered.map(row => row.close);
+  const low = Math.min(...prices);
+  const high = Math.max(...prices);
+  const span = high - low || Math.max(high * 0.02, 1);
+  const chartHeight = 176;
+  const y = value => high === low ? chartHeight / 2 : 17 + (high - value) / span * (chartHeight - 32);
+  const x = position => filtered.length === 1 ? 340 : 8 + position / (filtered.length - 1) * 664;
+  const points = filtered.map((row, position) => `${x(position)},${y(row.close)}`).join(' ');
+  const area = `M ${x(0)} ${chartHeight} L ${points.replaceAll(' ', ' L ')} L ${x(filtered.length - 1)} ${chartHeight} Z`;
+  const periodChange = filtered.at(-1).close - filtered[0].close;
+  function inspect(event) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const fraction = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    setSelectedIndex(Math.round(fraction * (filtered.length - 1)));
+  }
+  return <section className="or-chart-section" aria-label={`${symbol} closing price history`}>
+    <div className="or-chart-controls"><div className="or-range-buttons" role="group" aria-label="Price history range">{RANGE_OPTIONS.map(([label]) => <button type="button" key={label} aria-pressed={range === label} onClick={() => setRange(label)}>{label === 'ALL' ? 'All' : label}</button>)}</div><span className={`or-period-change ${periodChange < 0 ? 'is-negative' : ''}`}>{periodChange < 0 ? '↘' : periodChange > 0 ? '↗' : '→'} {money(Math.abs(periodChange), currency)} <span>in selected period</span></span></div>
+    <div className="or-chart-reading"><span>{formatDate(selected.date)}</span><strong>{money(selected.close, currency)}</strong><span className="or-chart-reading-label">close</span></div>
+    <div className="or-chart" onPointerMove={inspect}>
+      <svg viewBox={`0 0 688 ${chartHeight}`} preserveAspectRatio="none" role="img" aria-label={`${filtered.length} daily closing prices from ${formatDate(filtered[0].date)} to ${formatDate(filtered.at(-1).date)}. Lowest ${money(low, currency)}; highest ${money(high, currency)}.`}>
+        <defs><linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="currentColor" stopOpacity="0.18" /><stop offset="100%" stopColor="currentColor" stopOpacity="0" /></linearGradient></defs>
+        {[24, 72, 120, 168].map(value => <line key={value} x1="0" x2="688" y1={value} y2={value} className="or-chart-grid" />)}
+        <path d={area} fill={`url(#${gradientId})`} stroke="none" />
+        <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" />
+        <line x1={x(index)} x2={x(index)} y1="4" y2={chartHeight} className="or-chart-cursor" />
+        <circle cx={x(index)} cy={y(selected.close)} r="4" fill="currentColor" stroke="#141a29" strokeWidth="3" />
+      </svg>
+    </div>
+    <div className="or-chart-axis"><span>{formatDate(filtered[0].date, { month: 'short', day: 'numeric' })}</span><span>{formatDate(filtered[Math.floor((filtered.length - 1) / 2)].date, { month: 'short', day: 'numeric' })}</span><span>{formatDate(filtered.at(-1).date, { month: 'short', day: 'numeric' })}</span></div>
+    <label className="or-chart-inspect"><span>Explore a trading day <span>← →</span></span><input type="range" min="0" max={Math.max(filtered.length - 1, 0)} value={index} step="1" onChange={event => setSelectedIndex(Number(event.target.value))} aria-label="Inspect closing price by trading day" aria-valuetext={`${formatDate(selected.date)}: ${money(selected.close, currency)}`} /></label>
+  </section>;
+}
+
+function MarketResult({ result, sources, onOpenSource }) {
+  const market = result.market || {};
+  const rows = useMemo(() => Array.isArray(market.rows) ? market.rows.filter(row => typeof row?.date === 'string' && Number.isFinite(row.close)).sort((a, b) => a.date.localeCompare(b.date)) : [], [market.rows]);
+  const latest = rows.at(-1);
+  const previous = rows.at(-2);
+  const change = latest && previous ? latest.close - previous.close : null;
+  const percent = previous?.close ? change / previous.close * 100 : null;
+  const symbol = market.symbol || result.ticker || 'Market';
+  const source = market.source?.url ? { id: 'market-data-source', title: market.source.label || 'Market data source', url: market.source.url } : null;
+  const links = Array.isArray(market.contextLinks) ? market.contextLinks.filter(link => safeUrl(link?.url)) : [];
+  return <>
+    <section className="or-market-panel">
+      <div className="or-market-heading"><div><div className="or-eyebrow">{market.exchange || 'DAILY MARKET DATA'} {market.currency && <span>· {market.currency}</span>}</div><h2>{symbol}<span>Closing price</span></h2></div><span className="or-market-badge"><span />Daily history</span></div>
+      {result.marketProxy && <p className="or-market-proxy">SPY tracks the S&amp;P 500 and serves as a US large-cap benchmark.</p>}
+      <div className="or-price-row"><strong>{money(latest?.close, market.currency)}</strong>{change !== null && <span className={`or-price-change ${change < 0 ? 'is-negative' : ''}`}>{change < 0 ? '−' : '+'}{money(Math.abs(change), market.currency)} {percent !== null && `(${percent < 0 ? '−' : '+'}${Math.abs(percent).toFixed(2)}%)`}<small>from previous close</small></span>}</div>
+      <MarketChart rows={rows} currency={market.currency} symbol={symbol} />
+      <div className="or-data-footer"><span>As of {formatDate(market.asOf || latest?.date)}{market.timezone ? ` · ${market.timezone}` : ''}</span>{source && <SourceLink source={source} onOpenSource={onOpenSource}>Source: {source.title} <Icon name="external" size={11} /></SourceLink>}</div>
+    </section>
+    {links.length > 0 && <section className="or-market-links" aria-label="Market context links">
+      <div><Icon name="globe" size={15} /><span>Market news and filings</span></div>
+      {links.map(link => <SourceLink key={link.url} source={{ id: link.url, title: link.label || 'Market context', url: link.url }} onOpenSource={onOpenSource}>
+        {link.label || 'Read market context'} <Icon name="external" size={12} />
+      </SourceLink>)}
+    </section>}
+    <Sources sources={sources} onOpenSource={onOpenSource} />
+  </>;
+}
+
+function StudyResult({ result, sources, onOpenSource }) {
+  const study = result.study || {};
+  const [revealed, setRevealed] = useState({});
+  const recallPrefix = `orbit-recall-${useId().replace(/:/g, '')}`;
+  useEffect(() => { setRevealed({}); }, [result]);
+  const notes = Array.isArray(study.notes) ? study.notes.filter(note => typeof note?.text === 'string' && note.text.trim()) : [];
+  const questions = Array.isArray(study.questions) ? study.questions.filter(item => typeof item?.question === 'string' && typeof item?.answer === 'string') : [];
+  const sourceFor = id => sources.find(source => source.id === id);
+  return <>
+    <section className="or-study-intro"><h2>{study.subject || result.query || 'Study notes'}</h2></section>
+    {notes.length ? <section className="or-study-notes" aria-label="Sourced study notes">
+      <div className="or-section-label"><span>Study notes</span></div>
+      {notes.map((note, index) => {
+        const source = sourceFor(note.sourceId);
+        return <article className="or-study-note" key={`${note.sourceId || 'note'}-${index}`}>
+          <p>{note.text}</p>
+          {source && <SourceLink source={source} onOpenSource={onOpenSource} className="or-inline-citation">{source.title}<Icon name="external" size={11} /></SourceLink>}
+        </article>;
+      })}
+    </section> : <PlainText text={result.text} />}
+    {questions.length > 0 && <section className="or-recall-section" aria-label="Active recall">
+      <div className="or-section-label"><span>Active recall</span></div>
+      <div className="or-recall-hint">Try answering before revealing the source.</div>
+      {questions.map((item, index) => {
+        const source = sourceFor(item.sourceId);
+        const id = `${recallPrefix}-${index}`;
+        const shown = Boolean(revealed[index]);
+        return <article className={`or-recall-card ${shown ? 'is-revealed' : ''}`} key={`${item.sourceId || 'recall'}-${index}`}>
+          <div className="or-recall-question"><h3>{item.question}</h3></div>
+          <button type="button" className="or-reveal-button" aria-expanded={shown} aria-controls={id} onClick={() => setRevealed(current => ({ ...current, [index]: !shown }))}>
+            <Icon name={shown ? 'check' : 'eye'} size={14} />{shown ? 'Hide source answer' : 'Reveal source answer'}
+          </button>
+          <div className="or-recall-answer" id={id} hidden={!shown}>
+            <p>{item.answer}</p>
+            {source && <SourceLink source={source} onOpenSource={onOpenSource} className="or-inline-citation">{source.title}<Icon name="external" size={11} /></SourceLink>}
+          </div>
+        </article>;
+      })}
+    </section>}
+    <Sources sources={sources} onOpenSource={onOpenSource} />
+  </>;
+}
+
+function AddressResult({ result, onOpenSource }) {
+  const url = safeUrl(typeof result.address === 'string' ? result.address : result.address?.url || result.url);
+  return <section className="or-address-card"><h2>{url ? new URL(url).hostname : 'Website address'}</h2>{url && <><div className="or-address-url">{url}</div><SourceLink source={{ id: url, title: new URL(url).hostname, url }} onOpenSource={onOpenSource} className="or-open-address">Open in browser<Icon name="external" size={14} /></SourceLink></>}</section>;
+}
+
+export function OrbitResults({ result, onOpenSource }) {
+  const sources = useMemo(() => sourceList(result?.sources), [result?.sources]);
+  if (!result) return null;
+  const agent = ['stocks', 'study', 'browser'].includes(result.agent) ? result.agent : 'browser';
+  const kind = result.kind || 'local';
+  const Result = { market: MarketResult, study: StudyResult, address: AddressResult }[kind];
+  return <div className={`orbit-results or-agent-${agent} or-kind-${kind}`}>
+    <header className="or-result-header"><span className="or-agent-tag"><Icon name={agent === 'stocks' ? 'chart' : agent === 'study' ? 'book' : 'globe'} size={13} />{AGENT_LABELS[agent]}</span></header>
+    {Result ? <Result result={result} sources={sources} onOpenSource={onOpenSource} /> : <>
+      <section className={`or-answer-card ${kind === 'unavailable' ? 'or-answer-unavailable' : ''}`}>
+        <PlainText text={result.text} />
+      </section>
+      <Sources sources={sources} onOpenSource={onOpenSource} />
+    </>}
+  </div>;
+}
+
+export default OrbitResults;

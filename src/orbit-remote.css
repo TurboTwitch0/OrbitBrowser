@@ -1,0 +1,277 @@
+.orbit-remote {
+  --remote-border: rgb(235 227 255 / .14);
+  --remote-text: #f0eaf7;
+  --remote-muted: #bdb4cc;
+  --remote-highlight: #d6c3f8;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--remote-text);
+  background: linear-gradient(150deg, #201d33, #141524 58%, #1a1c2d);
+  font-family: var(--font-sans, system-ui, sans-serif);
+}
+.orbit-remote [hidden] { display: none !important; }
+.orbit-remote-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.orbit-remote :is(button, a, input):focus-visible {
+  outline: 2px solid var(--accent, #ff976b);
+  outline-offset: 2px;
+}
+.orbit-remote-icon { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; }
+.orbit-remote :is(.orbit-remote-header, .orbit-remote-address-bar, .orbit-remote-mode-row, .orbit-remote-footer) {
+  flex-shrink: 0;
+  min-width: 0;
+  background: #1b192ce0;
+}
+.orbit-remote-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 6px 11px;
+  border-bottom: 1px solid #f1e6ff11;
+}
+.orbit-remote-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: #f3ecf7;
+  font-size: 12px;
+  font-weight: 660;
+}
+.orbit-remote-name .orbit-remote-icon {
+  width: 25px;
+  height: 25px;
+  border: 1px solid #dbbaff45;
+  border-radius: 7px;
+  color: #e3cef9;
+  background: #c7a4f128;
+}
+.orbit-remote-name svg { width: 14px; height: 14px; }
+.orbit-remote-layout, .orbit-remote-prev-next { display: flex; flex: 0 0 auto; gap: 3px; }
+.orbit-remote-control {
+  display: inline-grid;
+  place-items: center;
+  width: 33px;
+  height: 33px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: #d7cbe5;
+  background: transparent;
+}
+.orbit-remote-control:not(:disabled):hover {
+  border-color: #e0bfff40;
+  background: #d6b6ef1c;
+  color: #fff5fb;
+}
+.orbit-remote-control:disabled { opacity: .43; }
+.orbit-remote-swap { font-size: 17px; font-weight: 510; line-height: 1; }
+
+.orbit-remote-address-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--remote-border);
+}
+.orbit-remote-address {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding-inline: 6px;
+  border: 1px solid var(--remote-border);
+  border-radius: 7px;
+  color: var(--remote-highlight);
+  background: #111220cb;
+}
+.orbit-remote-address:focus-within { border-color: #dda8fdb0; }
+.orbit-remote-address:has([aria-invalid="true"]) { border-color: #ff9e8f; }
+.orbit-remote-address input {
+  min-width: 0;
+  width: 100%;
+  min-height: 32px;
+  padding: 3px 0;
+  border: 0;
+  color: var(--remote-text);
+  background: transparent;
+  font-size: 12px;
+}
+.orbit-remote-address input:focus-visible { outline: 0; }
+.orbit-remote-address input::placeholder { color: #b1a8c1; }
+.orbit-remote-go {
+  flex: 0 0 33px;
+  border-color: #ffbfa55d;
+  color: #ffd4bb;
+  background: #f8936d22;
+}
+.orbit-remote-go:not(:disabled):hover { border-color: #ffcbb091; color: #ffe9da; background: #f8936d39; }
+.orbit-remote-address-error {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 7px 10px;
+  border-bottom: 1px solid #f9a98e29;
+  color: #ffc2b3;
+  background: #412431;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.orbit-remote-mode-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--remote-border);
+}
+.orbit-remote-mode-row button, .orbit-remote-original {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 7px;
+  border: 1px solid var(--remote-border);
+  border-radius: 7px;
+  color: #deceec;
+  background: #e6d0ff0e;
+  font-size: 11px;
+  font-weight: 590;
+  line-height: 1.35;
+}
+.orbit-remote-mode-row button[aria-pressed="true"] {
+  border-color: #d8b5f86b;
+  color: #f5eaff;
+  background: #cca5f02d;
+}
+.orbit-remote-mode-row button:hover { border-color: #d9bdf07a; background: #dfc2f32a; }
+
+.orbit-remote-document {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.orbit-remote-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: #f7f4f8;
+  color-scheme: light;
+}
+.orbit-remote-reader {
+  height: 100%;
+  padding: clamp(14px, 5cqw, 48px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #635475 transparent;
+}
+.orbit-remote-reader-inner { max-width: 56ch; margin-inline: auto; }
+.orbit-remote-reader-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #bcded2;
+  font-size: 11px;
+  font-weight: 570;
+}
+.orbit-remote-reader h2 {
+  margin: 9px 0 10px;
+  font-family: var(--font-display, Georgia, serif);
+  font-size: clamp(31px, 8cqw, 62px);
+  font-weight: 400;
+  line-height: 1.04;
+  letter-spacing: -.02em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.orbit-remote-excerpt {
+  margin: 0;
+  color: #e3dcec;
+  font-size: clamp(13px, 2.6cqw, 16px);
+  line-height: 1.62;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.orbit-remote-credit {
+  margin: 16px 0 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--remote-border);
+  color: var(--remote-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.orbit-remote-credit a { color: #e3caf7; }
+.orbit-remote-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 6px 9px;
+  border-top: 1px solid var(--remote-border);
+}
+.orbit-remote-footer > p {
+  flex: 1 1 135px;
+  min-width: 0;
+  margin: 0;
+  color: var(--remote-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.orbit-remote-original {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  border-color: #b6e2ca50;
+  color: #d1f4e1;
+  background: #91dcb61a;
+  text-decoration: none;
+}
+.orbit-remote-original:hover { border-color: #bce9cd80; background: #91dcb62d; }
+.orbit-remote-empty {
+  display: grid;
+  flex: 1 1 auto;
+  align-content: center;
+  justify-items: center;
+  min-height: 0;
+  padding: 12px;
+  overflow: auto;
+  text-align: center;
+}
+.orbit-remote-empty .orbit-remote-icon { color: #d1bbf2; }
+.orbit-remote-empty h2 { margin: 6px 0 3px; font: 400 29px/1.1 var(--font-display, Georgia, serif); }
+.orbit-remote-empty p { margin: 0; color: var(--remote-muted); font-size: 12px; line-height: 1.5; }
+
+@container (max-width: 370px) {
+  .orbit-remote-header { min-height: 39px; padding: 3px 6px; }
+  .orbit-remote-name { gap: 5px; }
+  .orbit-remote-name .orbit-remote-icon { width: 22px; height: 22px; }
+  .orbit-remote-address-bar, .orbit-remote-mode-row { padding: 4px 6px; }
+  .orbit-remote-layout, .orbit-remote-prev-next { gap: 2px; }
+  .orbit-remote-control { width: 30px; min-width: 28px; height: 32px; }
+  .orbit-remote-go { flex-basis: 30px; }
+  .orbit-remote-address { padding-inline: 5px; }
+  .orbit-remote-address input { font-size: 16px; }
+  .orbit-remote-reader { padding: 10px 12px; }
+  .orbit-remote-footer { gap: 4px 6px; padding: 4px 6px; }
+  .orbit-remote-footer > p { flex-basis: 110px; font-size: 10px; }
+  .orbit-remote-original { min-height: 32px; }
+}

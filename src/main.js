@@ -13,8 +13,10 @@ import { mountAmbient } from './ambient.js';
 import { mountTurbo } from './turbo.js';
 import { registerTurboOffline } from './turbo-ai.js';
 import { read, save, objectFromStorage, parseWebAddress } from './state.js';
+import { mountOrbitApp } from './App.jsx';
 
-const app = document.querySelector('#app');
+const orbitWorkspace = mountOrbitApp(document.querySelector('#orbit-root'));
+const app = orbitWorkspace.legacy;
 const ambient = mountAmbient();
 const toast = document.querySelector('#toast');
 const escape = (value = '') => String(value).replace(/[&<>"']/g, char => ({
@@ -58,7 +60,7 @@ if (Array.isArray(savedNavigation.visits)) {
 let canvas = savedNavigation.canvas === true;
 const requestedMode = location.hash.toLowerCase();
 let turboEntryAgent = { '#turbo-search': 'search', '#turbo-ai': 'general' }[requestedMode];
-if (turboEntryAgent || requestedMode === '#turboagents' || /^\/orbitbrowser\/?$/.test(location.pathname)) {
+if (turboEntryAgent || requestedMode === '#turboagents' || requestedMode !== '#orbit-dashboard' && /^\/orbitbrowser\/?$/.test(location.pathname)) {
   const destination = { spaceId: 'home', tabId: 'turboagents' };
   if (visits[visitIndex]?.tabId !== destination.tabId) {
     visits.splice(visitIndex + 1, Infinity, destination);
@@ -254,7 +256,7 @@ function dashboard(space) {
       <div class="hero-copy">
         <div class="hero-date"><span></span><time datetime="${dateKey}">${escape(date)}</time></div>
         <h1>${title}</h1>
-        <button type="button" data-action="search" class="hero-search">
+        <button type="button" data-action="orbit-dashboard" class="hero-search" id="open-orbit-dashboard">
           ${icon('search', 19)}<span>Search or go anywhere</span><span class="hero-go">${icon('right', 17)}</span>
         </button>
         <div class="hero-turbo-actions">
@@ -486,7 +488,7 @@ function renderCommandResults() {
   const internal = /^orbit:\/\//i.test(query);
   const offline = !navigator.onLine;
   const web = query && !internal && !offline ? [{
-    type: 'web', url: address?.href ?? searchDestination(query),
+    type: 'web', url: address?.href ?? searchDestination(query), query: address?.protocol === 'https:' ? address.href : query,
     label: address ? `Open ${address.hostname}` : `Search the web for “${query}”`
   }] : [];
   const saveOption = address ? [{ type: 'save', url: address.href, label: `Save link in ${currentSpace().label}` }] : [];
@@ -495,7 +497,7 @@ function renderCommandResults() {
   results.innerHTML = commandChoices.map((choice, index) => {
     const tab = choice.type === 'tab';
     const label = tab ? choice.tab.title : choice.label;
-    const sub = tab ? choice.space.label : choice.type === 'save' ? 'Saved tab' : 'New browser tab';
+    const sub = tab ? choice.space.label : choice.type === 'save' ? 'Saved tab' : 'Orbit dashboard';
     const content = `${icon(tab ? categoryIcon(choice.tab) : choice.type === 'save' ? 'plus' : 'diagonal', 17)}<span>${escape(label)}</span><small>${escape(sub)}</small>`;
     const attrs = `id="command-choice-${index}" class="command-result" role="option" aria-selected="false" data-command-index="${index}" tabindex="-1"`;
     return choice.type === 'web'
@@ -608,6 +610,22 @@ app.addEventListener('click', async event => {
     if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeDialog(event.target);
     return;
   }
+  const link = event.target.closest('a[href]');
+  if (link && event.button === 0 && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+    const index = link.dataset.commandIndex;
+    const choice = index !== undefined && commandChoices[Number(index)];
+    if (choice?.type === 'web') {
+      event.preventDefault();
+      closeDialog(link.closest('dialog'));
+      orbitWorkspace.ask(choice.query);
+      return;
+    }
+    const card = link.closest('.turbo-search-card');
+    if (orbitWorkspace.open({ url: link.href, title: link.textContent.trim(), excerpt: card?.querySelector('p')?.textContent })) {
+      event.preventDefault();
+      return;
+    }
+  }
   const control = event.target.closest('button, a[data-command-index]');
   if (!control || control.disabled || control.hasAttribute('data-page-action')) return;
   const { space, tab, tabSpace, action, commandIndex: choiceIndex } = control.dataset;
@@ -619,6 +637,7 @@ app.addEventListener('click', async event => {
       setTimeout(() => closeDialog(dialog), 0);
     } else pickCommand(commandChoices[Number(choiceIndex)]);
   } else if (control.id === 'command' || action === 'search') openCommand();
+  else if (action === 'orbit-dashboard') orbitWorkspace.show();
   else if (action === 'turbo-search' || action === 'turbo-ai') {
     turboEntryAgent = action === 'turbo-ai' ? 'general' : 'search';
     selectTab('home', 'turboagents');
@@ -683,6 +702,13 @@ app.addEventListener('submit', event => {
 
 document.addEventListener('keydown', event => {
   if (event.defaultPrevented || event.isComposing) return;
+  if (app.hidden) {
+    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      document.querySelector('#orbit-dashboard-query')?.focus();
+    }
+    return;
+  }
   const command = app.querySelector('#command-dialog');
   const modal = app.querySelector('dialog[open]');
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !modal) {
