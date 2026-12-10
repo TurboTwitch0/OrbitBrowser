@@ -1,0 +1,314 @@
+import { hasTurboModelFiles, turboVariant } from './turbo-ai-model.js';
+
+export const TURBO_AI_MODEL_NAME = 'Qwen2.5 0.5B Instruct';
+export const TURBO_AI_MODEL_DOWNLOAD_MB = 280;
+
+const OFFLINE_WAIT = 25_000;
+const SHELL_META = 'orbit-shell-meta-v1';
+const SHELL_FILES = 'orbit-shell-files-v1-';
+const AI_WORKER_CACHE = 'orbit-ai-worker-v1';
+const LOAD_TIMEOUT = 5 * 60_000;
+const STREAM_TIMEOUT = 120_000;
+const CANCEL_TIMEOUT = 6_000;
+const INPUT_BUDGET = 2500;
+const SYSTEM_BUDGET = 600;
+const encoder = new TextEncoder();
+const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+let registeringOffline;
+let preparingOfflineWorker;
+
+function offlineSupported() {
+  return import.meta.env?.PROD === true && globalThis.isSecureContext === true &&
+    Boolean(globalThis.navigator?.serviceWorker && globalThis.caches);
+}
+
+function offlineRequest(worker, type) {
+  if (!worker) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    function finish(value) {
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(value);
+    }
+    const timer = setTimeout(() => finish(null), OFFLINE_WAIT);
+    channel.port1.onmessage = (event) => finish(event.data);
+    try {
+      worker.postMessage({ type }, [channel.port2]);
+    } catch {
+      channel.port2.close();
+      finish(null);
+    }
+  });
+}
+
+/** Start production offline support without downloading AI model files. */
+export function registerTurboOffline() {
+  if (!offlineSupported()) return Promise.resolve({ supported: false, shellReady: false });
+  if (registeringOffline) return registeringOffline;
+  registeringOffline = (async () => {
+    let timer;
+    try {
+      await navigator.serviceWorker.register('/orbit-ai-sw.js', { scope: '/', updateViaCache: 'none' });
+      const registration = await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise(resolve => { timer = setTimeout(() => resolve(null), OFFLINE_WAIT); }),
+      ]);
+      const reply = await offlineRequest(registration?.active, 'orbit-prepare-shell');
+      return { supported: true, shellReady: Boolean(reply?.shellReady) };
+    } catch {
+      return { supported: true, shellReady: false };
+    } finally {
+      clearTimeout(timer);
+    }
+  })().finally(() => { registeringOffline = undefined; });
+  return registeringOffline;
+}
+
+/** Check what the browser still has on disk without fetching anything. */
+export async function getTurboOfflineStatus() {
+  const status = { supported: offlineSupported(), shellReady: false, workerCached: false, modelCached: false, ready: false };
+  if (!status.supported) return status;
+  try {
+    await preparingOfflineWorker;
+    const metadata = await (await caches.match('/.orbit-shell-current', { cacheName: SHELL_META }))?.json();
+    if (!metadata?.version || !Array.isArray(metadata.assets)) return status;
+    const cacheName = SHELL_FILES + metadata.version;
+    const [registration, shellExists, workerBundle] = await Promise.all([
+      navigator.serviceWorker.getRegistration('/'),
+      caches.has(cacheName),
+      caches.match(metadata.worker, { cacheName: AI_WORKER_CACHE }),
+    ]);
+    status.workerCached = Boolean(workerBundle);
+    if (workerBundle) void workerBundle.body?.cancel().catch(() => {});
+    if (registration?.active && shellExists) {
+      const paths = new Set((await (await caches.open(cacheName)).keys()).map(request => new URL(request.url).pathname));
+      status.shellReady = paths.has('/index.html') && metadata.assets.every(path => paths.has(path));
+    }
+    if (status.workerCached && navigator.gpu) {
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (adapter) status.modelCached = await hasTurboModelFiles(turboVariant(adapter));
+    }
+    status.ready = status.shellReady && status.workerCached && status.modelCached;
+  } catch {
+    // Private browsing, cleared storage, or GPU policy can prevent offline checks.
+  }
+  return status;
+}
+
+async function keepOfflineWorker() {
+  if (!offlineSupported() || navigator.onLine === false) return;
+  try {
+    const manifest = await (await caches.match('/.orbit-shell-current', { cacheName: SHELL_META }))?.json();
+    if (manifest?.worker && await caches.match(manifest.worker, { cacheName: AI_WORKER_CACHE })) return;
+    const registration = await navigator.serviceWorker.getRegistration('/');
+    const worker = registration?.active ?? (await navigator.serviceWorker.register('/orbit-ai-sw.js', { scope: '/', updateViaCache: 'none' })).active;
+    if (worker) await offlineRequest(worker, 'orbit-cache-worker');
+  } catch {
+    // The model can still run now even when this browser cannot keep the worker.
+  }
+}
+
+export class TurboAIError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'TurboAIError';
+    this.code = code;
+  }
+}
+
+function stopped() {
+  return new DOMException('TurboAgents stopped.', 'AbortError');
+}
+
+function trimMessages(messages) {
+  if (!Array.isArray(messages) || messages.at(-1)?.role !== 'user') {
+    throw new TurboAIError('request', 'Enter a message to start a reply.');
+  }
+  const recent = [];
+  let remaining = INPUT_BUDGET;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const { role, content } = messages[index] ?? {};
+    if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string' || !content.trim()) continue;
+    const cost = encoder.encode(content).byteLength + 20;
+    if (cost > remaining) break;
+    recent.unshift({ role, content });
+    remaining -= cost;
+  }
+  if (!recent.length || recent.at(-1)?.role !== 'user') {
+    throw new TurboAIError('request', 'That message is too long or empty. Send a shorter message, or split it into parts.');
+  }
+  if (recent[0].role === 'assistant') recent.shift();
+  return recent;
+}
+
+function specializationFrom(messages) {
+  const system = messages[0];
+  if (system?.role !== 'system' || typeof system.content !== 'string') return '';
+  return decoder.decode(encoder.encode(system.content).subarray(0, SYSTEM_BUDGET)).replace(/\uFFFD$/, '').trim();
+}
+
+/** Keep one on-device model alive in a dedicated worker until explicitly unloaded. */
+export function createTurboAI({ onProgress } = {}) {
+  let worker;
+  let modelId;
+  let pending;
+  let nextRequestId = 0;
+
+  function settle(job, error, result) {
+    if (pending !== job) return;
+    pending = undefined;
+    clearTimeout(job.timer);
+    job.signal?.removeEventListener('abort', job.onAbort);
+    if (error) job.reject(error);
+    else job.resolve(result);
+  }
+
+  function terminate() {
+    worker?.terminate();
+    worker = undefined;
+    modelId = undefined;
+  }
+
+  function fail(job, error) {
+    if (pending !== job) return;
+    terminate();
+    settle(job, error);
+  }
+
+  function refreshTimeout(job, duration, error) {
+    clearTimeout(job.timer);
+    job.timer = setTimeout(() => fail(job, error), duration);
+  }
+
+  function waitForMessage(job) {
+    if (job.kind === 'load') {
+      refreshTimeout(job, LOAD_TIMEOUT, new TurboAIError('timeout', 'The model took too long to load. Check your connection and try again.'));
+    } else {
+      refreshTimeout(job, STREAM_TIMEOUT, new TurboAIError('timeout', 'The model stopped responding. Turn it on again to retry.'));
+    }
+  }
+
+  function handleMessage(event) {
+    const job = pending;
+    const { id, kind, payload } = event.data ?? {};
+    if (!job || job.id !== id) return;
+    if (job.stopping) {
+      if (kind === 'done' || kind === 'error') settle(job, stopped());
+      return;
+    }
+    if (kind === 'error') {
+      const error = new TurboAIError(payload?.code ?? job.kind, payload?.message ?? 'TurboAgents encountered an error.');
+      if (job.kind === 'load' || payload?.resetModel) fail(job, error);
+      else settle(job, error);
+      return;
+    }
+    if (kind === 'done') {
+      if (job.kind === 'load') {
+        modelId = payload.modelId;
+        preparingOfflineWorker = keepOfflineWorker().finally(() => { preparingOfflineWorker = undefined; });
+        settle(job, null, modelId);
+      } else if (job.text.trim()) {
+        settle(job, null, job.text);
+      } else {
+        settle(job, new TurboAIError('empty', 'The model returned an empty reply. Try rephrasing your message.'));
+      }
+      return;
+    }
+    waitForMessage(job);
+    try {
+      if (kind === 'progress' && job.kind === 'load') onProgress?.(payload);
+      if (kind === 'chunk' && job.kind === 'generation' && typeof payload === 'string') {
+        job.text += payload;
+        job.onChunk?.(payload);
+      }
+    } catch (error) {
+      fail(job, error);
+    }
+  }
+
+  function startWorker() {
+    if (globalThis.isSecureContext === false) {
+      throw new TurboAIError('secure-context', 'TurboAgents needs an HTTPS or localhost page.');
+    }
+    if (!globalThis.navigator?.gpu?.requestAdapter) {
+      throw new TurboAIError('webgpu', 'This browser does not expose WebGPU. Try a current browser with graphics acceleration enabled.');
+    }
+    if (typeof Worker !== 'function') {
+      throw new TurboAIError('worker', 'This browser cannot start the background worker TurboAgents needs.');
+    }
+    try {
+      const createdWorker = new Worker(new URL('./turbo-ai.worker.js', import.meta.url), {
+        type: 'module',
+        name: 'orbit-turbo-ai',
+      });
+      worker = createdWorker;
+      worker.addEventListener('message', (event) => { if (worker === createdWorker) handleMessage(event); });
+      function workerFailed() {
+        if (worker !== createdWorker) return;
+        if (pending) fail(pending, new TurboAIError('worker', 'TurboAgents could not run its background worker. Try turning it on again.'));
+        else terminate();
+      }
+      worker.addEventListener('error', workerFailed);
+      worker.addEventListener('messageerror', workerFailed);
+    } catch {
+      terminate();
+      throw new TurboAIError('worker', 'This browser blocked the background worker TurboAgents needs.');
+    }
+  }
+
+  function cancel() {
+    const job = pending;
+    if (!job || job.stopping) return;
+    if (job.kind === 'load') {
+      fail(job, stopped());
+      return;
+    }
+    job.stopping = true;
+    refreshTimeout(job, CANCEL_TIMEOUT, stopped());
+    try {
+      worker.postMessage({ id: job.id, kind: 'cancel' });
+    } catch {
+      fail(job, stopped());
+    }
+  }
+
+  function request(kind, payload, { signal, onChunk } = {}) {
+    const job = { id: ++nextRequestId, kind, text: '', signal, onChunk, onAbort: cancel };
+    job.promise = new Promise((resolve, reject) => Object.assign(job, { resolve, reject }));
+    pending = job;
+    signal?.addEventListener('abort', job.onAbort, { once: true });
+    waitForMessage(job);
+    try {
+      worker.postMessage({ id: job.id, kind, payload });
+    } catch {
+      fail(job, new TurboAIError('worker', 'TurboAgents lost its connection to the background worker.'));
+    }
+    return job.promise;
+  }
+
+  return {
+    get modelId() { return modelId; },
+    async load({ signal } = {}) {
+      if (signal?.aborted) throw stopped();
+      if (modelId) return modelId;
+      if (pending?.kind === 'load') return pending.promise;
+      startWorker();
+      return request('load', null, { signal });
+    },
+    async stream(messages, options = {}) {
+      if (options.signal?.aborted) throw stopped();
+      if (!modelId) throw new TurboAIError('not-loaded', 'Turn on the local model before sending a message.');
+      if (pending) throw new TurboAIError('busy', 'Wait for the current reply or stop it before sending another message.');
+      return request('generation', {
+        messages: trimMessages(messages),
+        specialization: specializationFrom(messages),
+      }, options);
+    },
+    cancel,
+    unload() {
+      terminate();
+      if (pending) settle(pending, stopped());
+    },
+  };
+}

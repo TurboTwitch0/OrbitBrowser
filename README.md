@@ -1,0 +1,45 @@
+# Orbit Browser
+
+Orbit is a browser workspace with Home, Study, and Workshop spaces. Save websites as tabs, filter tabs in the sidebar, and drag them into place on the canvas. You can also edit journal entries, change the study plan, save library readings, and keep notes on the idea board. The address bar opens web searches and websites in your regular browser.
+
+The app stores workspace data and settings in this browser. The ambient background follows your device's reduced motion setting and can be turned off in Workspace settings. Focus radio generates audio on the device and starts when you press Play.
+
+## TurboAgents
+
+Open **TurboAgents** from Orbit Today, find it with the command palette, or visit `/orbitbrowser/` in a production build. App Finder searches the 38-project TurboUniverse catalog and supports follow-up requests about its results. The directory also includes TurboUniverse AI Studio and an independent PrometAI link. It opens each app at its original destination. OrbitBrowser does not send conversations to these apps or access their accounts.
+
+Choose **On-device** in **Reply mode** to use local AI. **Lite** runs SmolLM2 135M on the CPU and downloads about 160 MB the first time. It works without WebGPU and is best for short, simple prompts. **Standard** runs Qwen2.5 0.5B through WebGPU and downloads about 300 MB. Both models need HTTPS or localhost. On a production build, wait for the app to confirm that the model is saved before disconnecting. Reopen the same site in the same browser profile and select **Load offline model**. Clearing site data or moving to a different site address requires downloading it again.
+
+**Quick tools** and **App Finder** work from the cached site without downloading a model. Open **Tools** to calculate an expression, plan a focus session, or turn notes into a checklist. You can also enter `/calc`, `/focus`, or `/checklist` in the chat box. Drafts stay in this browser tab and are kept separately by conversation and reply mode.
+
+Lite uses [SmolLM2](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) with Transformers.js. Standard uses [Qwen2.5](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) with WebLLM. Runtime license notices ship with the site in `/licenses/`.
+
+### Optional online AI for a supervised deployment
+
+GroqCloud requires direct account holders and API users to be 18 or older. If an eligible adult project owner operates OrbitBrowser as a separate app, they must review the [Groq Services Agreement, especially sections 2, 3.1, and 6.3](https://console.groq.com/docs/legal/services-agreement), and meet the privacy and consent requirements that apply to the deployment.
+
+If eligible, deploy the **full repository** to a Vercel project you control. In that project's encrypted server environment settings, set `GROQ_API_KEY`, a randomly generated `TURBO_CHAT_ACCESS_CODE`, and `TURBO_CHAT_ADULT_OPERATOR_APPROVED=true` only after the operator reviews the requirements. Redeploy so the server function receives the new settings. Keep keys in the server's environment. Do not paste provider keys into chat or any frontend field. For local testing with a private `.env.local` file, start the server with `node --env-file=.env.local node_modules/vite/bin/vite.js --host 127.0.0.1 --port 3000`.
+
+When the server is configured, select **Groq** and enter the deployment's site access code. It remains in memory for the current tab. Recent messages from that online chat are sent to Groq when you send a message. Avoid putting personal details in online prompts. Changing a conversation's reply mode starts a new chat so existing messages stay with their original mode. The deployed project does not create provider accounts or keys.
+
+The catalog snapshot comes from [TurboUniverse's public catalog](https://github.com/TurboTwitch0/TurboUniverse/blob/8cdb80c62f9316c20083a956eb1d9489eea6a16d/server/catalog.json). Source and verification details are recorded in `src/turbo-catalog.json`.
+
+## Run locally
+
+Use Node.js 22.12 or newer.
+
+```sh
+ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci
+npm run dev
+```
+
+Open the address shown by Vite. Use Ctrl or Command + K to find a tab or open a web search, and Ctrl or Command + Shift + K to open the canvas.
+
+## Build and host
+
+```sh
+npm run build
+npm run preview
+```
+
+The build output is in `dist/`. The repository includes Vercel settings for the Vite build.

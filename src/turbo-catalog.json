@@ -1,0 +1,473 @@
+{
+  "schemaVersion": 1,
+  "provenance": {
+    "repository": "TurboTwitch0/TurboUniverse",
+    "commit": "8cdb80c62f9316c20083a956eb1d9489eea6a16d",
+    "sourcePath": "server/catalog.json",
+    "sourceUrl": "https://raw.githubusercontent.com/TurboTwitch0/TurboUniverse/8cdb80c62f9316c20083a956eb1d9489eea6a16d/server/catalog.json",
+    "sourceSha256": "45763f3f343efb1c537ce6e522e08fa6caf71406b008aca9b9b32c05cc6766aa",
+    "retrievedAt": "2026-12-09T15:27:47Z",
+    "recordCount": 38,
+    "liveCatalog": {
+      "url": "https://turbouniverse.vercel.app/api/projects",
+      "checkedAt": "2026-12-09T15:27:47Z",
+      "httpStatus": 200,
+      "recordCount": 38,
+      "matchesPinnedCatalog": true,
+      "corsAllowedOrigin": null
+    },
+    "integrationPolicy": "Catalog records provide external links. No accounts, API writes, embedded sessions, or app data synchronization are connected."
+  },
+  "projects": [
+    {
+      "id": "ba6b2362-a98b-49f1-92d9-fb385f06a008",
+      "title": "TurboHome",
+      "type": "website",
+      "url": "https://sites.google.com/stu.neisd.net/turbohome/home",
+      "description": "The home base for Turbo. A starting point for the sites, ideas, and creations that make up the Turbo universe.",
+      "category": "Community",
+      "year": 2026,
+      "featured": true,
+      "createdAt": "2026-10-21T23:58:53.298Z"
+    },
+    {
+      "id": "8f50cedc-b18f-4d7c-8b83-0e60d04ff466",
+      "title": "TurboUniverse Main",
+      "type": "website",
+      "url": "https://turbouniversexyz.my.canva.site/",
+      "description": "The main gateway to Turbo’s creative universe. Start with the bigger picture, then follow the ideas that catch your eye.",
+      "category": "Community",
+      "year": 2026,
+      "featured": true,
+      "createdAt": "2026-10-22T03:57:36.701Z"
+    },
+    {
+      "id": "b07fef7b-1864-4126-bbc3-f3d66a56ec3e",
+      "title": "TurboApp",
+      "type": "app",
+      "url": "https://6112204.igen.app/pwa",
+      "description": "A compact doorway into the Turbo universe. Open the app and take another look at what Turbo is building.",
+      "category": "Tools",
+      "year": 2026,
+      "featured": true,
+      "createdAt": "2026-10-22T03:57:36.699Z"
+    },
+    {
+      "id": "fe5f7450-28d3-4134-9f9d-95fd491ddba4",
+      "title": "TurboGames",
+      "type": "website",
+      "url": "https://turbogames.vercel.app/",
+      "description": "Find your next game by genre: Action, Adventure & RPG, Arcade, Puzzle & Strategy, Racing, Sports, Horror, and Rhythm. Combine categories with library filters, search, sorting, and saved favorites.",
+      "category": "Gaming",
+      "year": 2026,
+      "featured": true,
+      "createdAt": "2026-10-22T03:57:36.713Z"
+    },
+    {
+      "id": "6b1d8218-f3f1-44b9-b721-441e59b1b655",
+      "title": "TurboBrowser",
+      "type": "website",
+      "url": "https://turbobrowserv2.vercel.app/",
+      "description": "Curiosity starts with a new tab. Explore Turbo’s take on a browser-inspired experience.",
+      "category": "Tools",
+      "year": 2026,
+      "featured": true,
+      "createdAt": "2026-10-22T03:57:36.709Z"
+    },
+    {
+      "id": "turbo-browser-desktop",
+      "title": "Turbo Browser Desktop",
+      "type": "app",
+      "url": "https://github.com/TurboTwitch0/turbo-browser-native/releases/tag/v0.4.0",
+      "description": "Download the Windows x64 desktop browser with Chromium-powered tabs, bookmarks, history, downloads, and private browsing. The unsigned public release includes source and SHA-256 checksums; updates are installed manually.",
+      "category": "Tools",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-29T03:23:12.000Z"
+    },
+    {
+      "id": "d25931cb-2ef4-4198-9e96-168b7d45d1aa",
+      "title": "Turbo",
+      "type": "website",
+      "url": "https://www.youtube.com/@TurboTwitch0",
+      "description": "The video side of Turbo. Visit the TurboTwitch0 channel and follow the creator beyond the websites.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.674Z"
+    },
+    {
+      "id": "69a5f5c5-f2f4-4d38-beb4-aed55af111b1",
+      "title": "TurboWeb",
+      "type": "website",
+      "url": "https://sites.google.com/stu.neisd.net/ushistory99/turboweb",
+      "description": "One of the school-site projects connected through TurboHome. Explore a different corner of Turbo’s web collection.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.678Z"
+    },
+    {
+      "id": "14e9512a-a8a9-4f3a-8327-95c29afec381",
+      "title": "koolkats6",
+      "type": "website",
+      "url": "https://sites.google.com/stu.neisd.net/koolkats6/home",
+      "description": "Take a playful detour through the collection. This school-site project is another destination connected by TurboHome.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.681Z"
+    },
+    {
+      "id": "d9dc92b1-a450-4711-8750-c3756ae20666",
+      "title": "turbotwitch0",
+      "type": "website",
+      "url": "https://sites.google.com/view/turbotwitch0/home",
+      "description": "A home on the web for the TurboTwitch0 identity. Explore the project behind the name.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.684Z"
+    },
+    {
+      "id": "4e62f8ac-3d2b-41ad-85c5-bf2bce92d12f",
+      "title": "turboevents",
+      "type": "website",
+      "url": "https://sites.google.com/stu.neisd.net/turboevents/home",
+      "description": "A corner of the collection for the moments that bring people together. Take a look inside TurboEvents.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.691Z"
+    },
+    {
+      "id": "122cbe8f-e3f4-402e-b32b-c803dab7dd13",
+      "title": "Better NEISD Launchpad",
+      "type": "website",
+      "url": "https://sites.google.com/stu.neisd.net/better-neisd-launchpad/home",
+      "description": "Turbo’s take on a school launchpad. The listed page was unavailable when checked on November 25, 2026.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.693Z"
+    },
+    {
+      "id": "621bfe75-ea4d-4765-872d-3e57109b83d6",
+      "title": "TurboLink Portal",
+      "type": "website",
+      "url": "https://docs.google.com/document/d/14kHsi0hI0_VX5dLVC4pN3dsjVc3IQBys_4SzdKJjID4/edit?usp=sharing",
+      "description": "A shared document of paths into the Turbo universe. Follow the links and choose your next destination.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.747Z"
+    },
+    {
+      "id": "ce8413db-1b53-4866-877f-aa54dbaa3e82",
+      "title": "TurboEYE",
+      "type": "website",
+      "url": "https://zuliwebsitecreation.my.canva.site/turbouniverse",
+      "description": "A different lens on the Turbo universe. Explore this visual entry point into Turbo’s web projects.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.704Z"
+    },
+    {
+      "id": "f73b23d5-8771-4272-9e04-d24db566ba76",
+      "title": "TurboMemes",
+      "type": "website",
+      "url": "https://sites.google.com/view/turbomemes/full-page-embed",
+      "description": "A lighter side of the universe. Take a break and explore Turbo’s corner of internet humor.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.707Z"
+    },
+    {
+      "id": "dd0c0246-c635-4a90-bfcc-a3d27ed7115e",
+      "title": "TurboChat",
+      "type": "website",
+      "url": "https://turbo-chat-five.vercel.app/",
+      "description": "Every great idea starts with a conversation. Step into Turbo’s corner of connection and keep the conversation moving.",
+      "category": "Community",
+      "year": 2026,
+      "featured": true,
+      "createdAt": "2026-10-22T03:57:36.711Z"
+    },
+    {
+      "id": "082fc48b-9cd7-4ae9-ba7a-18bf1ec83dd7",
+      "title": "Orbit Study",
+      "type": "website",
+      "url": "https://studyorbitv1.vercel.app/",
+      "description": "A focused space for learning, planning, and practice. Open StudyOrbit and give your next study session a place to begin.",
+      "category": "Tools",
+      "year": 2026,
+      "featured": true,
+      "createdAt": "2026-10-22T03:57:36.715Z"
+    },
+    {
+      "id": "bb707a02-edd1-43c7-9e6e-e65e38e53af4",
+      "title": "TurboStocks",
+      "type": "website",
+      "url": "https://turbostocks.vercel.app/",
+      "description": "A different perspective on the market. Explore the world of stocks with a little curiosity and the unmistakable energy of Turbo.",
+      "category": "Tools",
+      "year": 2026,
+      "featured": true,
+      "createdAt": "2026-10-22T03:57:36.718Z"
+    },
+    {
+      "id": "f3748132-5745-41fa-b0b6-251d3d99d3ad",
+      "title": "UniversalCoder",
+      "type": "website",
+      "url": "https://sites.google.com/view/turbocodev1/full-page-embed",
+      "description": "A place for code-minded curiosity. Explore UniversalCoder and the possibilities of building for the web.",
+      "category": "Tools",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.720Z"
+    },
+    {
+      "id": "b913cf97-6a66-40b6-90ac-0c99188859c6",
+      "title": "TurboFood",
+      "type": "website",
+      "url": "https://sites.google.com/view/turbofoodv1/full-page-embed",
+      "description": "A change of pace for curious appetites. Step into TurboFood and explore the food-themed side of the collection.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.723Z"
+    },
+    {
+      "id": "ee8767f5-4172-477f-a10b-20cfa6a04507",
+      "title": "TurboRank",
+      "type": "website",
+      "url": "https://sites.google.com/view/turborank/full-page-embed",
+      "description": "What deserves the top spot? Explore TurboRank, a ranking-themed experiment from the Turbo collection.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.725Z"
+    },
+    {
+      "id": "20261f53-611c-464f-b4da-d2960bcb297e",
+      "title": "Spark",
+      "type": "website",
+      "url": "https://sites.google.com/view/turbotips/full-page-embed",
+      "description": "Small insights can lead to better ideas. Explore Spark, Turbo’s tips-themed corner of the universe.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.727Z"
+    },
+    {
+      "id": "f670ba0a-1c96-4217-a91e-094fa8bb2aef",
+      "title": "TurboFashion",
+      "type": "website",
+      "url": "https://sites.google.com/view/turbostyle/full-page-embed",
+      "description": "A little self-expression goes a long way. Explore TurboFashion and the style-inspired side of Turbo’s projects.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.729Z"
+    },
+    {
+      "id": "ca8ae525-33f7-4ed4-8835-737c1592b125",
+      "title": "OrbitStudio",
+      "type": "website",
+      "url": "https://sites.google.com/view/turbostudiov1/full-page-embed",
+      "description": "A fresh perspective on creating. Step inside OrbitStudio and explore another of Turbo’s creative experiments.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.731Z"
+    },
+    {
+      "id": "1dcb1de8-f798-457a-af8f-390f439c8885",
+      "title": "Univerdea",
+      "type": "website",
+      "url": "https://sites.google.com/view/turboideas/full-page-embed",
+      "description": "Every new world begins with an idea. Explore Univerdea, a space for the possibilities that come next.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.733Z"
+    },
+    {
+      "id": "d350487a-b490-423f-8b2b-d988e0087c4a",
+      "title": "UniversalHUB",
+      "type": "website",
+      "url": "https://sites.google.com/view/turboemulator/full-page-embed",
+      "description": "Another gateway into the collection. Visit UniversalHUB and explore Turbo’s emulator-themed project.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.735Z"
+    },
+    {
+      "id": "42f2861b-f81e-4ca8-b262-021e98b71e3c",
+      "title": "NexusGames",
+      "type": "website",
+      "url": "https://sites.google.com/view/turbogamesv1/full-page-embed",
+      "description": "A different route into play. Explore NexusGames, another gaming destination in the Turbo collection.",
+      "category": "Gaming",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.737Z"
+    },
+    {
+      "id": "3b97186d-6d83-46e4-909f-e06494fbdda2",
+      "title": "OrbitAppStudio",
+      "type": "app",
+      "url": "https://sites.google.com/view/customappbuilderstudio/full-page-embed",
+      "description": "An app-shaped invitation to create. Explore OrbitAppStudio and Turbo’s ideas around building your own experience.",
+      "category": "Tools",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.739Z"
+    },
+    {
+      "id": "f494e734-72c6-4e8b-bb06-47e7d090b669",
+      "title": "OrbitV100Education",
+      "type": "website",
+      "url": "https://sites.google.com/view/turboeducation/full-page-embed",
+      "description": "A world for the questions that lead somewhere new. Explore Turbo’s education-themed project and keep learning in orbit.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.741Z"
+    },
+    {
+      "id": "f7db8642-ea26-40ce-a087-4fe085596f45",
+      "title": "UniverseChat",
+      "type": "website",
+      "url": "https://sites.google.com/view/turbochat/full-page-embed",
+      "description": "A conversation can open a whole new world. Visit UniverseChat, another connection-focused stop in the collection.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.743Z"
+    },
+    {
+      "id": "a6891c2e-2a3c-4e34-abf7-e17eb868530b",
+      "title": "HarminoxMusic",
+      "type": "website",
+      "url": "https://sites.google.com/view/turbomusic/full-page-embed",
+      "description": "Set a different tone for your visit. Explore HarminoxMusic and the music-inspired side of Turbo’s universe.",
+      "category": "Community",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-22T03:57:36.745Z"
+    },
+    {
+      "id": "turbowatch",
+      "title": "TurboWatch",
+      "type": "website",
+      "url": "https://github.com/TurboTwitch0/TurboWatch",
+      "description": "Explore the TurboWatch source on GitHub. The hosted preview requires access; public playback and accounts are not verified.",
+      "category": "Entertainment",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-27T00:00:00.000Z",
+      "status": "setup-pending"
+    },
+    {
+      "id": "evovo",
+      "title": "EVOVO",
+      "type": "website",
+      "url": "https://evovo.vercel.app/",
+      "description": "Another existing world in the Turbo ecosystem. Open EVOVO and explore its own corner of the collection.",
+      "category": "Creative",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-10-28T01:28:11.844Z"
+    },
+    {
+      "id": "interface-foundry",
+      "title": "Interface Foundry",
+      "type": "app",
+      "url": "https://turbouniverse.vercel.app/interface-foundry/",
+      "description": "Explore five original design workflows, compare three visual directions, keep editable notes in this browser, tailor local prompts, and download the complete skills, CLI, templates, and source toolkit.",
+      "category": "Design",
+      "featured": true,
+      "year": 2026,
+      "createdAt": "2026-10-28T02:27:08.443Z"
+    },
+    {
+      "title": "LaunchLab",
+      "type": "app",
+      "url": "https://launch-lab-indol.vercel.app/",
+      "description": "Build a portfolio through a CSV data studio, simulated service desk, study room, roadmap, and coding missions.",
+      "category": "Tools",
+      "id": "d958cc16-b68e-54bb-b03d-17680678c6f5",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-11-15T00:00:00Z"
+    },
+    {
+      "title": "TurboManager",
+      "type": "app",
+      "url": "https://sites.google.com/view/turbomanager/full-page-embed",
+      "description": "A task and focus workspace with a Pomodoro timer, task completion, and theme controls.",
+      "category": "Tools",
+      "id": "34d8ac7a-df2c-52c8-8e09-1ba173142fae",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-11-15T00:00:00Z"
+    },
+    {
+      "title": "TurboFocus",
+      "type": "app",
+      "url": "https://sites.google.com/view/turbofocus/full-page-embed",
+      "description": "A focus workspace with a Pomodoro timer, active task queue, habit grid, and streaks.",
+      "category": "Tools",
+      "id": "e9de9352-41ad-538c-80b4-d794bb0f5a4c",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-11-15T00:00:00Z"
+    },
+    {
+      "id": "b6a6e0f2-cc1f-5e31-9f11-9d2420baca63",
+      "title": "TurboWorld",
+      "type": "website",
+      "url": "https://turboworld.vercel.app/",
+      "description": "Explore TurboWorld’s interactive globe, track live flights, and open camera views.",
+      "category": "Tools",
+      "year": 2026,
+      "featured": false,
+      "createdAt": "2026-12-01T03:49:04.139Z"
+    }
+  ],
+  "externalApps": [
+    {
+      "id": "prometai",
+      "title": "PrometAI",
+      "url": "https://prometai.app/",
+      "applicationUrl": "https://platform.prometai.app/",
+      "description": "An independent AI business-plan service. Open its official site to use its own application.",
+      "category": "AI",
+      "type": "website",
+      "status": "link-only",
+      "relationship": "Independent external service; no affiliation or data connection is asserted.",
+      "sources": [
+        "https://prometai.app/",
+        "https://prometai.app/faq",
+        "https://prometai.app/enterprise-solutions"
+      ],
+      "integrationNote": "No public API documentation was verified. Enterprise custom integration is offered by the service."
+    }
+  ],
+  "aiDestinations": [
+    {
+      "id": "turbouniverse-ai-studio",
+      "title": "TurboUniverse AI Studio",
+      "url": "https://turbouniverse.vercel.app/#ai",
+      "description": "TurboUniverse’s AI workspace. Its optional on-device model requires a supported browser and an explicit model download on that site.",
+      "category": "AI",
+      "type": "website",
+      "status": "link-only",
+      "sourceUrl": "https://github.com/TurboTwitch0/TurboUniverse/blob/8cdb80c62f9316c20083a956eb1d9489eea6a16d/README.md"
+    }
+  ]
+}

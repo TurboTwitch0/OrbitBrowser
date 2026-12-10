@@ -1,0 +1,131 @@
+/* The gradients do the softening in the static texture. Only each layer's
+   transform and opacity move, so the scene doesn't blur or repaint per frame. */
+#app {
+  position: relative;
+  z-index: 1;
+}
+
+.orbit-ambient {
+  --primary-rgb: 87 50 140;
+  --secondary-rgb: 183 70 58;
+  --tertiary-rgb: 40 53 128;
+  position: fixed;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #0b0b14;
+}
+
+.orbit-ambient[data-ambient-theme="study"] {
+  --primary-rgb: 88 70 178;
+  --secondary-rgb: 132 68 151;
+  --tertiary-rgb: 37 92 148;
+}
+
+.orbit-ambient[data-ambient-theme="workshop"] {
+  --primary-rgb: 40 115 115;
+  --secondary-rgb: 121 48 129;
+  --tertiary-rgb: 33 95 110;
+}
+
+.orbit-ambient-track {
+  position: absolute;
+  inset: -28px;
+  transform: translate3d(var(--parallax-x, 0px), var(--parallax-y, 0px), 0);
+  transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.orbit-ambient-orb {
+  --orb-rgb: var(--primary-rgb);
+  --orb-size: clamp(380px, 68vw, 1050px);
+  --orb-opacity: .88;
+  --drift-x: 13%;
+  --drift-y: 11%;
+  --drift-time: 22s;
+  position: absolute;
+  width: var(--orb-size);
+  height: calc(var(--orb-size) * .83);
+  left: 15%;
+  top: -33%;
+  opacity: var(--orb-opacity);
+  background: radial-gradient(ellipse closest-side,
+    rgb(var(--orb-rgb) / .83) 0%,
+    rgb(var(--orb-rgb) / .56) 28%,
+    rgb(var(--orb-rgb) / .24) 59%,
+    rgb(var(--orb-rgb) / .065) 79%,
+    rgb(var(--orb-rgb) / 0) 100%);
+  transform: translate3d(0, 0, 0) scale(.98);
+  will-change: transform, opacity;
+  animation: orbit-orb-drift var(--drift-time) ease-in-out infinite alternate;
+}
+
+.orbit-ambient-orb:nth-child(2) {
+  --orb-rgb: var(--secondary-rgb);
+  --orb-size: clamp(390px, 66vw, 1020px);
+  --orb-opacity: .8;
+  --drift-x: -15%;
+  --drift-y: -15%;
+  --drift-time: 30s;
+  top: auto;
+  bottom: -26%;
+  left: 51%;
+  animation-delay: -17s;
+}
+
+.orbit-ambient-orb:nth-child(3) {
+  --orb-rgb: var(--tertiary-rgb);
+  --orb-size: clamp(320px, 62vw, 900px);
+  --orb-opacity: .76;
+  --drift-x: -11%;
+  --drift-y: 13%;
+  --drift-time: 27s;
+  top: 26%;
+  left: -23%;
+  animation-delay: -10s;
+}
+
+.orbit-ambient-grain {
+  position: absolute;
+  inset: 0;
+  opacity: .28;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.79' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 .68 0 0 0 0 .67 0 0 0 0 .74 .19 0 0 0 0'/%3E%3C/filter%3E%3Cpath fill='%23000' filter='url(%23noise)' d='M0 0h160v160H0z'/%3E%3C/svg%3E");
+}
+
+.orbit-ambient[data-ambient-paused] .orbit-ambient-orb {
+  animation-play-state: paused;
+}
+
+@keyframes orbit-orb-drift {
+  0% {
+    opacity: var(--orb-opacity);
+    transform: translate3d(0, 0, 0) scale(.98);
+  }
+  100% {
+    opacity: calc(var(--orb-opacity) * .8);
+    transform: translate3d(var(--drift-x), var(--drift-y), 0) scale(1.13);
+  }
+}
+
+@media (max-width: 450px) {
+  .orbit-ambient-orb { top: -14%; left: -29%; }
+  .orbit-ambient-orb:nth-child(2) { bottom: -8%; left: 27%; }
+  .orbit-ambient-orb:nth-child(3) { display: none; }
+}
+
+:root[data-orbit-motion="off"] :is(.orbit-ambient-track, .orbit-ambient-orb) {
+  animation: none;
+  transition: none;
+  transform: none;
+  will-change: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-ambient-track, .orbit-ambient-orb {
+    animation: none !important;
+    transition: none !important;
+    transform: none;
+    will-change: auto;
+  }
+}

@@ -1,0 +1,863 @@
+import './turbo.css';
+import { icon } from './icons.js';
+import { read, save } from './state.js';
+import { TURBO_APPS as UNIVERSE_APPS, EXTERNAL_APPS, TURBO_AI_DESTINATIONS, TURBO_UNIVERSE_URL } from './turbo-catalog.js';
+import { createTurboAI, getTurboOfflineStatus, TURBO_AI_MODEL_DOWNLOAD_MB } from './turbo-ai.js';
+import { createTurboLite, getTurboLiteOfflineStatus, TURBO_LITE_MODEL_DOWNLOAD_MB } from './turbo-lite.js';
+import { TURBO_TOOLS, runTurboTool, detectTurboToolCommand } from './turbo-tools.js';
+import { AGENTS, agentSystemPrompt } from './turbo-agents.js';
+import { getTurboProviders, streamTurboCloud } from './turbo-cloud.js';
+
+const TURBO_APPS = [...UNIVERSE_APPS, ...TURBO_AI_DESTINATIONS, ...EXTERNAL_APPS];
+const LOCAL = 'local';
+const hostedIds = /^[a-z][a-z0-9-]{0,39}$/;
+const providerLabels = new Map([['groq', 'Groq']]);
+let cloudAccessCode = '';
+
+const STORAGE = 'orbit.turbo.conversations.v1';
+const DRAFTS = 'orbit.turbo.drafts.v1';
+const MODEL_PREFERENCE = 'orbit.turbo.model.v1';
+const modelOptions = {
+  lite: { label: 'Lite · CPU', size: TURBO_LITE_MODEL_DOWNLOAD_MB, capability: 'Runs on the CPU without WebGPU.', create: createTurboLite, check: getTurboLiteOfflineStatus },
+  gpu: { label: 'Standard · WebGPU', size: TURBO_AI_MODEL_DOWNLOAD_MB, capability: 'Uses WebGPU for a larger model.', create: createTurboAI, check: getTurboOfflineStatus }
+};
+
+function readDrafts() {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(DRAFTS));
+    return value && typeof value === 'object' && !Array.isArray(value) ? new Map(Object.entries(value).filter(([, text]) => typeof text === 'string')) : new Map();
+  } catch { return new Map(); }
+}
+
+function saveDrafts(drafts) {
+  try {
+    const recent = [...drafts.entries()].slice(-MAX_THREADS * 2);
+    if (recent.length) sessionStorage.setItem(DRAFTS, JSON.stringify(Object.fromEntries(recent)));
+    else sessionStorage.removeItem(DRAFTS);
+  } catch { /* Drafts remain until this workspace is closed. */ }
+}
+const MAX_INPUT = 1200;
+const MAX_THREADS = 30;
+const MAX_MESSAGES = 40;
+const HOSTED_CONTEXT_MESSAGES = 5;
+
+function hostedContext(messages, currentText) {
+  const recent = messages.slice(-(HOSTED_CONTEXT_MESSAGES - 1))
+    .map(message => ({ role: message.role, content: message.text.slice(0, 1600) }));
+  while (recent[0]?.role === 'assistant') recent.shift();
+  return [...recent, { role: 'user', content: currentText }];
+}
+const FAVORED_APP_NAMES = ['TurboChat', 'TurboGames', 'Orbit Study', 'Interface Foundry', 'TurboFocus', 'PrometAI'];
+const matchWords = /[\p{L}\p{N}]+/gu;
+const stopWords = new Set('a about all also an and app apps are at can could do does for find give have help how i in is it like looking me my need of on open please recommend show some something tell that the them there this to tool tools use want what where which with work works would you'.split(' '));
+const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+})[char]);
+const normalize = value => value.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '');
+const words = value => normalize(value).match(matchWords) ?? [];
+const attrs = 'target="_blank" rel="noopener noreferrer"';
+const categoryNames = [...new Set(TURBO_APPS.map(app => app.category))].sort();
+const catalogById = new Map(TURBO_APPS.map(app => [app.id, app]));
+const dateLabel = date => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(date);
+const uuid = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+const aliases = new Map([
+  ['TurboFocus', 'focus concentration pomodoro timer habit productivity'],
+  ['TurboManager', 'focus tasks to-do timer pomodoro productivity'],
+  ['Orbit Study', 'study learning education school homework quiz study planner'],
+  ['OrbitV100Education', 'study learning education school'],
+  ['TurboGames', 'game games gaming arcade racing rhythm platformer'],
+  ['NexusGames', 'games gaming arcade'],
+  ['Interface Foundry', 'ui ux layout web design code css frontend portfolio'],
+  ['UniversalCoder', 'coding programming web code build'],
+  ['OrbitAppStudio', 'app builder app development build coding'],
+  ['TurboChat', 'chat conversation messaging friends'],
+  ['UniverseChat', 'chat conversation messaging'],
+  ['LaunchLab', 'portfolio coding build skills practice data csv'],
+  ['TurboWorld', 'globe map flight flights geography travel'],
+  ['PrometAI', 'business plan planning startup entrepreneur idea strategy business financial forecast'],
+  ['EVOVO', 'fashion retail clothes clothing style'],
+  ['TurboFashion', 'fashion clothes clothing outfit style'],
+  ['HarminoxMusic', 'music songs listening audio'],
+  ['TurboStocks', 'market stocks investing finance research'],
+  ['OrbitStudio', 'creative studio design video content create'],
+  ['Univerdea', 'brainstorm ideas idea creative'],
+  ['TurboWatch', 'video watch entertainment viewing'],
+  ['TurboFood', 'food cooking recipe meal']
+]);
+
+const appAliases = app => aliases.get(app.title) ?? (app.title.startsWith('PrometAI') ? aliases.get('PrometAI') : '');
+const separator = phrase => normalize(phrase).replace(/[^\p{L}\p{N}]+/gu, '');
+const appCorpus = app => normalize(`${app.title} ${app.description} ${app.category} ${app.type} ${appAliases(app)}`);
+
+function suggestApps(prompt, previousApps = []) {
+  const sentence = normalize(prompt);
+  if (/\b(all apps|all projects|full catalog|app directory|entire catalog)\b/.test(sentence)) {
+    return { text: `The directory has ${TURBO_APPS.length} entries, including TurboUniverse projects and the PrometAI link. Open All apps to browse or filter them.`, apps: [], directory: true };
+  }
+  if (previousApps.length && /^(open|show|tell me about)\s+(that|it|the first|the second|the third)(?:\s+one)?[.!?]*$/.test(sentence)) {
+    const index = /second/.test(sentence) ? 1 : /third/.test(sentence) ? 2 : 0;
+    const app = catalogById.get(previousApps[index]);
+    if (app) return { text: `${app.title}: ${app.description}`, apps: [app.id] };
+  }
+  const tokens = words(prompt).filter(word => word.length > 1 && !stopWords.has(word));
+  const target = separator(tokens.join(' '));
+  const scored = TURBO_APPS.map(app => {
+    const title = separator(app.title);
+    const topic = normalize(appAliases(app));
+    const detail = appCorpus(app);
+    const titleWords = words(app.title);
+    const byName = target && (target === title || target.length > 4 && target.includes(title));
+    const score = tokens.reduce((sum, word) => sum + (
+      titleWords.includes(word) ? 8
+        : (word.length > 2 && topic.includes(word)) ? 5
+          : (word.length > 2 && detail.includes(word)) ? 1 : 0
+    ), 0);
+    return { app, score: byName ? score + 40 : score };
+  }).filter(result => result.score > 0).sort((a, b) => b.score - a.score || a.app.title.localeCompare(b.app.title));
+  if (!scored.length) return { text: 'I couldn’t find a catalog match. Try an app name or a topic like studying, games, design, or focus. For an open-ended question, choose Turbo AI.', apps: [], directory: true };
+  const best = scored[0];
+  const matches = best.score >= 40 ? [best.app] : scored.filter(result => result.score >= Math.max(2, best.score / 2)).slice(0, 3).map(result => result.app);
+  if (!matches.length) return { text: 'The catalog didn’t have a clear match. Try a shorter app name or choose a category in All apps.', apps: [], directory: true };
+  return {
+    text: matches.length === 1 ? `${matches[0].title}: ${matches[0].description}` : 'These apps are the closest matches in the TurboUniverse catalog. Here’s what each one does.',
+    apps: matches.map(app => app.id)
+  };
+}
+
+function restoreChats() {
+  const value = read(STORAGE, null);
+  const list = Array.isArray(value?.threads) ? value.threads : [];
+  const threads = list.filter(thread => typeof thread?.id === 'string' && Object.hasOwn(AGENTS, thread.agent) && Array.isArray(thread.messages))
+    .slice(0, MAX_THREADS).map(thread => ({
+      id: thread.id, agent: thread.agent,
+      provider: typeof thread.provider === 'string' && hostedIds.test(thread.provider) ? thread.provider : LOCAL,
+      created: Number.isFinite(thread.created) ? thread.created : Date.now(),
+      updated: Number.isFinite(thread.updated) ? thread.updated : Date.now(),
+      messages: thread.messages.filter(message => ['user', 'assistant'].includes(message?.role) && typeof message.text === 'string').slice(-MAX_MESSAGES).map(message => ({
+        role: message.role, text: message.text.slice(0, 7000), directory: message.directory === true,
+        apps: Array.isArray(message.apps) ? message.apps.filter(id => catalogById.has(id)).slice(0, 8) : []
+      }))
+    }));
+  return {
+    threads,
+    active: threads.find(thread => thread.id === value?.active)?.id ?? null,
+    agent: Object.hasOwn(AGENTS, value?.agent) ? value.agent : 'discover',
+    provider: typeof value?.provider === 'string' && hostedIds.test(value.provider) ? value.provider : LOCAL
+  };
+}
+
+function appCard(app) {
+  const initial = app.title.match(/[\p{L}\p{N}]/u)?.[0] ?? '↗';
+  const sourceOnly = app.status === 'setup-pending' || app.status === 'source';
+  const download = app.id === 'turbo-browser-desktop';
+  const label = sourceOnly ? 'View source' : download ? 'View download' : 'Open app';
+  return `<article class="turbo-app-card">
+    <span class="turbo-app-icon" aria-hidden="true" data-category="${escape(app.category)}">${escape(initial)}</span>
+    <div class="turbo-app-text"><h3>${escape(app.title)}</h3><p>${escape(app.description)}</p><span class="turbo-app-meta">${escape(app.category)}${sourceOnly ? ' · Setup pending' : download ? ' · Download' : app.relationship ? ' · Independent service' : app.status === 'restricted' ? ' · May require sign-in' : app.status === 'unavailable' ? ' · Availability varies' : ''}</span></div>
+    <a class="turbo-app-action" href="${escape(app.url)}" ${attrs}>${label} ${icon('diagonal', 15)}<span class="turbo-sr-only">: ${escape(app.title)}</span></a>
+  </article>`;
+}
+
+export function mountTurbo(root, { notify = () => {} } = {}) {
+  const state = restoreChats();
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
+  const drafts = readDrafts();
+  let draft = '';
+  let pending = null;
+  let modelStatus = 'idle';
+  let modelKind = read(MODEL_PREFERENCE, 'lite') === 'gpu' ? 'gpu' : 'lite';
+  let modelText = '';
+  const modelHint = () => `About ${modelOptions[modelKind].size} MB the first time. ${modelOptions[modelKind].capability}`;
+  let modelProgress = 0;
+  let modelRun;
+  let threadToDelete;
+  let offlineState;
+  let providerStatus = 'idle';
+  let providers = [];
+  let statusRequest;
+  let disposed = false;
+
+  root.innerHTML = `<div class="turbo">
+    <aside class="turbo-rail" aria-label="TurboAgents chat history">
+      <div class="turbo-brand"><span class="turbo-mark" aria-hidden="true">✦</span><span>TurboAgents<small>in OrbitBrowser</small></span></div>
+      <button type="button" class="turbo-new" id="turbo-new">${icon('plus', 16)} New chat</button>
+      <div class="turbo-threads"></div>
+      <div class="turbo-rail-foot">${icon('check', 15)} Chats are stored on this device</div>
+    </aside>
+    <button type="button" class="turbo-history-scrim" aria-label="Close chat history" hidden></button>
+    <section class="turbo-main" aria-label="TurboAgents chat">
+      <header class="turbo-top">
+        <button type="button" class="turbo-history-toggle" id="turbo-history" aria-label="Show chat history" aria-expanded="false">${icon('menu', 18)}</button>
+        <label class="turbo-agent-label"><span class="turbo-sr-only">Choose an agent</span><select class="turbo-agent-select" id="turbo-agent">${Object.entries(AGENTS).map(([id, agent]) => `<option value="${id}">${escape(agent.label)}</option>`).join('')}</select></label>
+        <span class="turbo-chip">Catalog</span>
+        <button type="button" class="turbo-apps-trigger" id="turbo-tools" aria-label="Quick tools">${icon('sparkles', 16)}<span>Tools</span></button>
+        <button type="button" class="turbo-apps-trigger" id="turbo-apps">${icon('canvas', 16)}<span>All apps</span></button>
+      </header>
+      <div class="turbo-scroll"></div>
+      <div class="turbo-bottom">
+        <div class="turbo-provider" hidden>
+          <label for="turbo-provider-select">Reply mode</label>
+          <select id="turbo-provider-select"></select>
+          <button type="button" id="turbo-access" hidden>Set access code</button>
+          <p class="turbo-provider-note" role="status"></p>
+        </div>
+        <div class="turbo-model" hidden>
+          <div class="turbo-model-copy">
+            <strong id="turbo-model-status" role="status"></strong>
+            <p class="turbo-model-subtitle"></p>
+            <progress max="1" value="0" hidden aria-label="Local model load progress"></progress>
+          </div>
+          <div class="turbo-model-controls">
+            <label class="turbo-model-variant"><span class="turbo-sr-only">Local model</span><select id="turbo-model-select">${Object.entries(modelOptions).map(([key, item]) => `<option value="${key}">${item.label}</option>`).join('')}</select></label>
+            <button type="button" id="turbo-load-model">Download model</button>
+          </div>
+        </div>
+        <form class="turbo-compose" aria-label="Send a message">
+          <label for="turbo-input" class="turbo-sr-only">Message</label>
+          <textarea id="turbo-input" rows="2" maxlength="1200" placeholder="Ask for an app, or enter an app name"></textarea>
+          <button type="submit" id="turbo-send" aria-label="Send message">${icon('right', 19)}</button>
+        </form>
+        <p class="turbo-caption"></p>
+      </div>
+    </section>
+    <dialog class="turbo-directory" aria-labelledby="turbo-directory-title">
+      <header class="turbo-directory-head"><div><h2 id="turbo-directory-title">TurboUniverse apps</h2><p>Browse the catalog and open each app on its own site.</p></div><button type="button" id="turbo-close-apps" aria-label="Close app directory">${icon('close', 20)}</button></header>
+      <div class="turbo-directory-controls">
+        <label class="turbo-directory-search">${icon('search', 17)}<input type="search" id="turbo-app-query" placeholder="Search apps" aria-label="Search apps"></label>
+        <select id="turbo-app-category" aria-label="Filter by category"><option value="">All categories</option>${categoryNames.map(category => `<option>${escape(category)}</option>`).join('')}</select>
+      </div>
+      <div class="turbo-directory-count" role="status"></div>
+      <div class="turbo-app-grid"></div>
+      <footer class="turbo-directory-foot"><a href="${escape(TURBO_UNIVERSE_URL)}" ${attrs}>View original catalog ${icon('diagonal', 14)}</a></footer>
+    </dialog>
+    <dialog class="turbo-tool-dialog" id="turbo-tool-dialog" aria-labelledby="turbo-tool-title">
+      <form class="turbo-tool-form" id="turbo-tool-form">
+        <header class="turbo-directory-head"><div><h2 id="turbo-tool-title">Quick tools</h2><p>Work offline without a model.</p></div><button type="button" id="turbo-tool-close" aria-label="Close quick tools">${icon('close', 20)}</button></header>
+        <label for="turbo-tool-select">Tool</label>
+        <select id="turbo-tool-select">${TURBO_TOOLS.map(tool => `<option value="${escape(tool.id)}">${escape(tool.label)}</option>`).join('')}</select>
+        <label for="turbo-tool-input">Input</label>
+        <textarea id="turbo-tool-input" rows="4" maxlength="2400" aria-describedby="turbo-tool-help" required></textarea>
+        <p class="turbo-tool-help" id="turbo-tool-help"></p>
+        <p class="turbo-tool-error" role="alert" hidden></p>
+        <pre class="turbo-tool-result" id="turbo-tool-result" aria-label="Tool result" aria-live="polite" hidden></pre>
+        <div class="turbo-tool-actions">
+          <button type="button" id="turbo-tool-copy" hidden>Copy result</button>
+          <button type="submit">Run tool</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog class="turbo-access-dialog" aria-labelledby="turbo-access-title">
+      <form class="turbo-access-form" id="turbo-access-form">
+        <h2 id="turbo-access-title">Online AI access</h2>
+        <p>Enter the access code set by this site’s owner. The code stays in memory for this open tab.</p>
+        <div class="turbo-access-field">
+          <label for="turbo-access-code">Site access code</label>
+          <input id="turbo-access-code" type="password" required maxlength="256" autocomplete="off" spellcheck="false">
+        </div>
+        <p class="turbo-access-error" role="alert" hidden></p>
+        <div class="turbo-access-active" hidden><span>Code available in this tab</span><button type="button" id="turbo-forget-access">Forget code</button></div>
+        <div class="turbo-access-actions">
+          <button type="button" id="turbo-close-access">Cancel</button>
+          <button type="submit">Use access code</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog class="turbo-confirm" aria-labelledby="turbo-confirm-title"><form method="dialog"><h2 id="turbo-confirm-title">Delete this chat?</h2><p>This removes the conversation from this browser.</p><div><button type="submit" value="cancel" autofocus>Cancel</button><button type="submit" value="delete">Delete chat</button></div></form></dialog>
+  </div>`;
+
+  const hub = root.querySelector('.turbo');
+  const query = selector => hub.querySelector(selector);
+  const input = query('#turbo-input');
+  const send = query('#turbo-send');
+  const scroll = query('.turbo-scroll');
+  const drawer = query('.turbo-directory');
+  const confirm = query('.turbo-confirm');
+  const accessDialog = query('.turbo-access-dialog');
+  const providerSelect = query('#turbo-provider-select');
+  const modelSelect = query('#turbo-model-select');
+  const toolDialog = query('#turbo-tool-dialog');
+  const toolSelect = query('#turbo-tool-select');
+  const toolInput = query('#turbo-tool-input');
+  const toolResult = query('#turbo-tool-result');
+  let engine = makeEngine(modelKind);
+
+  function makeEngine(kind) {
+    const instance = modelOptions[kind].create({ onProgress(report) {
+      if (disposed || engine !== instance) return;
+      modelProgress = report.progress;
+      modelText = report.text || 'Loading the local model…';
+      renderModel();
+    } });
+    return instance;
+  }
+
+  const thread = () => state.threads.find(item => item.id === state.active) ?? null;
+  const agent = () => thread()?.agent ?? state.agent;
+  const provider = () => thread()?.provider ?? state.provider;
+  const providerName = id => providerLabels.get(id) || 'Online AI';
+  const threadTitle = item => item.messages.find(message => message.role === 'user')?.text.replace(/\s+/g, ' ').slice(0, 68) || 'New chat';
+  let storageFailed = false;
+
+  const draftKey = () => state.active ? `thread:${state.active}` : `new:${agent()}:${provider()}`;
+
+  function rememberDraft(text, key = draftKey()) {
+    drafts.delete(key);
+    if (text) drafts.set(key, text.slice(0, MAX_INPUT));
+    saveDrafts(drafts);
+    if (key === draftKey()) draft = text;
+  }
+
+  function recallDraft() {
+    draft = drafts.get(draftKey()) ?? '';
+  }
+
+  recallDraft();
+
+  function persist() {
+    const success = save(STORAGE, state);
+    query('.turbo-rail-foot').lastChild.textContent = success ? ' Chats are stored on this device' : ' Chat history lasts for this visit';
+    if (!success && !storageFailed) notify('Chat history can’t be saved in this browser.', 'error');
+    storageFailed = !success;
+  }
+
+  function renderHistory() {
+    query('.turbo-threads').innerHTML = `<p class="turbo-rail-label">Recent chats</p>${state.threads.length
+      ? state.threads.map(item => `<div class="turbo-thread-row"><button type="button" class="turbo-thread" data-thread="${escape(item.id)}" ${item.id === state.active ? 'aria-current="true"' : ''}><span>${escape(threadTitle(item))}</span><small>${escape(AGENTS[item.agent].label)}${item.provider !== LOCAL ? ` · ${escape(providerName(item.provider))}` : ''} · ${escape(dateLabel(item.updated))}</small></button><button type="button" class="turbo-thread-delete" data-delete-thread="${escape(item.id)}" aria-label="Delete chat: ${escape(threadTitle(item))}">${icon('close', 13)}</button></div>`).join('')
+      : '<p class="turbo-rail-empty">Your chats will appear here.</p>'}`;
+  }
+
+  function renderTranscript({ scrollToEnd = true } = {}) {
+    const active = thread();
+    const transcript = active?.messages ?? [];
+    const streaming = pending && (pending.id === active?.id || pending.id === state.active) ? pending : null;
+    if (!transcript.length && !streaming) {
+      scroll.innerHTML = `<div class="turbo-welcome"><span class="turbo-mark" aria-hidden="true">✦</span><h1>${agent() === 'discover' ? 'What are you looking for?' : escape(AGENTS[agent()].label)}</h1><p>${agent() === 'discover' ? 'Find an app for what you want to do next.' : escape(AGENTS[agent()].detail)}</p><div class="turbo-starters">${AGENTS[agent()].prompts.map(prompt => `<button type="button" class="turbo-starter" data-prompt="${escape(prompt)}">${escape(prompt)} ${icon('diagonal', 13)}</button>`).join('')}</div>
+        <section class="turbo-quick-tools" aria-labelledby="turbo-quick-title"><h2 id="turbo-quick-title">Quick tools</h2><div class="turbo-tools-grid">${TURBO_TOOLS.map(tool => `<button class="turbo-tool" type="button" data-turbo-tool="${escape(tool.id)}">${escape(tool.label)}</button>`).join('')}</div></section></div>`;
+      return;
+    }
+    scroll.innerHTML = `<div class="turbo-messages" role="log" aria-label="Conversation" aria-live="off">${transcript.map(message => `
+      <article class="turbo-message" data-role="${message.role}">
+        <span class="turbo-message-icon" aria-hidden="true">${message.role === 'assistant' ? '✦' : 'Y'}</span>
+        <div class="turbo-message-content"><strong>${message.role === 'assistant' ? escape(AGENTS[active.agent].label) : 'You'}</strong><p>${escape(message.text)}</p>
+        ${message.apps?.length ? `<div class="turbo-result-apps">${message.apps.map(id => catalogById.get(id)).filter(Boolean).map(appCard).join('')}</div>` : ''}
+        ${message.directory ? '<button type="button" class="turbo-apps-trigger" data-open-directory>Browse all apps</button>' : ''}</div>
+      </article>`).join('')}${streaming ? '<article class="turbo-message" data-role="assistant" aria-busy="true"><span class="turbo-message-icon" aria-hidden="true">✦</span><div class="turbo-message-content"><strong>Reply in progress</strong><p id="turbo-stream"></p></div></article>' : ''}</div>`;
+    if (streaming) {
+      query('#turbo-stream').textContent = streaming.text || 'Thinking…';
+      if (streaming.prompt) {
+        const provisional = document.createElement('article');
+        provisional.className = 'turbo-message';
+        provisional.dataset.role = 'user';
+        provisional.innerHTML = '<span class="turbo-message-icon" aria-hidden="true">Y</span><div class="turbo-message-content"><strong>You</strong><p></p></div>';
+        provisional.querySelector('p').textContent = streaming.prompt;
+        query('.turbo-messages').insertBefore(provisional, query('[aria-busy="true"]'));
+      }
+    }
+    if (scrollToEnd) scroll.scrollTop = scroll.scrollHeight;
+  }
+
+  function renderModel() {
+    const discover = agent() === 'discover';
+    const model = query('.turbo-model');
+    const load = query('#turbo-load-model');
+    model.dataset.model = modelKind;
+    model.dataset.cached = String(Boolean(offlineState?.ready));
+    const progress = model.querySelector('progress');
+    model.hidden = discover || provider() !== LOCAL;
+    model.dataset.status = modelStatus;
+    if (!model.hidden) {
+      modelSelect.value = modelKind;
+      modelSelect.disabled = Boolean(pending && pending.mode === LOCAL);
+      query('#turbo-model-status').textContent = modelText || 'Set up local AI';
+      query('.turbo-model-subtitle').textContent = modelStatus === 'idle' && !offlineState?.ready && navigator.onLine ? modelHint() : '';
+      load.disabled = !navigator.onLine && modelStatus !== 'ready' && modelStatus !== 'loading' && !offlineState?.ready;
+      progress.hidden = modelStatus !== 'loading';
+      progress.value = Number.isFinite(modelProgress) ? modelProgress : 0;
+      load.textContent = modelStatus === 'loading' ? 'Cancel download' : modelStatus === 'ready' ? 'Unload model' : modelStatus === 'error' ? 'Try model again' : offlineState?.ready ? 'Load offline model' : 'Download model';
+    }
+    const stop = pending && pending.id === state.active;
+    send.setAttribute('aria-label', stop ? 'Stop reply' : 'Send message');
+    send.innerHTML = stop ? '<span aria-hidden="true">■</span>' : icon('right', 19);
+  }
+
+  function render() {
+    query('#turbo-agent').value = agent();
+    renderProvider();
+    query('.turbo-chip').textContent = agent() === 'discover' ? 'Catalog search' : provider() === LOCAL ? 'On-device AI' : providerName(provider());
+    query('.turbo-caption').textContent = agent() === 'discover'
+      ? 'App Finder searches the catalog. Websites open in a new tab.'
+      : provider() === LOCAL
+        ? 'Replies are generated on your device. Check important details.'
+        : 'Sending shares recent messages in this online chat with the selected provider.';
+    input.placeholder = agent() === 'discover' ? 'Ask for an app, or enter an app name' : `Message ${AGENTS[agent()].label}`;
+    input.readOnly = Boolean(pending && pending.id === state.active);
+    input.value = draft;
+    renderHistory();
+    renderTranscript();
+    renderModel();
+  }
+
+  function saveMessage(item, message) {
+    item.messages.push(message);
+    if (item.messages.length > MAX_MESSAGES) item.messages.splice(0, item.messages.length - MAX_MESSAGES);
+    item.updated = Date.now();
+    state.threads = [item, ...state.threads.filter(candidate => candidate.id !== item.id)].slice(0, MAX_THREADS);
+    persist();
+  }
+
+  function setHistory(open) {
+    hub.toggleAttribute('data-history-open', open);
+    query('#turbo-history').setAttribute('aria-expanded', String(open));
+    query('.turbo-history-scrim').hidden = !open;
+    if (open) query('#turbo-new').focus();
+  }
+
+  function beginChat(agentId = agent(), nextProvider = provider()) {
+    state.provider = agentId === 'discover' ? LOCAL : nextProvider;
+    state.active = null;
+    state.agent = agentId;
+    recallDraft();
+    persist();
+    setHistory(false);
+    render();
+    input.focus();
+    if (agentId !== 'discover') void refreshProviders();
+  }
+
+  function renderApps() {
+    const terms = words(query('#turbo-app-query').value);
+    const category = query('#turbo-app-category').value;
+    const matches = TURBO_APPS.filter(app => (!category || app.category === category) && terms.every(term => appCorpus(app).includes(term)));
+    const prioritized = !category && !terms.length ? [...matches].sort((a, b) => {
+      const index = title => FAVORED_APP_NAMES.findIndex(name => title.startsWith(name));
+      return (index(a.title) + FAVORED_APP_NAMES.length + 1) % (FAVORED_APP_NAMES.length + 1)
+        - (index(b.title) + FAVORED_APP_NAMES.length + 1) % (FAVORED_APP_NAMES.length + 1);
+    }) : matches;
+    query('.turbo-directory-count').textContent = `${matches.length} ${matches.length === 1 ? 'app' : 'apps'}`;
+    query('.turbo-app-grid').innerHTML = prioritized.length ? prioritized.map(appCard).join('') : '<p class="turbo-app-empty">No apps match. Try another name or category.</p>';
+  }
+
+  function openDirectory() {
+    renderApps();
+    if (!drawer.open) drawer.showModal();
+    query('#turbo-app-query').focus();
+  }
+
+  function renderProvider() {
+    const bar = query('.turbo-provider');
+    const online = navigator.onLine;
+    const id = provider();
+    bar.hidden = agent() === 'discover';
+    if (bar.hidden) return;
+    const choices = [...new Set(['groq', ...providers.map(item => item.id)])];
+    if (id !== LOCAL && !choices.includes(id)) choices.push(id);
+    providerSelect.innerHTML = `<option value="local">On-device · Offline AI</option>${choices.map(item => {
+      const enabled = online && providers.some(entry => entry.id === item);
+      return `<option value="${escape(item)}" ${enabled ? '' : 'disabled'}>${escape(providerName(item))} · ${enabled ? 'Online AI' : 'Unavailable'}</option>`;
+    }).join('')}`;
+    providerSelect.value = id;
+    providerSelect.disabled = Boolean(pending);
+    const access = query('#turbo-access');
+    access.hidden = id === LOCAL;
+    access.textContent = cloudAccessCode ? 'Manage access' : 'Set access code';
+    const note = bar.querySelector('.turbo-provider-note');
+    note.textContent = !online
+      ? id === LOCAL ? 'You are offline. This mode stays on your device.' : 'You are offline. Switch to On-device to keep chatting.'
+      : providerStatus === 'loading' ? 'Checking online providers…'
+          : id !== LOCAL ? 'Messages in this online chat go to its provider. Leave out personal details.'
+          : providerStatus === 'ready' && providers.length ? 'Online providers are optional. This chat stays on your device.'
+            : 'Online AI is not configured. An eligible adult project owner can set up Groq.';
+  }
+
+  async function refreshProviders(force = false) {
+    if (!navigator.onLine) {
+      providers = [];
+      providerStatus = 'offline';
+      renderProvider();
+      return;
+    }
+    if (!force && (providerStatus === 'loading' || providerStatus === 'ready' || providerStatus === 'unavailable')) return;
+    statusRequest?.abort();
+    const request = new AbortController();
+    statusRequest = request;
+    providerStatus = 'loading';
+    renderProvider();
+    const timer = setTimeout(() => request.abort(), 9000);
+    try {
+      const configured = await getTurboProviders(request.signal);
+      if (disposed || statusRequest !== request) return;
+      providers = configured;
+      providers.forEach(item => providerLabels.set(item.id, item.label));
+      providerStatus = 'ready';
+    } catch {
+      if (disposed || statusRequest !== request) return;
+      providerStatus = 'unavailable';
+    } finally {
+      clearTimeout(timer);
+      if (!disposed && statusRequest === request) renderProvider();
+    }
+  }
+
+  async function refreshOffline() {
+    const checking = modelKind;
+    const stored = await modelOptions[checking].check();
+    if (disposed || checking !== modelKind) return;
+    offlineState = stored;
+    if (modelStatus === 'idle') modelText = stored.ready ? 'Offline model saved. Load it to chat on this device.'
+      : navigator.onLine ? 'Set up local AI' : 'No offline copy is ready on this browser. Connect once to download the model.';
+    if (modelStatus === 'ready') modelText = stored.ready ? 'Local AI is ready and saved for offline use.' : 'Local AI is ready. Offline copy is not confirmed.';
+    renderModel();
+  }
+
+  function openAccess() {
+    if (accessDialog.open) return;
+    query('#turbo-access-code').value = '';
+    query('#turbo-access-code').removeAttribute('aria-invalid');
+    query('.turbo-access-error').hidden = true;
+    query('.turbo-access-active').hidden = !cloudAccessCode;
+    accessDialog.showModal();
+    query('#turbo-access-code').focus();
+  }
+
+  function closeAccess() {
+    query('#turbo-access-code').value = '';
+    accessDialog.close();
+    renderProvider();
+  }
+
+  async function toggleModel() {
+    if (modelStatus === 'loading' || modelStatus === 'ready') {
+      modelRun = null;
+      if (pending) pending.controller.abort();
+      engine.unload();
+      modelStatus = 'idle';
+      modelText = offlineState?.ready ? 'Offline model saved. Load it when you want to chat.' : 'Local model unloaded. Downloaded files may stay cached.';
+      renderModel();
+      return;
+    }
+    const run = {};
+    modelRun = run;
+    modelStatus = 'loading';
+    modelText = modelKind === 'lite' ? 'Preparing the lightweight model…' : 'Checking WebGPU before loading local AI…';
+    modelProgress = 0;
+    renderModel();
+    try {
+      await engine.load();
+      if (disposed || modelRun !== run) return;
+      modelStatus = 'ready';
+      modelText = 'Local AI is ready.';
+      renderModel();
+      void refreshOffline();
+      input.focus();
+    } catch (error) {
+      if (disposed || modelRun !== run) return;
+      modelStatus = 'error';
+      modelText = error.message || 'Local AI couldn’t load. Try again.';
+      renderModel();
+    }
+  }
+
+  function displayTool(id, value = '', execute = false) {
+    const tool = TURBO_TOOLS.find(item => item.id === id);
+    if (!tool) return;
+    const example = detectTurboToolCommand(tool.example)?.input ?? tool.example;
+    toolSelect.value = id;
+    toolInput.value = value;
+    toolInput.placeholder = example;
+    query('.turbo-tool-help').textContent = `${tool.description} Example: ${example}`;
+    query('.turbo-tool-error').hidden = true;
+    toolResult.hidden = true;
+    toolResult.textContent = '';
+    query('#turbo-tool-copy').hidden = true;
+    if (!toolDialog.open) toolDialog.showModal();
+    if (execute && value.trim()) return showToolResult();
+    else toolInput.focus();
+    return false;
+  }
+
+  function showToolResult() {
+    const error = query('.turbo-tool-error');
+    error.hidden = true;
+    toolResult.hidden = true;
+    query('#turbo-tool-copy').hidden = true;
+    try {
+      const result = runTurboTool(toolSelect.value, toolInput.value);
+      toolResult.textContent = result.text;
+      toolResult.hidden = false;
+      query('#turbo-tool-copy').hidden = false;
+      return true;
+    } catch (cause) {
+      error.textContent = cause.message || 'Check the input and try again.';
+      error.hidden = false;
+      return false;
+    }
+  }
+
+  async function sendMessage() {
+    if (pending) {
+      if (pending.id !== state.active) {
+        notify('A reply is running in another chat. Return to it to stop the reply.', 'error');
+        return;
+      }
+      pending.controller.abort();
+      return;
+    }
+    const text = input.value.trim();
+    if (!text) return;
+    const tool = detectTurboToolCommand(text);
+    if (tool) {
+      if (displayTool(tool.id, tool.input, true)) {
+        rememberDraft('');
+        input.value = '';
+      }
+      return;
+    }
+    if (new TextEncoder().encode(text).length > MAX_INPUT) {
+      notify('This message is too long. Try a shorter prompt.', 'error');
+      return;
+    }
+    const mode = agent() === 'discover' ? LOCAL : provider();
+    if (agent() !== 'discover' && mode === LOCAL && modelStatus !== 'ready') {
+      notify('Load the local model first. Your draft is still here.', 'error');
+      if (!query('#turbo-load-model').disabled) query('#turbo-load-model').focus();
+      return;
+    }
+    if (mode !== LOCAL) {
+      if (!navigator.onLine || !providers.some(entry => entry.id === mode)) {
+        notify('Online AI is unavailable. Switch to On-device to keep chatting.', 'error');
+        return;
+      }
+      if (!cloudAccessCode) {
+        openAccess();
+        return;
+      }
+    }
+
+    const item = thread() ?? { id: uuid(), agent: agent(), provider: mode, created: Date.now(), updated: Date.now(), messages: [] };
+    const previousDraftKey = draftKey();
+    state.active = item.id;
+    draft = '';
+    if (item.agent === 'discover') {
+      rememberDraft('', previousDraftKey);
+      const previousApps = item.messages.findLast(message => message.apps?.length)?.apps ?? [];
+      saveMessage(item, { role: 'user', text });
+      saveMessage(item, { role: 'assistant', ...suggestApps(text, previousApps) });
+      render();
+      input.focus();
+      return;
+    }
+    await streamReply(item, text, previousDraftKey);
+  }
+
+  async function streamReply(item, text, previousDraftKey) {
+    const mode = item.provider;
+    const request = { id: item.id, mode, prompt: text, text: '', controller: new AbortController() };
+    pending = request;
+    const signal = request.controller.signal;
+    const onChunk = chunk => {
+      request.text += chunk;
+      if (disposed || state.active !== item.id) return;
+      const output = query('#turbo-stream');
+      if (!output) return;
+      const atEnd = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 100;
+      output.textContent = request.text;
+      if (atEnd) scroll.scrollTop = scroll.scrollHeight;
+    };
+    const timeout = mode === LOCAL ? undefined : setTimeout(() => request.controller.abort(new Error('The online request timed out.')), 65000);
+    render();
+    input.focus();
+    let failure;
+    let reply = '';
+
+    try {
+      if (mode === LOCAL) {
+        const context = hostedContext(item.messages, text);
+        context.unshift({ role: 'system', content: agentSystemPrompt(item.agent) });
+        reply = await engine.stream(context, { signal, onChunk });
+      } else {
+        reply = await streamTurboCloud({ provider: mode, agent: item.agent, messages: hostedContext(item.messages, text), code: cloudAccessCode, signal, onChunk });
+      }
+    } catch (error) {
+      failure = error;
+      reply = request.text;
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (disposed) return;
+
+    if (reply.trim()) {
+      rememberDraft('', previousDraftKey);
+      saveMessage(item, { role: 'user', text });
+      saveMessage(item, { role: 'assistant', text: reply.trim() });
+    } else {
+      if (state.active === item.id) state.active = state.threads.some(entry => entry.id === item.id) ? item.id : null;
+      rememberDraft(text, previousDraftKey);
+    }
+    if (failure?.status === 401 || failure?.status === 403) cloudAccessCode = '';
+    if (failure && mode === LOCAL && !engine.modelId) {
+      modelStatus = 'idle';
+      modelText = 'Set up local AI';
+      void refreshOffline();
+    }
+    if (failure && failure.name !== 'AbortError') notify(failure.message || 'The reply was interrupted.', 'error');
+    if (!failure && !reply.trim()) notify('The model returned an empty reply. Your draft is still here.', 'error');
+    pending = null;
+    render();
+    if (state.active === item.id || draftKey() === previousDraftKey) input.focus();
+  }
+
+  hub.addEventListener('click', event => {
+    const action = event.target.closest('button');
+    if (!action) return;
+    if (action.id === 'turbo-new') beginChat();
+    else if (action.id === 'turbo-apps' || action.hasAttribute('data-open-directory')) openDirectory();
+    else if (action.id === 'turbo-close-apps') drawer.close();
+    else if (action.id === 'turbo-load-model') void toggleModel();
+    else if (action.id === 'turbo-tools' || action.dataset.turboTool) displayTool(action.dataset.turboTool ?? toolSelect.value);
+    else if (action.id === 'turbo-tool-close') toolDialog.close();
+    else if (action.id === 'turbo-tool-copy') {
+      Promise.resolve(navigator.clipboard?.writeText(toolResult.textContent) ?? Promise.reject()).then(
+        () => notify('Result copied.'),
+        () => {
+          const range = document.createRange();
+          range.selectNodeContents(toolResult);
+          window.getSelection()?.removeAllRanges();
+          window.getSelection()?.addRange(range);
+          notify('Copy the selected result from the dialog.', 'error');
+        }
+      );
+    }
+    else if (action.id === 'turbo-access') openAccess();
+    else if (action.id === 'turbo-close-access') closeAccess();
+    else if (action.id === 'turbo-forget-access') {
+      cloudAccessCode = '';
+      closeAccess();
+      notify('Online access code cleared.');
+    } else if (action.id === 'turbo-history') setHistory(!hub.hasAttribute('data-history-open'));
+    else if (action.classList.contains('turbo-history-scrim')) {
+      setHistory(false);
+      query('#turbo-history').focus();
+    } else if (action.dataset.prompt) {
+      rememberDraft(action.dataset.prompt);
+      input.value = draft;
+      input.focus();
+    } else if (action.dataset.thread) {
+      state.active = action.dataset.thread;
+      state.agent = agent();
+      state.provider = provider();
+      recallDraft();
+      persist();
+      setHistory(false);
+      render();
+      if (agent() !== 'discover') void refreshProviders();
+      input.focus();
+    } else if (action.dataset.deleteThread) {
+      threadToDelete = action.dataset.deleteThread;
+      confirm.returnValue = 'cancel';
+      confirm.showModal();
+    }
+  }, options);
+  confirm.addEventListener('close', () => {
+    if (confirm.returnValue !== 'delete') return;
+    if (pending?.id === threadToDelete) {
+      notify('Stop the reply before deleting this chat.', 'error');
+      return;
+    }
+    state.threads = state.threads.filter(item => item.id !== threadToDelete);
+    rememberDraft('', `thread:${threadToDelete}`);
+    if (state.active === threadToDelete) beginChat(state.agent);
+    else {
+      persist();
+      renderHistory();
+      query('#turbo-new').focus();
+    }
+  }, options);
+  drawer.addEventListener('click', event => {
+    if (event.target === drawer) {
+      const bounds = drawer.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) drawer.close();
+    }
+  }, options);
+  query('#turbo-app-query').addEventListener('input', renderApps, options);
+  query('#turbo-app-category').addEventListener('change', renderApps, options);
+  query('#turbo-agent').addEventListener('change', event => beginChat(event.target.value, LOCAL), options);
+  query('#turbo-access-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const code = query('#turbo-access-code').value.trim();
+    const error = query('.turbo-access-error');
+    if (code.length < 24 || code.length > 256 || /[^!-~]/.test(code)) {
+      query('#turbo-access-code').setAttribute('aria-invalid', 'true');
+      error.hidden = false;
+      error.textContent = 'Enter the access code for this site (24 to 256 characters without spaces).';
+      return;
+    }
+    cloudAccessCode = code;
+    closeAccess();
+    input.focus();
+  }, options);
+  accessDialog.addEventListener('close', () => { query('#turbo-access-code').value = ''; }, options);
+  query('#turbo-access-code').addEventListener('input', event => {
+    event.target.removeAttribute('aria-invalid');
+    query('.turbo-access-error').hidden = true;
+  }, options);
+  providerSelect.addEventListener('change', () => {
+    const nextProvider = providerSelect.value;
+    if (nextProvider === provider() || pending) return;
+    if (thread()?.messages.length) notify('Started a new chat in the selected mode. Your old chat stays in history.');
+    beginChat(agent(), nextProvider);
+  }, options);
+  window.addEventListener('online', () => {
+    if (agent() !== 'discover') void refreshProviders(true);
+    void refreshOffline();
+  }, options);
+  window.addEventListener('offline', () => {
+    statusRequest?.abort();
+    statusRequest = undefined;
+    providers = [];
+    providerStatus = 'offline';
+    renderProvider();
+    void refreshOffline();
+  }, options);
+  query('#turbo-tool-form').addEventListener('submit', event => {
+    event.preventDefault();
+    showToolResult();
+  }, options);
+  toolSelect.addEventListener('change', () => displayTool(toolSelect.value), options);
+  modelSelect.addEventListener('change', () => {
+    const next = modelSelect.value;
+    if (next === modelKind || !Object.hasOwn(modelOptions, next) || pending) return;
+    modelRun = null;
+    engine.unload();
+    modelKind = next;
+    save(MODEL_PREFERENCE, modelKind);
+    engine = makeEngine(modelKind);
+    modelStatus = 'idle';
+    modelText = 'Set up local AI';
+    offlineState = undefined;
+    renderModel();
+    void refreshOffline();
+  }, options);
+  input.addEventListener('input', () => { rememberDraft(input.value); }, options);
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      void sendMessage();
+    }
+  }, options);
+  query('.turbo-compose').addEventListener('submit', event => {
+    event.preventDefault();
+    void sendMessage();
+  }, options);
+  render();
+  if (agent() !== 'discover') void refreshProviders();
+  void refreshOffline();
+  return () => {
+    disposed = true;
+    statusRequest?.abort();
+    pending?.controller.abort();
+    listeners.abort();
+    engine.unload();
+  };
+}

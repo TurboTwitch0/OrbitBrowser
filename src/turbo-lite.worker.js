@@ -1,0 +1,102 @@
+import { env, pipeline, InterruptableStoppingCriteria, TextStreamer } from '@huggingface/transformers';
+import wasmUrl from '../node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.wasm?url';
+import moduleUrl from '../node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.mjs?url';
+
+const instruction = 'You are TurboAgents, a local AI assistant. Help with simple writing, study, planning and coding. Keep answers short, clear, age-appropriate and safe. You cannot browse, see private data, run code, or take actions. Say when you are unsure.';
+let generator;
+let active;
+
+function send(id, kind, value) {
+  self.postMessage({ id, kind, value });
+}
+
+async function load(id, { modelId, revision, cacheName }) {
+  const started = performance.now();
+  const offline = navigator.onLine === false;
+  let lastProgress = 0;
+  function progress(text, fraction) {
+    lastProgress = Math.max(lastProgress, fraction);
+    send(id, 'progress', { text, progress: lastProgress, timeElapsed: (performance.now() - started) / 1000 });
+  }
+  progress('Preparing the lightweight runtime…', 0);
+  // The library checks these flags before its cache. Give offline sessions a local-only path.
+  env.allowLocalModels = offline;
+  env.allowRemoteModels = !offline;
+  env.useBrowserCache = false;
+  if (typeof caches !== 'undefined') {
+    try {
+      env.customCache = await caches.open(cacheName);
+      env.useCustomCache = true;
+    } catch {
+      env.useCustomCache = false;
+    }
+  }
+  env.backends.onnx.wasm.numThreads = 1;
+  env.backends.onnx.wasm.proxy = false;
+  env.backends.onnx.wasm.wasmPaths = {
+    wasm: new URL(wasmUrl, self.location.href).href,
+    mjs: new URL(moduleUrl, self.location.href).href,
+  };
+  generator = await pipeline('text-generation', modelId, {
+    revision,
+    dtype: 'q8',
+    device: 'wasm',
+    local_files_only: offline,
+    progress_callback(report) {
+      if (report.file !== 'onnx/model_quantized.onnx') return;
+      if (report.status === 'progress') {
+        const percent = Math.max(0, Math.min(99, Math.round(report.progress || 0)));
+        progress(`Loading lightweight model… ${percent}%`, percent * 0.0095);
+      } else if (report.status === 'done') {
+        progress('Starting lightweight AI…', 0.96);
+      }
+    },
+  });
+  send(id, 'done');
+}
+
+async function generate(id, { messages, system }) {
+  const stop = new InterruptableStoppingCriteria();
+  active = { id, stop };
+  try {
+    const streamer = new TextStreamer(generator.tokenizer, {
+      skip_prompt: true,
+      callback_function: text => { if (!stop.interrupted) send(id, 'chunk', text); },
+    });
+    await generator([{ role: 'system', content: system ? `${instruction}\n${system}` : instruction }, ...messages], {
+      max_new_tokens: 128,
+      do_sample: false,
+      repetition_penalty: 1.06,
+      streamer,
+      stopping_criteria: stop,
+    });
+    send(id, 'done');
+  } catch {
+    if (stop.interrupted) send(id, 'done');
+    else send(id, 'error', { code: 'generation', message: 'The lightweight model could not finish that reply. Try a shorter prompt.' });
+  } finally {
+    active = undefined;
+  }
+}
+
+self.addEventListener('message', async ({ data }) => {
+  const { id, kind, value } = data;
+  if (kind === 'cancel' && active?.id === id) active.stop.interrupt();
+  if (kind === 'generation') await generate(id, value);
+  if (kind === 'load') {
+    try {
+      await load(id, value);
+    } catch (cause) {
+      const issue = String(cause);
+      if (navigator.onLine === false) {
+        send(id, 'error', { code: 'offline-model', message: 'The lightweight model is not fully saved on this device. Reconnect to finish the download.' });
+      } else if (/quota/i.test(issue)) {
+        send(id, 'error', { code: 'storage', message: 'The browser has too little storage space. Free some space and try again.' });
+      } else if (/webassembly|wasm|memory|compileerror/i.test(issue) && !/failed to fetch|network|HTTP/i.test(issue)) {
+        send(id, 'error', { code: 'wasm', message: 'This device could not run the lightweight model. Try a current browser or close other tabs to free memory.' });
+      } else {
+        send(id, 'error', { code: 'load', message: 'The lightweight model could not download. Check your connection and try again.' });
+      }
+    }
+  }
+});
