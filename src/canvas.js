@@ -59,7 +59,9 @@ function categoryFor(tab) {
 
 function cardMarkup(tab, space, activeTabId) {
   const category = categoryFor(tab);
-  const label = tab.category || tab.type || 'Page';
+  const label = tab.category === 'canvas-card' && tab.tasks?.length
+    ? 'Plan · ' + tab.tasks.filter(task => task.done).length + ' / ' + tab.tasks.length
+    : (tab.category || tab.type || 'Page').replaceAll('-', ' ');
   const current = tab.id === activeTabId ? ' aria-current="page"' : '';
   return `
     <button type="button" class="atlas-card" data-canvas-card="${escapeMarkup(tab.id)}" data-canvas-space="${escapeMarkup(space.id)}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"${current}>
@@ -99,13 +101,14 @@ function getLayout(spaces, viewportWidth) {
 }
 
 /** Mount the tab canvas in an empty pane. Call the result before removing the pane. */
-export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, openTab, notify }) {
+export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, openTab, notify, focusCard }) {
   const activeSpace = spaces.find((space) => space.id === activeSpaceId) || spaces[0];
   const positions = readStorage(STORAGE_KEY);
   const viewSettings = readStorage(VIEW_STORAGE_KEY);
   const motion = { x: 0, y: 0, scale: 1, fitScale: 1, fitX: 0, fitY: 0 };
   let scope = viewSettings.scope === 'current' && activeSpace ? 'current' : 'all';
-  let search = '';
+  let search = !focusCard && typeof viewSettings.search === 'string' ? viewSettings.search.slice(0, 128) : '';
+  if (focusCard) viewSettings.search = '';
   let layout;
   let hold = null;
   let suppressClick = false;
@@ -306,12 +309,25 @@ export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, ope
       });
     }
     fit(true);
+    if (focusCard && viewport.clientWidth && viewport.clientHeight) {
+      const card = [...markers.values()].find(marker => marker.button.dataset.canvasCard === focusCard);
+      if (!card) return;
+      focusCard = null;
+      motion.scale = Math.min(Math.max(motion.scale, .9), motion.fitScale * MAX_ZOOM, viewport.clientWidth / (CARD_WIDTH + 20));
+      motion.x = viewport.clientWidth / 2 - (card.x + CARD_WIDTH / 2) * motion.scale;
+      motion.y = viewport.clientHeight / 2 - (card.y + CARD_HEIGHT / 2) * motion.scale;
+      updateView();
+      rememberView(true);
+      card.button.focus({ preventScroll: true });
+    }
   }
 
   function setSearch(value) {
-    const next = value.trim();
+    const next = value.trim().slice(0, 128);
     if (search === next) return;
     search = next;
+    viewSettings.search = next;
+    writeStorage(VIEW_STORAGE_KEY, viewSettings);
     root.classList.toggle('atlas-filtered', Boolean(search));
     hint.firstChild.textContent = search ? 'Drag to pan ' : 'Drag to move ';
     render();
@@ -486,6 +502,10 @@ export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, ope
     }
   }, options);
 
+  searchField.maxLength = 128;
+  searchField.value = search;
+  root.classList.toggle('atlas-filtered', Boolean(search));
+  if (search) hint.firstChild.textContent = 'Drag to pan ';
   render();
   let priorWidth = viewport.clientWidth;
   let priorHeight = viewport.clientHeight;

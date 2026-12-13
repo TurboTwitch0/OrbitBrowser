@@ -85,7 +85,8 @@ test('both search bars group results, switch spaces and tabs, and reject unsafe 
   assert.equal(await input.evaluate(el => el === document.activeElement), true);
   const menu = page.locator('#command-input-suggestions');
   assert.deepEqual(await menu.locator('[role=group]').evaluateAll(nodes => nodes.map(node => node.ariaLabel)),
-    ['Spaces', 'Open tabs', 'TurboAgents']);
+    ['Spaces', 'Open tabs']);
+  assert.equal(await page.locator('.orbit-input [data-mention]').count(), 0);
   await input.press('Escape');
   assert.equal(await menu.isVisible(), false);
   await enter('#hero-search-input', 'Study');
@@ -126,7 +127,7 @@ test('typed and clicked mentions route private workspace lookups and follow-ups 
   assert.match(await answer.innerText(), /1 note in Study/);
   await answer.locator('.or-tab-list button').click();
   await page.locator('.page-notes').waitFor();
-  await page.locator('#command [data-mention]').click();
+  await page.locator('#command-input').fill('@');
   await page.locator('#command-input-suggestions').getByRole('option', { name: /@Study/ }).click();
   await button('Remove @Study').click();
   assert.deepEqual(calls, []);
@@ -178,7 +179,7 @@ test('blocked sites stay in the tab and support retry, Reader, external open, su
   assert.equal(calls.length, 2);
   await button('Copy').click();
   await page.waitForFunction(async () => (await navigator.clipboard.readText()).includes('the atmosphere'));
-  await button('Save to Notes/Canvas').click();
+  await button('Save to Notes').click();
   await button('View note').click();
   const editor = page.getByRole('textbox', { name: 'Note text' });
   assert.match(await editor.inputValue(), /the atmosphere/);
@@ -310,7 +311,7 @@ test('a failed API request never embeds an unverified site, and a late reply can
   assert.equal(await page.locator('iframe').count(), 0);
   assert.equal(await page.locator('.orbit-remote-address input').inputValue(), 'https://fast.example.com/');
   await button('Close tab fast.example.com').click();
-  await page.getByText('Slow site').first().waitFor();
+  await page.locator('.orbit-source-tab [aria-current=page]').getByText('Slow site').waitFor();
   assert.equal(await page.locator('.orbit-source-tab').count(), 1);
 });
 
@@ -413,4 +414,308 @@ test('reflow keeps the latest answer on screen and releases the scroll position 
   await page.setViewportSize({ width: 380, height: 844 });
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   assert.equal(await transcript.evaluate(panel => panel.scrollTop), 0);
+});
+
+
+test('clean fields keep their geometry, show first-row previews, and stay local for instant actions', async t => {
+  const { page, calls, button } = await launch(t, '/', { permissions: ['clipboard-read', 'clipboard-write'] });
+  for (const width of [1366, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const field of ['#command-input', '#hero-search-input']) {
+      const input = page.locator(field);
+      const menu = page.locator(field + '-suggestions');
+      const box = await input.boundingBox();
+      await input.click();
+      assert.deepEqual(await input.boundingBox(), box);
+      assert.equal(await page.locator('dialog[open]').count(), 0);
+      await input.fill('@');
+      assert.equal(await menu.locator('[role=option]').count(), 5);
+      const bounds = await menu.boundingBox();
+      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width && bounds.width <= 340);
+      await input.fill('2.5 * 4');
+      assert.equal(await menu.locator('strong').first().innerText(), '10');
+      await input.fill('10 km to mi');
+      assert.match(await menu.locator('[role=option]').first().innerText(), /6\.213712 mi/);
+      await input.fill('define ephemeral');
+      assert.match(await menu.locator('[role=option]').first().innerText(), /short time/);
+      await input.fill('git status');
+      assert.match(await menu.locator('[role=option]').first().innerText(), /git status/);
+      assert.equal(await menu.locator('[aria-selected=true]').count(), 1);
+      await input.press('Escape');
+      await input.fill('');
+      await input.press('Escape');
+      await input.blur();
+    }
+  }
+  const hero = page.locator('#hero-search-input');
+  await hero.fill('python for loop');
+  await button('Copy instant answer').click();
+  await page.waitForFunction(async () => (await navigator.clipboard.readText()).includes('range(5)'));
+  await hero.fill('12 kg in g');
+  await hero.press('Enter');
+  await page.locator('.or-formatted').waitFor();
+  assert.match(await page.locator('.or-formatted').innerText(), /12,000 g/);
+  assert.deepEqual(calls, []);
+});
+
+test('currency sends no amount, stale definitions cannot replace the next input and Off sends nothing', async t => {
+  const { page, button } = await launch(t);
+  const traffic = [];
+  const opened = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await page.route('**/api/orbit-instant', async route => {
+    const data = route.request().postDataJSON();
+    traffic.push(data);
+    if (data.kind === 'rates') return route.fulfill({ json: { date: new Date().toISOString().slice(0, 10), rates: { USD: 2, EUR: 1 } } });
+    if (data.word === 'radiant') {
+      opened.resolve();
+      await release.promise;
+    }
+    await route.fulfill({ json: { definition: { part: 'adjective', text: 'A distinctive test definition.' } } }).catch(() => {});
+  });
+  const input = page.locator('#hero-search-input');
+  await input.fill('100 USD to EUR');
+  const card = page.locator('[data-instant="currency"]');
+  await card.waitFor();
+  assert.match(await card.innerText(), /ECB/);
+  await card.getByText('50.00 EUR', { exact: true }).waitFor();
+  await input.fill('define radiant');
+  await opened.promise;
+  await input.fill('8*9');
+  release.resolve();
+  await page.locator('[data-instant="math"]').getByText('72').waitFor();
+  await input.fill('define luminous');
+  await page.locator('[data-instant="definition"]').getByText('A distinctive test definition.').waitFor();
+  await input.press('Escape');
+  await button('Ask Turbo AI').click();
+  await button('Off').click();
+  await button('Workspaces').click();
+  await input.fill('define immaculate');
+  await page.waitForTimeout(520);
+  assert.deepEqual(traffic, [{ kind: 'rates' }, { kind: 'definition', word: 'radiant' }, { kind: 'definition', word: 'luminous' }]);
+});
+
+test('typos jump to a note or bookmark, and each Orbit Today keeps its own recent work', async t => {
+  const { page, enter, button } = await launch(t);
+  await enter('#hero-search-input', 'Littel observatons');
+  await page.locator('.page-journal').waitFor();
+  await button('Orbit home').click();
+  const first = page.locator('.quick-card').first();
+  assert.match(await first.innerText(), /Little observations/);
+  await page.locator('[data-space="study"]').click();
+  assert.equal(await page.locator('.dashboard').getAttribute('data-today-space'), 'study');
+  assert.match(await first.innerText(), /Reaction rates/);
+  await enter('#hero-search-input', 'A curiuos collectoin');
+  await page.locator('.page-library').waitFor();
+  await button('Orbit home').click();
+  assert.match(await first.innerText(), /A curious collection/);
+  await enter('#hero-search-input', 'example.com');
+  await page.locator('.orbit-recovery').waitFor();
+  await button('Close browser').click();
+  assert.match(await first.innerText(), /Example/);
+  await page.locator('[data-space="workshop"]').click();
+  assert.match(await first.innerText(), /Make something good/);
+  await button('Add a saved link').click();
+  await page.locator('#link-title').fill('Design guidelines');
+  await page.locator('#link-url').fill('https://developer.mozilla.org/');
+  await page.locator('#link-form button[type=submit]').click();
+  await button('Orbit home').click();
+  await enter('#command-input', 'desgin guidelnes');
+  await page.locator('#saved-link-title').getByText('Design guidelines').waitFor();
+  await button('Orbit home').click();
+  await page.locator('[data-space="home"]').click();
+  await page.reload();
+  assert.match(await first.innerText(), /Little observations/);
+});
+
+test('workspace prompts use current records, link tasks to real tabs and save a distinct answer tab', async t => {
+  const { page, enter, calls, button } = await launch(t);
+  await enter('#hero-search-input', 'Summarize what I have open in Study');
+  const answer = page.locator('.or-workspace');
+  await answer.waitFor();
+  assert.match(await answer.innerText(), /particles bump/);
+  assert.match(await answer.innerText(), /Everyday wonders/);
+  assert.equal(await answer.locator('.or-tab-list button').count(), 3);
+  await page.locator('.orbit-agent-activity summary').click();
+  assert.match(await page.locator('.orbit-agent-activity').innerText(), /Scanning open tabs/);
+  await button('Turn my open tabs in Study into a Canvas plan').click();
+  const turn = page.locator('.orbit-agent-turn').last();
+  await turn.locator('.or-answer-actions').waitFor();
+  assert.match(await turn.innerText(), /Canvas plan in Study/);
+  await turn.getByRole('button', { name: 'Send to Canvas' }).click();
+  const plan = page.locator('[data-canvas-card][aria-current]');
+  await plan.waitFor();
+  assert.match(await plan.innerText(), /Canvas plan in Study/);
+  await plan.click();
+  assert.equal(await page.locator('.orbit-plan-task').count(), 3);
+  await page.locator('.orbit-plan-task input').first().check();
+  await page.reload();
+  assert.ok(await page.locator('.orbit-plan-task input').first().isChecked());
+  await page.locator('.orbit-plan-task button').first().click();
+  await page.locator('.page-notes').waitFor();
+  await enter('#command-input', '@TabManager Show my Canvas items');
+  await page.locator('.or-workspace').waitFor();
+  assert.match(await page.locator('.or-workspace').innerText(), /2 remaining/);
+  await button('New tab').click();
+  assert.match(await page.locator('.orbit-answer-text').innerText(), /Canvas plan in Study/);
+  await page.reload();
+  await button('Remove tab').waitFor();
+  assert.deepEqual(calls, []);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.answer-notes.v1')));
+  assert.deepEqual(stored.map(item => item.category), ['canvas-card', 'answer-tab']);
+});
+
+
+test('Resume browser restores workspace, reader and split layout without overwriting later journal edits', async t => {
+  const { page, enter, button } = await launch(t, '/', { viewport: { width: 1280, height: 650 } });
+  const opened = [];
+  await page.route('**/api/orbit-reader', async route => {
+    const url = route.request().postDataJSON().url;
+    opened.push(url);
+    await route.fulfill({ json: { url, title: new URL(url).hostname, blockedBy: 'frame-ancestors',
+      paragraphs: Array.from({ length: 80 }, (_, i) => 'This paragraph is visible in the reader only. Line ' + i) } });
+  });
+  await enter('#hero-search-input', 'Reaction rates');
+  await enter('#command-input', 'one.example.org');
+  await button('Open in Reader View').click();
+  const article = page.locator('.orbit-remote-reader');
+  await article.evaluate(el => { el.scrollTop = 270; });
+  await enter('#command-input', 'two.example.org');
+  await button('Open in Reader View').click();
+  await button('Swap panes').click();
+  await button('Expand browser').click();
+  await page.locator('.page-notes').evaluate(el => { el.scrollTop = 160; });
+  assert.equal(await page.locator('.page-notes').evaluate(el => el.scrollTop), 160);
+  await article.evaluate(el => { el.scrollTop = 410; });
+  await page.waitForFunction(() => document.querySelector('.orbit-remote-reader').scrollTop === 410);
+  await button('Close browser').click();
+  await enter('#command-input', 'Little observations');
+  await page.locator('[data-page-action="edit-journal"]').first().click();
+  await page.locator('[data-page-field="journal-body"]').fill('Fresh notes kept during a pause.');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.pages')).journalBody), 'Fresh notes kept during a pause.');
+  await page.reload();
+  assert.equal(opened.length, 2);
+  await button('Resume browser').click();
+  await article.waitFor();
+  assert.equal(await page.locator('.orbit-source-tab').count(), 2);
+  assert.equal(await page.locator('.orbit-split').getAttribute('data-left'), 'true');
+  assert.equal(await page.locator('.orbit-source-tab [aria-current]').innerText(), 'two.example.org');
+  assert.match(await page.locator('.statusbar').innerText(), /Study space/);
+  await button('Restore split view').waitFor();
+  assert.equal(await article.evaluate(el => el.scrollTop), 410);
+  assert.equal(await page.locator('.page-notes').evaluate(el => el.scrollTop), 160);
+  await button('one.example.org').click();
+  await article.waitFor();
+  assert.equal(await article.evaluate(el => el.scrollTop), 270);
+  await page.reload();
+  await article.waitFor();
+  assert.equal(await article.evaluate(el => el.scrollTop), 270);
+  const dock = await page.evaluate(() => localStorage.getItem('orbit.source-browser.v1'));
+  assert.doesNotMatch(dock, /This paragraph is visible/);
+  await enter('#command-input', 'Little observations');
+  assert.equal(await page.locator('[data-page-field="journal-body"]').inputValue(), 'Fresh notes kept during a pause.');
+});
+
+test('an active sandbox keeps its own unsent input through close and resume in the same session', async t => {
+  const { page, enter, button } = await launch(t);
+  await page.route('**/api/orbit-reader', route => route.fulfill({ json: web }));
+  await page.route('https://example.com/**', route => route.fulfill({ contentType: 'text/html',
+    body: '<label>Scratch pad <input></label><div style="height:3000px"></div>' }));
+  await enter('#command-input', 'example.com');
+  const frame = page.frameLocator('iframe');
+  await frame.getByLabel('Scratch pad').fill('Only inside this tab');
+  await page.locator('iframe[data-loaded=true]').waitFor();
+  await button('Close browser').click();
+  await button('Resume browser').click();
+  assert.equal(await frame.getByLabel('Scratch pad').inputValue(), 'Only inside this tab');
+  assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes('Only inside this tab')), false);
+});
+
+test('numbered citations open the exact page and comparison requests cover both subjects', async t => {
+  const { page, enter, button } = await launch(t);
+  const queries = [];
+  await page.route('**/api/orbit-sources', route => {
+    const { query } = route.request().postDataJSON();
+    queries.push(query);
+    const number = query === 'Earth' ? 3 : 4;
+    const source = { id: 'wikipedia:' + number, url: 'https://en.wikipedia.org/?curid=' + number, title: query,
+      excerpt: query + ' is planet number ' + number + ' in order of distance from the Sun.' };
+    return route.fulfill({ contentType: 'application/x-ndjson',
+      body: JSON.stringify({ type: 'source', source }) + '\n' + JSON.stringify({ type: 'done' }) + '\n' });
+  });
+  await enter('#hero-search-input', '@Research Compare Earth and Mars');
+  await page.locator('.or-answer-actions').waitFor();
+  assert.deepEqual(queries.sort(), ['Earth', 'Mars']);
+  assert.equal(await page.locator('.or-footnote').count(), 2);
+  await button('Open citation 2 · Mars').click();
+  assert.equal(await page.locator('.orbit-source-tab [aria-current]').innerText(), 'Mars');
+  assert.equal(await page.locator('.orbit-remote-address input').inputValue(), 'https://en.wikipedia.org/?curid=4');
+  assert.equal(await page.locator('.orbit-source-tab').count(), 2);
+  await button('Quiz me on Earth').waitFor();
+});
+
+
+test('Resume browser restores the conversation anchor, selected agent, draft and open source on a phone', async t => {
+  const { page, enter, button } = await launch(t, '/#orbit-dashboard', { viewport: { width: 390, height: 844 }, hasTouch: true });
+  await enter('#orbit-dashboard-query', 'Photosynthesis');
+  await page.locator('.or-answer-actions').waitFor();
+  await enter('#orbit-dashboard-query', '@Study Chlorophyll');
+  await page.locator('.or-kind-study').waitFor();
+  const transcript = page.locator('.orbit-agent-scroll');
+  await transcript.evaluate(panel => {
+    panel.dispatchEvent(new Event('touchmove'));
+    panel.scrollTop = 90;
+  });
+  const composer = page.locator('#orbit-dashboard-query');
+  await composer.fill('Keep my draft question');
+  await button('Close browser').click();
+  await button('Workspaces').click();
+  await enter('#command-input', 'Workshop');
+  await page.reload();
+  await button('Resume browser').click();
+  await page.locator('#orbit-dashboard').waitFor();
+  await page.locator('.orbit-remote-reader').waitFor();
+  await button('Remove @Study').waitFor();
+  assert.equal(await composer.inputValue(), 'Keep my draft question');
+  assert.equal(await page.locator('.orbit-source-tab [aria-current]').innerText(), 'Photosynthesis');
+  await page.waitForFunction(() => Math.abs(document.querySelector('.orbit-agent-scroll').scrollTop - 90) < 2);
+  await button('Workspaces').click();
+  assert.match(await page.locator('.statusbar').innerText(), /Home space/);
+});
+
+test('a paused Canvas restores its filter, scope and active space through a reload', async t => {
+  const { page, enter, button } = await launch(t);
+  await enter('#hero-search-input', 'Study');
+  await enter('#command-input', 'example.com');
+  await page.locator('.orbit-recovery').waitFor();
+  await button('Canvas').click();
+  await page.locator('[data-canvas-filter="current"]').click();
+  const input = page.locator('[data-canvas-search]');
+  await input.fill('reaction');
+  assert.equal(await page.locator('[data-canvas-card]').count(), 1);
+  await button('Close browser').click();
+  await input.fill('collection');
+  await enter('#command-input', 'Workshop');
+  await page.reload();
+  await button('Resume browser').click();
+  assert.equal(await input.inputValue(), 'reaction');
+  assert.equal(await page.locator('[data-canvas-filter="current"]').getAttribute('aria-pressed'), 'true');
+  assert.match(await page.locator('[data-canvas-card]').innerText(), /Reaction rates/);
+  assert.match(await page.locator('.statusbar').innerText(), /Study space/);
+});
+
+test('journal title and contents are searchable without sending private metadata to a provider', async t => {
+  const { page, enter, button, calls } = await launch(t);
+  await enter('#hero-search-input', 'Little observations');
+  await page.locator('[data-page-action="edit-journal"]').first().click();
+  await page.locator('[data-page-field="journal-title"]').fill('Paper notebook');
+  await page.locator('[data-page-field="journal-body"]').fill('Bluebell bookmarks under the calendar');
+  await button('Orbit home').click();
+  await enter('#hero-search-input', 'paepr noteobok');
+  await page.locator('.page-journal').waitFor();
+  await enter('#command-input', 'Find bluebell in my notes');
+  await page.locator('.or-tab-list button').waitFor();
+  assert.match(await page.locator('.or-workspace').innerText(), /Bluebell bookmarks/);
+  assert.deepEqual(calls, []);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.agent-workspace.v1')).turns.length), 0);
 });

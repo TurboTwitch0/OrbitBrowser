@@ -66,38 +66,22 @@
 .orbit-agent-pill > svg:last-child { opacity: .8; }
 .orbit-agent-pill > svg { flex: none; }
 .hero-copy { width: 100%; }
-.hero-search.orbit-input {
-  width: min(492px, 100%);
-  gap: 10px;
-  padding: 7px 8px 7px 16px;
-  border-radius: 13px;
-  font-size: 14px;
-  background: linear-gradient(101deg, #291c2cc9, #231928cc);
-  border-color: #ffdcc54a;
-  backdrop-filter: blur(18px);
-}
+.hero-search.orbit-input { height: 42px; }
 .hero-search.orbit-input:focus-within { border-color: #ffab82c9; }
-.hero-search.orbit-input input { height: 34px; }
 .hero-search.orbit-input input::placeholder { color: #eee4e6; }
-.orbit-input .hero-go {
-  flex: none;
-  border: 0;
-  width: 35px;
-  height: 34px;
-  border-radius: 8px;
-  box-shadow: inset 0 1px #ffdbbb80, 0 3px 12px #fc7d4c22;
-}
+.orbit-input .hero-go { border: 0; padding: 0; flex: none; }
 .orbit-input .hero-go:hover { background: #ffaa80; }
 .orbit-suggestions {
   position: fixed;
+  transition-property: none;
   z-index: 50;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-color: #74637a transparent;
   scrollbar-width: thin;
   border: 1px solid #f8d4d532;
-  border-radius: 14px;
-  background: linear-gradient(158deg, #272134fc, #171621fc 73%);
+  border-radius: 11px;
+  background: linear-gradient(158deg, #272134, #171621 73%);
   box-shadow: inset 0 1px #ffffff0a, 0 14px 62px #0705109c, 0 4px 12px #06030d60;
   padding: 6px;
   color: #f3eff3;
@@ -136,6 +120,7 @@
 }
 .orbit-choice-copy { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .orbit-choice strong { font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.orbit-choice small { max-width: 48%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .orbit-choice small, .orbit-choice-copy span { font-size: 11px; color: #bdb2cc; }
 .orbit-choice-icon { display: grid; color: #c9b9e2; }
 .orbit-choice[aria-selected="true"] :is(.orbit-choice-icon, small) { color: #ffb68f; }
@@ -144,6 +129,23 @@
   border-radius: 8px;
   background: #f6cdff0f;
 }
+.orbit-suggestions[data-picker="true"] .orbit-choice { min-height: 47px; padding: 6px 8px; }
+.orbit-suggestions[data-picker="true"] .orbit-choice-copy { gap: 1px; }
+.orbit-choice-row[data-instant] { align-items: center; }
+[data-instant] .orbit-choice-copy { padding-block: 3px; gap: 4px; }
+[data-instant] .orbit-choice-copy strong {
+  white-space: normal; overflow-wrap: anywhere; font-size: 18px; font-weight: 580;
+  letter-spacing: -.025em; color: #fff4ea; font-variant-numeric: tabular-nums;
+}
+[data-instant] .orbit-choice-copy span { color: #e3d8e1; overflow-wrap: anywhere; font-size: 12px; line-height: 1.45; }
+[data-instant] .orbit-choice-copy small { max-width: none; font-size: 10px; }
+[data-instant="definition"] .orbit-choice-copy strong { font-size: 16px; }
+[data-instant="snippet"] .orbit-choice-copy strong { font: 500 13px/1.45 ui-monospace, monospace; }
+.orbit-copy-instant {
+  border: 0; display: grid; place-items: center; color: #ffc6a8; background: transparent;
+  width: 33px; height: 33px; margin-right: 5px; border-radius: 7px;
+}
+.orbit-copy-instant:hover { background: #ffc5a61c; color: #fff; }
 .orbit-forget { display: grid; place-items: center; width: 37px; color: #cfc2da; border-radius: 8px; }
 .orbit-forget:hover { color: #ffb193; background: #fa886523; }
 .orbit-field-error { margin: 0; padding: 9px; color: #ffcaba; font-size: 12px; }
@@ -161,6 +163,7 @@
 }
 @media (max-width: 730px) {
   .orbit-input input { font-size: 16px; }
+  .orbit-suggestions[data-picker="true"] .orbit-choice { min-height: 51px; }
   .orbit-input.address input::placeholder { font-size: 11px; }
   .hero-search.orbit-input input::placeholder { font-size: 13px; }
   .orbit-input .orbit-agent-pill > svg:first-child { display: none; }
@@ -170,14 +173,11 @@
 }
 @container (max-width: 440px) {
   .hero-search.orbit-input:has([data-agent-pill]:not([hidden])) > svg { display: none; }
-  .orbit-input.address:has(input:focus) {
-    position: absolute; inset: 7px 9px auto; z-index: 2; height: 43px;
-    background: #201b2e; padding-inline: 12px;
-  }
+  .orbit-input.address > svg { display: none; }
+  .orbit-input.address [data-agent-pill] { max-width: 48%; }
 }
 @container (max-width: 355px) {
   .hero-search.orbit-input > svg { display: none; }
-  .orbit-input.address:not(:focus-within) > svg { display: none; }
   .canvas-button > span { display: none; }
   .orbit-input .orbit-agent-pill { font-size: 11px; }
 }

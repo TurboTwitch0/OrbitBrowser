@@ -117,7 +117,7 @@ function schedule(context) {
   const days = Array.from({length:5},(_,index)=>{ const day=new Date(monday); day.setDate(day.getDate()+index); return day; });
   const dayTitle = date => date.toLocaleDateString('en-US',{month:'short',day:'numeric'}).toUpperCase();
   const edit = state.editEvent;
-  const event = state.planDays[edit] || {title:'',subject:'',start:'09:00',end:'10:00'};
+  const event = state.planDrafts?.[edit] || state.planDays[edit] || {title:'',subject:'',start:'09:00',end:'10:00'};
   const localTime = new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date());
   const today = todayKey();
   const pending = Object.entries(state.planDays).filter(([key,plan])=>(key > today || key === today && plan.end > localTime) && !plan.done).length;
@@ -175,6 +175,33 @@ function studio(context) {
   return `<div class="orbit-page page-studio">${pageHead('in the making <span>↗</span>', 'Every good thing starts somewhere.')}<div class="studio-intro"><div class="page-eyebrow">THE IDEA BOARD</div><h1>A little messy.<br><em>Full of possibility.</em></h1><p>Catch an idea. Let it become something.</p><div class="studio-tools"><button class="page-action-button" data-page-action="add-note">+ Add an idea</button><button class="page-text-button" data-page-action="navigate" data-space="workshop" data-tab="palette">Find a color palette ↗</button></div></div><div class="studio-board">${state.studioNotes.map((note,index)=>`<div class="studio-note studio-note-${['yellow','mint','paper','lilac'].includes(note.color)?note.color:'yellow'}"><div class="studio-note-heading"><span class="page-eyebrow">${html(note.label)}</span><button class="studio-delete page-text-button" data-page-action="delete-note" data-note="${html(note.id)}" aria-label="Delete idea ${index+1}">×</button></div>${note.color==='mint'?'<div class="studio-circles" aria-hidden="true"><i></i><i></i><i></i></div>':''}<label class="page-sr-only" for="studio-note-${html(note.id)}">Idea ${index+1}</label><textarea id="studio-note-${html(note.id)}" class="studio-note-input" data-studio-note="${html(note.id)}" maxlength="2000" rows="${note.color==='mint'?2:4}" placeholder="A little thought goes here…">${html(note.text)}</textarea><span class="studio-note-hint">EDIT THIS THOUGHT, MAKE IT YOURS.</span></div>`).join('')}</div>${!state.studioNotes.length?'<div class="page-empty-state"><h2>A fresh little page.</h2><p>Add an idea to get started.</p></div>':''}<footer class="page-footer"><span>${state.studioNotes.length} ${state.studioNotes.length===1?'idea':'ideas'} in this browser.</span><span>${state.deletedStudioNotes?.length?'<button class="page-text-button" data-page-action="restore-note">Undo last deletion ↶</button>':'Changes are kept as you type.'}</span></footer></div>`;
 }
 
+// Use the underlying records for workspace answers. Labels and navigation
+// controls from the page should never become the summary of a document.
+export function pageReference(category, state) {
+  if (category === 'journal') return [state.journalTitle ?? 'The long way home.', state.journalBody ?? DEFAULT_JOURNAL].join(' ');
+  if (category === 'studio') return (state.studioNotes || INITIAL_NOTES).map(note => note.text).filter(Boolean).join(' · ');
+  if (category === 'checklist') {
+    const done = state.tasks || { gather: true, moodboard: true };
+    const remaining = tasks.filter(task => !done[task.id]);
+    return remaining.length ? remaining.length + ' remaining · ' + remaining.map(task => task.title).join(' · ') : 'All project tasks are complete.';
+  }
+  if (category === 'palette') return colors.map(color => color.name + ' ' + color.hex).join(' · ');
+  if (category === 'schedule') {
+    const copy = { planDays: state.planDays };
+    preparePlans(copy);
+    return Object.entries(copy.planDays).sort(([a], [b]) => a.localeCompare(b))
+      .filter(([, plan]) => plan?.title).map(([date, plan]) =>
+        [date, plan.done ? 'Done' : plan.start, plan.title, plan.subject].filter(Boolean).join(' ')).join(' · ');
+  }
+  if (category === 'library') {
+    const opened = BOOKS.find(book => book.id === state.readerBook);
+    if (opened) return opened.title + ' ' + opened.body.join(' ');
+    return BOOKS.filter(book => state.libraryFilter !== 'saved' || state.savedBooks?.[book.id])
+      .map(book => book.title + ' ' + book.description).join(' ');
+  }
+  return '';
+}
+
 export function renderPage(tab, context = {}) {
   const renderers = { radio, notes, journal, article, checklist, palette, schedule, library, studio };
   return renderers[tab.category]?.(context) || `<div class="orbit-page page-fallback"><span>✦</span><h1>A little space for you.</h1><p>Make yourself at home.</p></div>`;
@@ -185,7 +212,13 @@ export function bindPageActions(root, context = {}) {
   const refresh = (options = {}) => (context.onChange || context.render)?.(options);
   const notify = (message, kind='success') => context.notify ? context.notify(message,kind) : refresh({message,kind,render:false});
   const scrollBehavior = () => document.documentElement.dataset.orbitMotion === 'off' || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
-  const focus = selector => requestAnimationFrame(() => { const element=root.querySelector(selector); element?.focus({preventScroll:true}); element?.scrollIntoView({block:'nearest',behavior:scrollBehavior()}); });
+  const focus = selector => {
+    // refresh() mounts the form synchronously. Delaying focus until the next
+    // frame could steal the first keystrokes after a user selects another field.
+    const element = root.querySelector(selector);
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() });
+  };
   const syncRadio = audio => {
     const page = root.querySelector('.page-radio');
     if (!page) return;
@@ -221,6 +254,12 @@ export function bindPageActions(root, context = {}) {
       refresh({render:false});
     });
   });
+  root.querySelector('[data-page-form="schedule"]')?.addEventListener('input', event => {
+    const form = event.currentTarget;
+    state.planDrafts ||= {};
+    state.planDrafts[form.dataset.date] = Object.fromEntries(new FormData(form));
+    refresh({ render: false });
+  });
   root.querySelector('[data-page-form="schedule"]')?.addEventListener('submit', event => {
     event.preventDefault();
     const form=event.currentTarget; const fields=new FormData(form);
@@ -231,6 +270,7 @@ export function bindPageActions(root, context = {}) {
       return;
     }
     state.planDays[form.dataset.date] = { ...state.planDays[form.dataset.date],title,subject:String(fields.get('subject')||'').trim(),start,end };
+    delete state.planDrafts?.[form.dataset.date];
     state.editEvent=null;
     refresh({message:'Your plan is updated.'});
   });
@@ -270,8 +310,8 @@ export function bindPageActions(root, context = {}) {
       if (action === 'close-reader') state.readerBook=null;
       if (action === 'save-book') { state.savedBooks ||= {}; state.savedBooks[element.dataset.book]=!state.savedBooks[element.dataset.book]; }
       if (action === 'edit-event') state.editEvent=element.dataset.date;
-      if (action === 'close-event') state.editEvent=null;
-      if (action === 'delete-event') { delete state.planDays[element.dataset.date]; state.editEvent=null; }
+      if (action === 'close-event') { delete state.planDrafts?.[state.editEvent]; state.editEvent=null; }
+      if (action === 'delete-event') { delete state.planDrafts?.[element.dataset.date]; delete state.planDays[element.dataset.date]; state.editEvent=null; }
       if (action === 'toggle-event') state.planDays[element.dataset.date].done=!state.planDays[element.dataset.date].done;
       if (action === 'schedule-week') { state.weekOffset=Number(state.weekOffset||0)+Number(element.dataset.offset); state.editEvent=null; }
       if (action === 'schedule-today') { state.weekOffset=0; state.editEvent=null; }

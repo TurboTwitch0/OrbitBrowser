@@ -516,7 +516,9 @@ export function mountTurbo(root, {
   function answerActions(index, hasSources) {
     return `<div class="or-answer-actions" data-answer-index="${index}">
       <button type="button" data-reply="copy">${icon('copy', 15)}Copy</button>
-      <button type="button" data-reply="save">${icon('note', 15)}Save to Notes/Canvas</button>
+      <button type="button" data-reply="save">${icon('note', 15)}Save to Notes</button>
+      <button type="button" data-reply="canvas">${icon('canvas', 15)}Send to Canvas</button>
+      <button type="button" data-reply="tab">${icon('tabs', 15)}New tab</button>
       ${hasSources ? '<button type="button" data-reply="open">Open sources in tabs</button>' : ''}
       <button type="button" data-reply="summarize">${hasSources ? 'Summarize these sources' : 'Summarize this answer'}</button>
     </div>`;
@@ -534,6 +536,10 @@ export function mountTurbo(root, {
     switch (button.dataset.reply) {
       case 'copy': void copyAnswer(text, notify); break;
       case 'open': navigation.openSources?.(sources); break;
+      case 'canvas':
+      case 'tab':
+        navigation.saveAnswer?.(question, text, sources, button.dataset.reply);
+        break;
       case 'save':
         if (navigation.saveAnswer?.(question, text, sources)) {
           button.textContent = 'Saved';

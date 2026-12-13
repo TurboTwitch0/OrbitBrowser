@@ -1,3 +1,6 @@
+import { instantPreview } from './instant.js';
+import { fold, matchScore } from './match.js';
+import { workspaceRequest } from './workspace-answers.js';
 import { addressIntent, read, save } from './state.js';
 
 export const AGENT_MENU = [
@@ -49,23 +52,35 @@ export function deleteSearch(query) {
   return save(HISTORY_KEY, query ? recentSearches().filter(item => item.query !== query) : []);
 }
 
+const notes = new Set(['notes', 'answer-note', 'journal', 'studio', 'document']);
+const ranked = (a, b) => b.match - a.match;
+
 function matchingTabs(spaces, filter) {
-  const words = filter.split(' ');
+  const tokens = filter.split(' ');
   return spaces.flatMap(space => space.tabs.map(tab => {
-    const label = normalize(tab.title);
-    const uri = tab.url || '';
-    const terms = normalize([tab.title, tab.category, uri, space.label].join(' '));
-    if (!words.every(word => terms.includes(word))) return null;
-    const exact = label === filter || uri === filter || tab.id === filter;
-    const match = exact ? 3 : label.startsWith(filter) ? 2 : label.includes(filter) ? 1 : 0;
-    return { type: 'tab', title: tab.title, icon: tab.sourceId ? 'globe' : 'tabs', subtitle: space.label,
-      tabId: tab.id, spaceId: space.id, sourceId: tab.sourceId, match };
-  })).filter(Boolean).sort((a, b) => b.match - a.match);
+    const uri = fold(tab.url);
+    const saved = tab.category === 'bookmark';
+    const note = notes.has(tab.category);
+    const kind = saved ? 'Bookmark' : note ? 'Note' : tab.category === 'canvas-card' ? 'Canvas' : '';
+    const name = matchScore(tab.title, filter);
+    const alias = tab.alias ? matchScore(tab.alias, filter) : 0;
+    const address = uri.replace(/^https?:\/\/(?:www\.)?/, '').split(/[/?#]/)[0];
+    const domain = saved || tab.sourceId ? matchScore(address, filter) : 0;
+    let match = filter && (uri === filter || tab.id === filter) ? 100 : Math.max(name, alias, domain);
+    if (!match && !filter.startsWith('orbit://')) {
+      const terms = fold([tab.title, tab.category, kind, uri, space.label, tab.alias].join(' '));
+      if (tokens.every(word => terms.includes(word))) match = 38;
+      else if (filter.length >= 3 && note && fold(tab.searchText || tab.text?.slice(0, 5000)).includes(filter)) match = 54;
+    }
+    return match ? { type: 'tab', title: tab.title, icon: tab.sourceId || saved ? 'globe' : note ? 'note' : 'tabs',
+      subtitle: [kind, space.label].filter(Boolean).join(' · '), tabId: tab.id, spaceId: space.id,
+      sourceId: tab.sourceId, match, saved, note } : null;
+  })).filter(Boolean).sort(ranked);
 }
 
 export function suggestions(value, spaces, history, selectedAgent, engine = 'duckduckgo') {
   const query = value.trim();
-  const term = normalize(query);
+  const term = fold(query);
   const groups = [];
   const add = (title, items) => { if (items.length) groups.push({ title, items }); };
   if (selectedAgent) {
@@ -74,20 +89,35 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
     return { groups };
   }
   const internal = /^orbit:\/\//.test(term);
+  const { answer, request } = instantPreview(query);
   const { url, invalid } = addressIntent(query);
-  const target = term.replace(/^(?:open|switch to|go to|show)\s+(?:the\s+)?/, '').replace(/\s+space$/, '');
-  const names = spaces.filter(space => space.label.toLowerCase().includes(target) || term === 'orbit://' + space.id)
-    .map(space => ({ type: 'space', title: space.label, icon: space.id, spaceId: space.id, subtitle: 'Switch space' }));
+  const target = term.replace(/^(?:open|switch to|jump to|take me to|go to|show)\s+(?:the\s+|my\s+)?/, '')
+    .replace(/^(?:bookmark|note|tab)[: ]+/, '').replace(/\s+space$/, '');
+  const names = spaces.map(space => ({ type: 'space', title: space.label, icon: space.id, spaceId: space.id,
+    subtitle: 'Switch space', match: term === 'orbit://' + space.id ? 100 : matchScore(space.label, target) }))
+    .filter(item => item.match).sort(ranked);
   const tabs = matchingTabs(spaces, target);
   const provider = engine === 'google' ? 'Google' : 'DuckDuckGo';
-  const recent = history.filter(item => normalize(item.query).includes(term))
-    .sort((a, b) => Number(normalize(b.query) === term) - Number(normalize(a.query) === term)).map(item => ({
-    type: 'recent', workflow: item.workflow, icon: 'clock', title: item.query,
+  const recent = history.map(item => ({
+    type: 'recent', workflow: item.workflow, icon: 'clock', title: item.query, match: matchScore(item.query, term),
     subtitle: agentById(item.workflow) ? '@' + agentById(item.workflow).name :
       item.workflow === 'ask' ? 'Turbo AI' : item.workflow === 'web' ? provider : 'Sources',
-  }));
-  if (invalid && !internal) return { groups, error: 'Enter a valid public HTTPS address without a password or custom port.' };
-  if (url) {
+  })).filter(item => item.match).sort(ranked);
+  if (!query) {
+    add('Recent searches', recent);
+    add('Spaces', names);
+    add('Open tabs', tabs.slice(0, 3));
+    return { groups };
+  }
+  if (answer) {
+    add('Instant answer', [{
+      type: 'instant', icon: answer.kind === 'snippet' ? 'code' : answer.kind === 'definition' ? 'study' : 'bolt',
+      title: answer.value, description: answer.detail, subtitle: answer.label,
+      copy: answer.kind === 'definition' ? answer.detail : answer.value, answer, workflow: 'ask',
+    }]);
+  } else if (invalid && !internal) {
+    return { groups, error: 'Enter a valid public HTTPS address without a password or custom port.' };
+  } else if (url) {
     add('Website', [
       { type: 'website', title: url.href, url: url.href, icon: 'globe', subtitle: 'Open in Orbit' },
       { type: 'save', title: 'Save link in this space', url: url.href, icon: 'plus' },
@@ -95,22 +125,22 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
     add('Open tabs', tabs.slice(0, 4));
     return { groups };
   }
-  const question = aiQuery.test(query);
-  const exactRecent = recent[0] && normalize(recent[0].title) === term;
-  const exactSpace = names.some(space => normalize(space.title) === target);
-  const prioritizeTabs = internal || tabs[0]?.match === 3 || tabs[0]?.match >= 1 && !question && !exactRecent;
+
+  const question = aiQuery.test(query) || workspaceRequest(query);
   const ask = { type: 'ask', title: query, icon: 'sparkles', subtitle: 'Ask Turbo AI', workflow: 'ask' };
   const search = { type: 'ask', title: query, icon: 'search', subtitle: 'Search with sources', workflow: 'auto' };
   const choices = question ? [ask, search] : [search, ask];
   choices.push({ type: 'ask', title: query, icon: 'globe', subtitle: 'Search ' + provider, workflow: 'web' });
-  if (!query || exactRecent && !exactSpace && !prioritizeTabs) add('Recent searches', recent);
-  if (query && !internal && !exactSpace && !prioritizeTabs) add('Search & AI', choices);
-  add('Spaces', names);
-  add('Open tabs', tabs.slice(0, query ? 8 : 6));
-  if (query && !internal && (exactSpace || prioritizeTabs)) add('Search & AI', choices);
-  if (query && !(exactRecent && !exactSpace && !prioritizeTabs)) add('Recent searches', recent);
-  if (!query) add('TurboAgents', AGENT_MENU.map(agentChoice));
-  return { groups, error: internal && !groups.length ? 'This Orbit tab or space is unavailable.' : '' };
+  const sections = [
+    { title: 'Spaces', rows: names, score: names[0]?.match },
+    { title: 'Open tabs', rows: tabs.slice(0, 8), score: tabs[0]?.match },
+    { title: 'Recent searches', rows: recent, score: recent[0]?.match === 100 ? 99 : Math.min(52, recent[0]?.match || 0) },
+  ];
+  if (!internal) sections.push({ title: 'Search & AI', rows: choices, score: question ? 94 : 50 });
+  for (const section of sections.filter(item => item.score).sort((a, b) => b.score - a.score)) {
+    add(section.title, section.rows);
+  }
+  return { groups, request, error: internal && !groups.length ? 'This Orbit tab or space is unavailable.' : '' };
 }
 
 export function agentChoice(agent) {

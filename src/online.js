@@ -18,6 +18,11 @@ async function request(path, body, signal, timeout) {
   return response;
 }
 
+export async function getInstantData(body, signal) {
+  const response = await request('/api/orbit-instant', body, signal, 4000);
+  return response.json();
+}
+
 export async function getReaderPage(value, signal) {
   const url = publicAddress(value);
   if (!url || url.origin === globalThis.location?.origin) throw new Error('Enter a public HTTPS website address.');

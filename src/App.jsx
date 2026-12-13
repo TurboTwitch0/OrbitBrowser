@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { RemoteView } from './RemoteView.jsx';
 import { AgentDashboard } from './AgentDashboard.jsx';
-import { DOCK_STORAGE, addSourceTabs, closeSourceTab, currentSource, navigateSource, restoreDock, sourceEntry } from './browser-tabs.js';
+import { DOCK_STORAGE, RESUME_STORAGE, addSourceTabs, closeSourceTab, currentSource, navigateSource, restoreDock, sourceEntry } from './browser-tabs.js';
 import { read, save } from './state.js';
 import './orbit-workspace.css';
 
@@ -12,12 +12,38 @@ export function App({ workspace, bridge }) {
   const [dock, renderDock] = useState(() => restoreDock(read(DOCK_STORAGE, null)));
   const dockRef = useRef(dock);
   const pages = useRef(new Map());
+  const views = useRef(new WeakMap());
+  const checkpoint = useRef(read(RESUME_STORAGE, null));
+  const writeTimer = useRef(null);
+  const [retained, keepFrame] = useState(false);
+  const [resuming, setResuming] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [stacked, setStacked] = useState(() => matchMedia('(max-width: 740px)').matches);
   const outer = useRef(null);
   const pointer = useRef(null);
   const dashboardRef = useRef(null);
   const hasSession = Boolean(dock.tabs.length && !dock.visible);
+
+  // Offsets are associated with the individual history entry, including two
+  // visits to the same URL. Reader content is never persisted to this store.
+  const flush = useCallback(() => {
+    clearTimeout(writeTimer.current);
+    const state = dockRef.current;
+    save(DOCK_STORAGE, {
+      ...state,
+      tabs: state.tabs.map(tab => ({ ...tab, entries: tab.entries.map(entry => {
+        const view = views.current.get(entry);
+        return view ? { ...entry, view } : entry;
+      }) })),
+    });
+  }, []);
+
+  function restorePage(id, entry) {
+    const cached = pages.current.get(id);
+    const view = views.current.get(entry) || entry.view;
+    if (!view) return null;
+    return { ...view, url: entry.url, page: cached?.url === entry.url ? cached.page : null };
+  }
 
   // A lookup can finish after the user has changed tabs. Always apply its result to the current dock.
   const setDock = useCallback(update => {
@@ -67,11 +93,16 @@ export function App({ workspace, bridge }) {
 
   function rememberPage(tabId, url, page, mode, scrollTop = 0) {
     const tab = dockRef.current.tabs.find(tab => tab.id === tabId);
-    if (currentSource(tab)?.url !== url) return;
-    pages.current.set(tabId, { url, page, mode, scrollTop });
-    if (!page?.title || currentSource(tab).title === page.title || currentSource(tab).title !== new URL(url).hostname) return;
+    const entry = currentSource(tab);
+    if (entry?.url !== url) return;
+    pages.current.set(tabId, { url, page });
+    const view = { mode, scrollTop };
+    views.current.set(entry, view);
+    clearTimeout(writeTimer.current);
+    writeTimer.current = setTimeout(flush, 160);
+    if (!page?.title || entry.title === page.title || entry.title !== new URL(url).hostname) return;
     setDock(current => ({ ...current, tabs: current.tabs.map(item => item.id === tabId ? {
-      ...item, entries: item.entries.map((entry, i) => i === item.index ? { ...entry, title: page.title } : entry),
+      ...item, entries: item.entries.map((entry, i) => i === item.index ? { ...entry, title: page.title, view } : entry),
     } : item) }));
   }
 
@@ -110,7 +141,24 @@ export function App({ workspace, bridge }) {
   }
 
   useImperativeHandle(bridge, () => ({ show: showDashboard, ask, open: openSource, openMany, sources, selectSource }));
-  useEffect(() => { save(DOCK_STORAGE, dock); }, [dock]);
+  useEffect(flush, [dock, flush]);
+  useEffect(() => {
+    let live = true;
+    queueMicrotask(() => {
+      if (live) workspace.sourcesChanged(sources().find(source => source.active));
+    });
+    return () => { live = false; };
+  }, [dock.activeId, dock.tabs, dock.visible]);
+  useEffect(() => {
+    window.addEventListener('pagehide', flush);
+    const visibility = () => { if (document.hidden) flush(); };
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      clearTimeout(writeTimer.current);
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [flush]);
   useEffect(() => {
     const breakpoint = matchMedia('(max-width: 740px)');
     const update = event => setStacked(event.matches);
@@ -148,8 +196,32 @@ export function App({ workspace, bridge }) {
     setDragging(false);
   }
 
-  const reopen = () => setDock(current => ({ ...current, visible: true }));
-  const close = () => setDock(current => ({ ...current, visible: false }));
+  function reopen() {
+    const place = checkpoint.current;
+    setResuming(true);
+    if (place?.activeId === dockRef.current.activeId) {
+      workspace.resume(place.workspace);
+      if (place.dashboard) {
+        dashboardRef.current?.restore(place.conversation);
+        if (location.hash !== '#orbit-dashboard') history.replaceState(null, '', location.pathname + location.search + '#orbit-dashboard');
+        setDashboard(true);
+      } else showWorkspace();
+    }
+    setDock(current => ({ ...current, visible: true }));
+    requestAnimationFrame(() => requestAnimationFrame(() => setResuming(false)));
+  }
+
+  function close() {
+    const place = { activeId: dockRef.current.activeId, dashboard, workspace: workspace.capture(),
+      conversation: dashboard ? dashboardRef.current?.position() : undefined };
+    checkpoint.current = place;
+    save(RESUME_STORAGE, place);
+    // An already loaded cross-origin document can only retain its native
+    // position and form state by keeping that same sandbox mounted.
+    keepFrame(Boolean(outer.current?.querySelector('.orbit-remote-frame[data-loaded=true]')));
+    setDock(current => ({ ...current, visible: false }));
+    flush();
+  }
 
   function dividerKey(event) {
     const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
@@ -158,7 +230,7 @@ export function App({ workspace, bridge }) {
     resize((dock.expanded ? 66 : dock.width) + direction * (dock.left ? 3 : -3));
   }
 
-  return <div ref={outer} className="orbit-split" data-dock={dock.visible} data-left={dock.left} data-dragging={dragging} style={{ '--orbit-dock-size': (dock.expanded ? 66 : dock.width) + '%' }}>
+  return <div ref={outer} className="orbit-split" data-dock={dock.visible} data-left={dock.left} data-dragging={dragging} data-resuming={resuming} style={{ '--orbit-dock-size': (dock.expanded ? 66 : dock.width) + '%' }}>
     <div className="orbit-split-primary">
       <div className="orbit-legacy" id="app" hidden={dashboard} />
       {!dashboard && hasSession && <button type="button" className="orbit-return-source" onClick={reopen}>Resume browser</button>}
@@ -169,7 +241,7 @@ export function App({ workspace, bridge }) {
     <div className="orbit-divider" role="separator" aria-label="Resize browser pane" aria-orientation={stacked ? 'horizontal' : 'vertical'} aria-controls="orbit-remote-view" aria-valuemin={28} aria-valuemax={66} aria-valuenow={Math.round(dock.expanded ? 66 : dock.width)} tabIndex={dock.visible ? 0 : -1} aria-hidden={!dock.visible}
       onKeyDown={dividerKey} onPointerDown={event => { if (event.button !== 0) return; pointer.current = event.pointerId; event.currentTarget.setPointerCapture(event.pointerId); setDragging(true); }} onPointerMove={moveDivider} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} />
     <div className="orbit-split-remote" aria-hidden={!dock.visible} inert={!dock.visible}>
-      {dock.visible && <RemoteView dock={dock} onSelect={selectSource} restorePage={id => pages.current.get(id)}
+      {(dock.visible || retained && dock.tabs.length > 0) && <RemoteView dock={dock} onSelect={selectSource} restorePage={restorePage}
         onRemove={id => { pages.current.delete(id); setDock(current => closeSourceTab(current, id)); }}
         onNavigate={navigate} onBack={() => move(-1)} onForward={() => move(1)} onPage={rememberPage}
         onSummarize={source => ask({ question: 'Summarize ' + source.title, workflow: 'summarize', source })}

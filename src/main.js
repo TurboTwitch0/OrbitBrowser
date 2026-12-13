@@ -6,7 +6,7 @@ import './pages.css';
 import './canvas.css';
 import './motion.css';
 import { icon } from './icons.js';
-import { SPACES, renderPage, bindPageActions, addStudioNote } from './pages.js';
+import { SPACES, renderPage, pageReference, bindPageActions, addStudioNote } from './pages.js';
 import { mountCanvas } from './canvas.js';
 import { getAudioState, subscribeAudio, toggleAudio } from './audio.js';
 import { mountAmbient } from './ambient.js';
@@ -15,7 +15,9 @@ import { read, save, objectFromStorage, parseWebAddress, publicAddress } from '.
 import { mountOrbitApp } from './App.jsx';
 import { bindSearchField, searchBox } from './search-field.js';
 import { rememberSearch } from './intent.js';
-import { loadAnswerNotes, noteEditor, saveAnswerNotes } from './notes.js';
+import { isAnswer, loadAnswerNotes, noteEditor, planTasks, saveAnswerNotes } from './notes.js';
+import { fold, matchScore } from './match.js';
+import { markRecent, quickAccess, trackWorkspace } from './workspace-session.js';
 
 const escape = (value = '') => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -36,9 +38,14 @@ let links = Array.isArray(storedLinks) ? storedLinks.filter(link =>
   typeof link.title === 'string' && SPACES.some(space => space.id === link.spaceId) &&
   typeof link.url === 'string' && parseWebAddress(link.url)
 ) : [];
+// Orbit Today is a view of the selected space. Its Study and Workshop
+// shortcuts are virtual so they don't create duplicate Canvas cards.
+const startTabs = space => space.id === 'home' ? space.tabs : [
+  { ...SPACES[0].tabs[0], virtual: true, url: 'orbit://' + space.id + '/today' }, ...space.tabs,
+];
 const spaces = () => SPACES.map(space => ({
   ...space,
-  tabs: [...space.tabs, ...links.filter(link => link.spaceId === space.id)
+  tabs: [...startTabs(space), ...links.filter(link => link.spaceId === space.id)
     .map(link => ({ ...link, category: 'bookmark' })), ...notes.filter(note => note.spaceId === space.id)]
 }));
 const savedNavigation = objectFromStorage('orbit.navigation');
@@ -67,7 +74,7 @@ if (turboEntryAgent || requestedMode === '#turboagents' || requestedMode !== '#o
   }
   canvas = false;
 }
-let mobileSidebar = false;
+let mobileSidebar = savedNavigation.drawer === true && matchMedia('(max-width: 730px)').matches;
 let tabFilter = typeof savedNavigation.filter === 'string' ? savedNavigation.filter.slice(0, 128) : '';
 let disposeCanvas;
 let disposePage;
@@ -77,6 +84,7 @@ let restoreFocus;
 let toastTimer;
 let linkEditId;
 let previousView;
+let focusCard;
 
 const current = () => visits[visitIndex];
 const currentSpace = () => spaces().find(space => space.id === current().spaceId);
@@ -86,6 +94,21 @@ const entry = (spaceId, tabId) => ({ spaceId, tabId });
 
 const orbitWorkspace = mountOrbitApp(document.querySelector('#orbit-root'), {
   snapshot: workspaceSnapshot,
+  capture() {
+    return { ...current(), canvas, drawer: mobileSidebar, filter: tabFilter, scroll: tracker.capture(),
+      view: canvas ? objectFromStorage('orbit-canvas-view-v1') : undefined };
+  },
+  resume(place) {
+    const space = spaces().find(item => item.id === place?.spaceId);
+    if (!space) return;
+    const tab = space.tabs.find(item => item.id === place.tabId);
+    if (!tab) showToast('The previous tab was removed. Opening Orbit Today.', 'error');
+    selectTab(space.id, tab?.id || 'today', place.canvas === true, place);
+  },
+  sourcesChanged(active) {
+    if (active) markRecent(active.spaceId, active.id);
+    refreshToday();
+  },
   openTab(spaceId, tabId) {
     if (!spaces().some(space => space.id === spaceId && space.tabs.some(tab => tab.id === tabId))) {
       showToast('That tab is no longer available.', 'error');
@@ -99,34 +122,37 @@ const orbitWorkspace = mountOrbitApp(document.querySelector('#orbit-root'), {
   notify: showToast,
 });
 const app = orbitWorkspace.legacy;
+const tracker = trackWorkspace(app);
 const ambient = mountAmbient();
 const toast = document.querySelector('#toast');
 
 function persistNavigation() {
   save('orbit.tabs', lastTabs);
-  save('orbit.navigation', { visits, index: visitIndex, canvas, filter: tabFilter });
+  save('orbit.navigation', { visits, index: visitIndex, canvas, drawer: mobileSidebar, filter: tabFilter });
 }
 
-function selectTab(spaceId, tabId) {
+function selectTab(spaceId, tabId, showCanvas = false, resume) {
   if (!spaces().find(space => space.id === spaceId)?.tabs.some(tab => tab.id === tabId)) return;
   if (current().spaceId !== spaceId) tabFilter = '';
-  canvas = false;
-  mobileSidebar = false;
+  canvas = showCanvas === true;
+  mobileSidebar = resume?.drawer === true;
+  if (resume) tabFilter = typeof resume.filter === 'string' ? resume.filter.slice(0, 128) : '';
   lastTabs[spaceId] = tabId;
+  markRecent(spaceId, tabId);
   if (current().spaceId !== spaceId || current().tabId !== tabId) {
     visits.splice(visitIndex + 1, Infinity, entry(spaceId, tabId));
     if (visits.length > 60) visits.shift();
     visitIndex = visits.length - 1;
   }
   persistNavigation();
-  render();
+  render(resume);
   app.querySelector('#workspace').focus({ preventScroll: true });
 }
 
 function selectSpace(spaceId) {
   const space = spaces().find(item => item.id === spaceId);
   if (!space) return;
-  const tab = space.tabs.find(item => item.id === lastTabs[spaceId]) ?? space.tabs[0];
+  const tab = isDashboard(currentTab()) && !canvas ? space.tabs[0] : space.tabs.find(item => item.id === lastTabs[spaceId]) ?? space.tabs[0];
   const wasDrawer = mobileSidebar;
   selectTab(spaceId, tab.id);
   if (!wasDrawer) app.querySelector('[data-space][aria-current="true"]')?.focus({ preventScroll: true });
@@ -138,6 +164,7 @@ function traverse(delta) {
   if (current().spaceId !== visits[destination].spaceId) tabFilter = '';
   visitIndex = destination;
   lastTabs[current().spaceId] = current().tabId;
+  markRecent(current().spaceId, current().tabId);
   canvas = false;
   persistNavigation();
   render();
@@ -145,20 +172,35 @@ function traverse(delta) {
 }
 
 const categories = {
+  'canvas-card': 'Canvas card', 'answer-tab': 'Turbo AI answer', web: 'Browser tab',
   dashboard: 'Start page', journal: 'Personal notes', radio: 'Focus audio',
   reading: 'Reading list', article: 'Reading list', notes: 'Notes', document: 'Notes',
   checklist: 'Checklist', palette: 'Color palette', links: 'Bookmarks', bookmarks: 'Bookmarks',
   'answer-note': 'Turbo AI note', bookmark: 'Saved link', schedule: 'Study planner', library: 'Library', studio: 'Idea board',
   agents: 'TurboUniverse chat and app directory'
 };
-const categoryIcon = tab => tab.category === 'agents' ? 'sparkles' : tab.category === 'radio' ? 'headphones' : /reading|article|links|bookmark/.test(tab.category) ? 'globe' : isDashboard(tab) ? 'orbit' : 'note';
+const categoryIcon = tab => tab.category === 'canvas-card' ? 'canvas' : tab.category === 'agents' ? 'sparkles' : tab.category === 'radio' ? 'headphones' : /reading|article|links|bookmark|web/.test(tab.category) ? 'globe' : isDashboard(tab) ? 'orbit' : 'note';
 const categoryLabel = tab => categories[tab.category] ?? tab.category ?? 'Page';
 
 function miniature(tab) {
+  if (tab.category === 'notes') return '<span class="mini-art mini-science" aria-hidden="true">' +
+    '<svg viewBox="0 0 152 88" fill="none" stroke="currentColor" stroke-width="1.5">' +
+    '<g transform="translate(76 44)"><circle r="5" fill="currentColor"/>' +
+    [0, 60, 120].map(angle => '<g transform="rotate(' + angle + ')"><ellipse rx="45" ry="15"/><circle cx="45" r="3" fill="#ffbf90" stroke="none"/></g>').join('') +
+    '</g></svg></span>';
+  if (tab.category === 'schedule') return '<span class="mini-art mini-planner" aria-hidden="true"><span>' + '<i></i>'.repeat(15) + '</span></span>';
+  if (tab.category === 'library') return '<span class="mini-art mini-books" aria-hidden="true"><span>' + '<i></i>'.repeat(5) + '</span></span>';
+  if (tab.category === 'canvas-card' || tab.category === 'answer-tab') {
+    return '<span class="mini-art mini-turbo" aria-hidden="true">' + icon(tab.category === 'canvas-card' ? 'canvas' : 'sparkles', 33) + '</span>';
+  }
+  if (tab.category === 'web') {
+    const host = new URL(tab.url).hostname.replace(/^www\./, '');
+    return '<span class="mini-art mini-source" aria-hidden="true"><span>' + escape(host.charAt(0).toUpperCase()) + '</span></span>';
+  }
   if (tab.category === 'agents') return `<span class="mini-art mini-turbo">${icon('sparkles', 33)}</span>`;
   if (isDashboard(tab)) return `<span class="mini-art mini-dawn"><span>Orbit Today</span></span>`;
   if (tab.category === 'radio') return `<span class="mini-art mini-audio"><span class="wave" aria-hidden="true">${'<i></i>'.repeat(19)}</span></span>`;
-  if (/reading|article|links|bookmark/.test(tab.category)) return `<span class="mini-art mini-atlas">${icon('globe', 37)}</span>`;
+  if (/reading|article|links|bookmark|web/.test(tab.category)) return `<span class="mini-art mini-atlas">${icon('globe', 37)}</span>`;
   if (tab.category === 'palette') return '<span class="mini-art mini-palette"><i></i><i></i><i></i></span>';
   if (tab.category === 'checklist') return '<span class="mini-art mini-list"><span><i></i><i></i><i></i></span></span>';
   return '<span class="mini-art mini-paper"><span><i></i><i></i><i></i><i></i></span></span>';
@@ -186,8 +228,9 @@ function header(tab) {
 }
 
 function matchingTabs(space) {
-  const words = tabFilter.trim().toLowerCase().split(/\s+/);
-  return space.tabs.filter(tab => words.every(word =>
+  const filter = fold(tabFilter);
+  const words = filter.split(' ');
+  return space.tabs.filter(tab => matchScore(tab.title, filter) || words.every(word =>
     `${tab.title} ${categoryLabel(tab)} ${tab.url || ''}`.toLowerCase().includes(word)));
 }
 
@@ -259,17 +302,45 @@ function sidebar(space, tab) {
   </aside>`;
 }
 
+function fastLink(tab, space) {
+  return tab.sourceId ? 'data-source-id="' + escape(tab.sourceId) + '"' : 'data-tab="' + escape(tab.id) + '" data-tab-space="' + space.id + '"';
+}
+
+function todayContent(space) {
+  const { picks, latest } = quickAccess(space, orbitWorkspace.sources());
+  const cards = picks.map((tab, index) => {
+    const detail = tab.sourceId ? new URL(tab.url).hostname : categoryLabel(tab);
+    return '<button type="button" class="quick-card" style="--entry-index:' + index + '" ' + fastLink(tab, space) + '>' +
+      miniature(tab) + '<span class="quick-card-text"><span class="quick-card-icon">' + icon(categoryIcon(tab), 17) +
+      '</span><span><strong>' + escape(tab.title) + '</strong><small>' +
+      (tab === latest ? 'Recent · ' : '') + escape(detail) + '</small></span>' + icon('diagonal', 15) + '</span></button>';
+  }).join('');
+  const resume = latest ? '<button type="button" class="today-continue" ' + fastLink(latest, space) + '>' +
+    icon('clock', 14) + '<span>Continue <strong>' + escape(latest.title) + '</strong></span>' + icon('right', 14) + '</button>' : '';
+  return { cards, resume };
+}
+
+function refreshToday() {
+  const grid = app.querySelector('.quick-grid');
+  if (!grid || !isDashboard(currentTab())) return;
+  const { cards, resume } = todayContent(currentSpace());
+  const link = app.querySelector('.today-recent');
+  if (grid.innerHTML !== cards) grid.innerHTML = cards;
+  if (link.innerHTML !== resume) link.innerHTML = resume;
+}
+
 function dashboard(space) {
+  const { cards, resume } = todayContent(space);
   const now = new Date();
   const dateKey = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, '0')).join('-');
   const date = new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(now);
   const hour = now.getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const title = settings.name.trim() ? `${greeting}, ${escape(settings.name.trim().split(/\s+/)[0])}.` : `${greeting}.`;
-  return `<div class="dashboard">
+  return `<div class="dashboard" data-today-space="${space.id}" style="--space-color:${space.color}">
     <section class="hero">
       <div class="hero-copy">
-        <div class="hero-date"><span></span><time datetime="${dateKey}">${escape(date)}</time></div>
+        <div class="hero-date"><span></span>${space.id !== 'home' ? escape(space.label) + ' · ' : ''}<time datetime="${dateKey}">${escape(date)}</time></div>
         <h1>${title}</h1>
         ${searchBox({ hero: true })}
         <div class="hero-turbo-actions">
@@ -278,17 +349,13 @@ function dashboard(space) {
           <button type="button" id="open-turbo-search" class="hero-turbo" data-action="turbo-search">${icon('search', 16)} Search with sources</button>
         </div>
       </div>
+      <div class="today-recent">${resume}</div>
     </section>
     <section class="quick-access" aria-labelledby="quick-title">
       <div class="quick-heading"><h2 id="quick-title">Quick access</h2>
         <button type="button" data-action="canvas" class="quick-canvas">Open canvas ${icon('diagonal', 14)}</button>
       </div>
-      <div class="quick-grid">
-        ${space.tabs.filter(tab => !isDashboard(tab) && tab.id !== 'turboagents').map((tab, index) => `<button type="button" class="quick-card" style="--entry-index:${Math.min(index, 5)}" data-tab="${tab.id}" data-tab-space="${space.id}">
-          ${miniature(tab)}
-          <span class="quick-card-text"><span class="quick-card-icon">${icon(categoryIcon(tab), 17)}</span><span><strong>${escape(tab.title)}</strong><small>${escape(categoryLabel(tab))}</small></span>${icon('diagonal', 15)}</span>
-        </button>`).join('')}
-      </div>
+      <div class="quick-grid">${cards}</div>
     </section>
   </div>`;
 }
@@ -328,11 +395,16 @@ function renderWorkspace(tab) {
   const workspace = app.querySelector('#workspace');
   if (canvas) return;
   if (isDashboard(tab)) workspace.innerHTML = dashboard(currentSpace());
-  else if (tab.category === 'answer-note') {
+  else if (isAnswer(tab)) {
     disposePage = noteEditor(workspace, tab, {
       onChange: () => saveAnswerNotes(notes),
       onRemove: () => removeSavedTab(tab),
       onOpen: source => orbitWorkspace.open(source),
+      onJump: ({ sourceId, spaceId, tabId }) => {
+        if (sourceId) return orbitWorkspace.selectSource(sourceId);
+        if (spaces().some(space => space.id === spaceId && space.tabs.some(tab => tab.id === tabId))) selectTab(spaceId, tabId);
+        else showToast('That tab has been removed.', 'error');
+      },
       notify: showToast,
     });
   }
@@ -350,7 +422,7 @@ function renderWorkspace(tab) {
           workflow: 'summarize', previous: { result },
         }),
         openSources: sources => orbitWorkspace.openMany(sources),
-        saveAnswer: (question, text, sources) => saveAnswer({ question, text, sources }),
+        saveAnswer: (question, text, sources, destination) => saveAnswer({ question, text, sources, destination }),
         openTab: selectTab,
         openSpace: selectSpace,
         openCanvas: () => { if (!canvas) toggleCanvas(); },
@@ -385,16 +457,18 @@ function renderWorkspace(tab) {
   }
 }
 
-function render() {
+function render(resume) {
+  tracker.leave();
   headerSearch?.dispose();
   heroSearch?.dispose();
   disposeCanvas?.();
   disposePage?.();
+  if (resume?.canvas && resume.view && typeof resume.view === 'object') save('orbit-canvas-view-v1', resume.view);
   disposeCanvas = undefined;
   disposePage = undefined;
   const space = currentSpace();
   const tab = currentTab();
-  const view = canvas ? 'canvas' : tab.id;
+  const view = space.id + '/' + (canvas ? 'canvas' : tab.id);
   const changed = previousView !== view;
   previousView = view;
   document.title = `${canvas ? 'Canvas' : tab.title} · Orbit Browser`;
@@ -405,12 +479,24 @@ function render() {
     <main class="workspace${canvas ? ' workspace-canvas' : ''}${changed ? ' workspace-enter' : ''}" id="workspace" aria-label="${canvas ? 'Tab canvas' : escape(tab.title)}" tabindex="-1"></main>
     <footer class="statusbar"><span><i style="--space-color:${space.color}"></i>${escape(space.label)} space</span><span>${canvas ? 'Canvas view' : `${space.tabs.length} ${space.tabs.length === 1 ? 'tab' : 'tabs'}`}</span></footer>
   </div>${dialogs()}`;
-  if (canvas) disposeCanvas = mountCanvas(app.querySelector('#workspace'), { spaces: spaces(), activeSpaceId: space.id, activeTabId: tab.id, openTab: selectTab, notify: showToast });
+  if (canvas) {
+    const all = searchableSpaces(true);
+    disposeCanvas = mountCanvas(app.querySelector('#workspace'), {
+      spaces: all, activeSpaceId: space.id, activeTabId: tab.id, focusCard, notify: showToast,
+      openTab: (spaceId, tabId) => {
+        const sourceId = all.find(item => item.id === spaceId)?.tabs.find(item => item.id === tabId)?.sourceId;
+        if (sourceId) orbitWorkspace.selectSource(sourceId);
+        else selectTab(spaceId, tabId);
+      },
+    });
+    focusCard = undefined;
+  }
   else renderWorkspace(tab);
   const searchOptions = { spaces: searchableSpaces, choose: chooseIntent, engine: settings.engine, notify: showToast };
   headerSearch = bindSearchField(app.querySelector('#command'), searchOptions);
   const hero = app.querySelector('#open-orbit-dashboard');
   heroSearch = hero ? bindSearchField(hero, searchOptions) : undefined;
+  tracker.enter(view, resume?.scroll);
   ambient.setMode(settings.motion);
   ambient.setTheme(space.id);
   syncFocusRadio();
@@ -435,10 +521,10 @@ const pageContext = {
     const persisted = save('orbit.pages', pageState);
     if (options.render !== false) {
       const workspace = app.querySelector('#workspace');
-      const scrollTop = workspace.scrollTop;
+      const scrollTop = (workspace.querySelector('.orbit-page') || workspace).scrollTop;
       const target = document.activeElement?.dataset;
       renderWorkspace(currentTab());
-      workspace.scrollTop = scrollTop;
+      (workspace.querySelector('.orbit-page') || workspace).scrollTop = scrollTop;
       if (target?.pageAction) {
         [...workspace.querySelectorAll('[data-page-action]')].find(element =>
           Object.entries(target).every(([key, value]) => element.dataset[key] === value)
@@ -491,26 +577,38 @@ function workspaceSnapshot() {
   return {
     spaceId: current().spaceId,
     tabId: current().tabId,
-    spaces: spaces(),
+    spaces: spaces().map(space => ({ ...space, tabs: space.tabs.map(searchDetails) })),
+    canvas: { positions: objectFromStorage('orbit-canvas-positions-v1'), scope: objectFromStorage('orbit-canvas-view-v1').scope },
     pageState,
     readTab(tab) {
-      if (!['article', 'notes', 'journal', 'studio', 'checklist', 'library', 'schedule'].includes(tab.category)) return '';
+      if (!['article', 'notes'].includes(tab.category)) return pageReference(tab.category, pageState);
       // Render only Orbit's built-in pages into an inert template. Browser sources and
       // private TurboAgents chats never supply markup to the workspace index.
       const template = document.createElement('template');
       template.innerHTML = renderPage(tab, { pageState: structuredClone(pageState) });
       const content = template.content.querySelector('article') || template.content;
-      return Array.from(content.querySelectorAll('h2, h3, p, li, textarea, [contenteditable]'),
+      return Array.from(content.querySelectorAll(tab.category === 'notes' ? 'section p' : 'p, li'),
         node => node.textContent.trim()).filter(Boolean).join(' ');
     },
   };
 }
 
-function searchableSpaces() {
+function searchDetails(tab) {
+  if (tab.category === 'journal') return { ...tab, alias: pageState.journalTitle, searchText: pageState.journalBody };
+  if (tab.category === 'studio' && Array.isArray(pageState.studioNotes)) {
+    return { ...tab, searchText: pageState.studioNotes.map(note => note.text).join(' ').slice(0, 5000) };
+  }
+  return tab;
+}
+
+function searchableSpaces(onCanvas = false) {
   const sources = orbitWorkspace.sources();
-  return spaces().map(space => ({
+  const list = spaces();
+  if (!onCanvas) list.sort((a, b) => Number(b.id === current().spaceId) - Number(a.id === current().spaceId));
+  return list.map(space => ({
     ...space,
-    tabs: [...space.tabs, ...sources.filter(tab => tab.spaceId === space.id)],
+    tabs: [...space.tabs.filter(tab => !tab.virtual || !onCanvas && space.id === current().spaceId).map(searchDetails),
+      ...sources.filter(tab => tab.spaceId === space.id)],
   }));
 }
 
@@ -550,19 +648,28 @@ function chooseIntent(choice, query) {
   orbitWorkspace.ask({ question, workflow: choice.workflow });
 }
 
-function saveAnswer({ question, text, sources = [], spaceId = current().spaceId }) {
+function saveAnswer({ question, text, sources = [], spaceId = current().spaceId, destination = 'notes', result }) {
   if (!text.trim() || !SPACES.some(space => space.id === spaceId)) return false;
   const id = 'note-' + crypto.randomUUID();
+  const category = destination === 'canvas' ? 'canvas-card' : destination === 'tab' ? 'answer-tab' : 'answer-note';
+  const plan = destination === 'canvas' && result?.plan;
   const note = {
-    id, spaceId, category: 'answer-note', url: 'orbit://' + spaceId + '/' + id,
-    title: question.trim().replace(/\s+/g, ' ').slice(0, 72) || 'Turbo AI note',
-    text: text.trim(), sources,
+    id, spaceId, category, url: 'orbit://' + spaceId + '/' + id,
+    title: (plan ? result.heading : question).trim().replace(/\s+/g, ' ').slice(0, 72) || 'Turbo AI answer',
+    text: text.trim(), sources, tasks: plan ? planTasks(result.items) : [],
   };
-  notes.unshift(note);
+  notes.push(note);
   if (!saveAnswerNotes(notes)) {
-    notes.shift();
-    showToast('Your note could not be saved. Check browser storage.', 'error');
+    notes.pop();
+    showToast('Your answer could not be saved. Check browser storage.', 'error');
     return false;
+  }
+  markRecent(spaceId, id);
+  if (destination === 'canvas' || destination === 'tab') {
+    tabFilter = '';
+    if (destination === 'canvas') focusCard = id;
+    selectTab(spaceId, id, destination === 'canvas');
+    return note;
   }
   if (canvas || isDashboard(currentTab())) render();
   else {
@@ -572,7 +679,7 @@ function saveAnswer({ question, text, sources = [], spaceId = current().spaceId 
     if (count) count.textContent = spaces().find(space => space.id === spaceId).tabs.length;
     app.querySelector('.statusbar span:last-child').textContent = active.tabs.length + ' tabs';
   }
-  showToast('Saved in ' + SPACES.find(space => space.id === spaceId).label + ' notes and on the canvas.');
+  showToast('Saved to ' + SPACES.find(space => space.id === spaceId).label + ' notes.');
   return note;
 }
 
@@ -633,7 +740,7 @@ function removeLink(form) {
 }
 
 function removeSavedTab(tab) {
-  const isNote = tab.category === 'answer-note';
+  const isNote = isAnswer(tab);
   if (isNote) {
     const index = notes.findIndex(note => note.id === tab.id);
     if (index < 0) return;
@@ -653,7 +760,7 @@ function removeSavedTab(tab) {
     visitIndex = Math.max(0, visitIndex);
   }
   selectTab(tab.spaceId, fallback);
-  const label = isNote ? 'Note' : 'Link';
+  const label = tab.category === 'canvas-card' ? 'Card' : tab.category === 'answer-tab' ? 'Tab' : isNote ? 'Note' : 'Link';
   showToast(label + (persisted ? ' removed' : ' removed for this session only.'), persisted ? 'success' : 'error');
 }
 
@@ -667,6 +774,7 @@ function toggleCanvas() {
 
 function setDrawer(open) {
   mobileSidebar = open;
+  persistNavigation();
   app.querySelector('.shell').classList.toggle('drawer-open', open);
   app.querySelector('.sidebar').classList.toggle('sidebar-open', open);
   app.querySelector('#sidebar-toggle').setAttribute('aria-expanded', String(open));
@@ -691,7 +799,8 @@ app.addEventListener('click', async event => {
   const control = event.target.closest('button');
   if (!control || control.disabled || control.hasAttribute('data-page-action')) return;
   const { space, tab, tabSpace, action } = control.dataset;
-  if (space) selectSpace(space);
+  if (control.dataset.sourceId) orbitWorkspace.selectSource(control.dataset.sourceId);
+  else if (space) selectSpace(space);
   else if (tab && tabSpace) selectTab(tabSpace, tab);
   else if (action === 'search') openCommand();
   else if (action === 'turbo-search' || action === 'turbo-ai') {
@@ -711,7 +820,7 @@ app.addEventListener('click', async event => {
     updateTabFilter('');
     app.querySelector('#tab-filter').focus();
   } else if (action === 'close-dialog') closeDialog(control.closest('dialog'));
-  else if (action === 'home') selectTab('home', 'today');
+  else if (action === 'home') selectTab(current().spaceId, 'today');
   else if (action === 'back') traverse(-1);
   else if (action === 'forward') traverse(1);
   else if (action === 'reload') location.reload();

@@ -43,7 +43,7 @@ function inputText(input, limit, emptyMessage) {
   return input.trim();
 }
 
-function calculate(input) {
+export function calculate(input) {
   const expression = inputText(input, 512, 'Enter an expression, such as (18 + 6) / 3.').replace(/\s+/g, ' ');
   const tokens = [];
   let position = 0;
@@ -137,7 +137,7 @@ function calculate(input) {
   const normalized = Object.is(result, -0) ? 0 : result;
   const exactInteger = Number.isSafeInteger(normalized);
   const formatted = Number.isInteger(normalized) ? String(normalized) : String(Number(normalized.toPrecision(15)));
-  return { text: `Result: ${formatted}\nExpression: ${expression}\n\nCalculated on this device.${exactInteger ? '' : ' Decimal and large-number results use floating-point precision.'}` };
+  return { value: formatted, text: `Result: ${formatted}\nExpression: ${expression}\n\nCalculated on this device.${exactInteger ? '' : ' Decimal and large-number results use floating-point precision.'}` };
 }
 
 function focusPlan(input) {

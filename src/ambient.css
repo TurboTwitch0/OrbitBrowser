@@ -140,8 +140,8 @@
   aspect-ratio: 1.12;
   pointer-events: none;
   background:
-    radial-gradient(ellipse at 50% 50%, rgb(255 161 87 / .105), rgb(255 121 51 / .056) 28%, transparent 64%),
-    radial-gradient(ellipse at 42% 55%, rgb(160 100 255 / .065), transparent 58%);
+    radial-gradient(ellipse at 50% 50%, rgb(255 161 87 / .075), rgb(255 121 51 / .04) 28%, transparent 64%),
+    radial-gradient(ellipse at 42% 55%, rgb(160 100 255 / .045), transparent 58%);
   transform: translate3d(calc(var(--cursor-x, 50vw) - 50%), calc(var(--cursor-y, 50vh) - 50%), 0);
   opacity: 0;
   transition: opacity .35s ease-out;

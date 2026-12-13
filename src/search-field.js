@@ -1,4 +1,7 @@
 import { icon } from './icons.js';
+import { copyAnswer } from './copy-answer.js';
+import { refreshInstant, resetInstantWords } from './instant.js';
+import { read } from './state.js';
 import { clearSourceCache } from './online.js';
 import { AGENT_MENU, agentById, agentChoice, deleteSearch, mentionAt, recentSearches, suggestions, takeMention } from './intent.js';
 import './search-field.css';
@@ -19,8 +22,7 @@ export function searchBox({ hero, placeholder }) {
     '<span data-agent-pill hidden></span>' +
     '<input id="' + id + '" type="text" role="combobox" aria-label="' + hint + '" placeholder="' + escape(placeholder || hint) +
     '" aria-autocomplete="list" aria-expanded="false" maxlength="2048" enterkeyhint="go" autocapitalize="off" autocomplete="off" spellcheck="false">' +
-    agentControls() +
-    (hero ? '<button type="submit" class="hero-go" aria-label="Go">' + icon('right', 18) + '</button>' : '<kbd>Ctrl K</kbd>') +
+    (hero ? '<button type="submit" class="hero-go" aria-label="Go">' + icon('right', 17) + '</button>' : '<kbd>Ctrl K</kbd>') +
     '</form>';
 }
 
@@ -41,8 +43,8 @@ export function bindSearchField(form, {
   document.body.append(popup);
   input.setAttribute('aria-controls', popup.id);
   input.setAttribute('aria-haspopup', 'listbox');
-  mention.setAttribute('aria-haspopup', 'listbox');
-  mention.setAttribute('aria-controls', popup.id);
+  mention?.setAttribute('aria-haspopup', 'listbox');
+  mention?.setAttribute('aria-controls', popup.id);
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
   let rows = [];
@@ -52,6 +54,27 @@ export function bindSearchField(form, {
   let picking = false;
   let repositionFrame = 0;
   let ignoreFocus = false;
+  let lookup;
+  let timer;
+
+  function cancelLookup() {
+    clearTimeout(timer);
+    lookup?.abort();
+    lookup = null;
+  }
+
+  function refresh(request) {
+    if (!request || read('orbit.agent-workspace.v1', {})?.browse === 'off') return;
+    const query = input.value;
+    const job = new AbortController();
+    lookup = job;
+    timer = setTimeout(async () => {
+      try {
+        await refreshInstant(request, job.signal);
+        if (lookup === job && !popup.hidden && !index && !popup.scrollTop && query === input.value) render(0, false);
+      } catch { /* Superseded by an edit, a selection, or a closed dropdown. */ }
+    }, request.kind === 'rates' ? 60 : 320);
+  }
 
   function position() {
     repositionFrame = 0;
@@ -62,12 +85,12 @@ export function bindSearchField(form, {
     const height = viewport?.height || innerHeight;
     const top = viewport?.offsetTop || 0;
     const left = viewport?.offsetLeft || 0;
-    const box = Math.min(Math.max(bounds.width, picking ? 378 : 420), width - 22);
+    const box = Math.min(picking ? 336 : Math.max(bounds.width, 320), width - 22);
     const below = top + height - bounds.bottom - 18;
     const above = bounds.top - top - 18;
     const upwards = above > below && below < 280;
     popup.style.width = box + 'px';
-    popup.style.maxHeight = Math.max(75, Math.min(400, upwards ? above : below)) + 'px';
+    popup.style.maxHeight = Math.max(75, Math.min(picking ? 336 : 370, upwards ? above : below)) + 'px';
     popup.style.left = Math.max(left + 11, Math.min(bounds.left, left + width - box - 11)) + 'px';
     popup.style.top = (upwards ? bounds.top - popup.offsetHeight - 7 : bounds.bottom + 7) + 'px';
     popup.dataset.above = String(upwards);
@@ -79,13 +102,14 @@ export function bindSearchField(form, {
   }
 
   function close() {
+    cancelLookup();
     popup.hidden = true;
     picking = false;
     token = null;
     rows = [];
     input.setAttribute('aria-expanded', 'false');
     input.removeAttribute('aria-activedescendant');
-    mention.setAttribute('aria-expanded', 'false');
+    mention?.setAttribute('aria-expanded', 'false');
   }
 
   function focus() {
@@ -118,25 +142,31 @@ export function bindSearchField(form, {
     if (scroll) choice.scrollIntoView({ block: 'nearest' });
   }
 
-  function render(start = 0) {
+  function render(start = 0, allowRefresh = true) {
+    cancelLookup();
     if (input.disabled || input.readOnly || !available()) return close();
-    if (!spaces && !picking) return close();
+    if ((!spaces || selected) && !picking) return close();
     const matches = picking ? AGENT_MENU.filter(item => item.name.toLowerCase().startsWith(token?.filter || '')) : [];
-    const { groups, error } = picking
+    const { groups, error, request } = picking
       ? { groups: [{ title: 'TurboAgents', items: matches.map(agentChoice) }], error: matches.length ? '' : 'No matching agent. Press Esc to keep typing.' }
       : suggestions(input.value, spaces(), recentSearches(), selected, engine);
     rows = [];
+    popup.dataset.picker = String(picking);
     popup.innerHTML = groups.map(group => {
       const history = group.title === 'Recent searches';
-      const header = '<div class="orbit-suggest-header"><span>' + group.title + '</span>' +
+      const header = group.title === 'Instant answer' ? '' : '<div class="orbit-suggest-header"><span>' + group.title + '</span>' +
         (history ? '<button type="button" data-clear-recent>Clear all</button>' : '') + '</div>';
       const entries = group.items.map(choice => {
         const i = rows.push(choice) - 1;
         const id = popup.id + '-' + i;
-        return '<div class="orbit-choice-row"><button type="button" class="orbit-choice" id="' + id + '" role="option" tabindex="-1" data-choice="' + i + '">' +
-          '<span class="orbit-choice-icon">' + icon(choice.icon, 16) + '</span><span class="orbit-choice-copy"><strong>' + escape(choice.title) + '</strong>' +
-          (choice.description ? '<span>' + escape(choice.description) + '</span>' : '') + '</span>' +
-          (choice.subtitle ? '<small>' + escape(choice.subtitle) + '</small>' : '') + '</button>' +
+        const instant = choice.type === 'instant';
+        const action = group.title === 'Search & AI' && i > 0;
+        return '<div class="orbit-choice-row"' + (instant ? ' data-instant="' + choice.answer.kind + '"' : '') + '><button type="button" class="orbit-choice" id="' + id + '" role="option" tabindex="-1" data-choice="' + i + '">' +
+          '<span class="orbit-choice-icon">' + icon(choice.icon, 16) + '</span><span class="orbit-choice-copy"><strong>' + escape(action ? choice.subtitle : choice.title) + '</strong>' +
+          (choice.description ? '<span>' + escape(choice.description) + '</span>' : '') +
+          (choice.answer?.attribution ? '<small>' + escape(choice.answer.attribution) + '</small>' : '') + '</span>' +
+          (!instant && !action && choice.subtitle ? '<small>' + escape(choice.subtitle) + '</small>' : '') + '</button>' +
+          (instant ? '<button type="button" class="orbit-copy-instant" data-copy-answer="' + i + '" aria-label="Copy instant answer" title="Copy ' + escape(choice.subtitle.toLowerCase()) + '">' + icon('copy', 15) + '</button>' : '') +
           (history ? '<button type="button" class="orbit-forget" data-forget="' + i + '" aria-label="Delete recent search ' + escape(choice.title) + '">' + icon('close', 15) + '</button>' : '') + '</div>';
       }).join('');
       return '<div role="group" aria-label="' + group.title + '">' + header + entries + '</div>';
@@ -144,10 +174,11 @@ export function bindSearchField(form, {
     popup.hidden = false;
     input.setAttribute('aria-expanded', 'true');
     input.removeAttribute('aria-activedescendant');
-    mention.setAttribute('aria-expanded', String(picking));
+    mention?.setAttribute('aria-expanded', String(picking));
     popup.scrollTop = 0;
     position();
     highlight(Math.min(start, rows.length - 1), start > 0);
+    if (allowRefresh) refresh(request);
   }
 
   function pick(choice) {
@@ -167,6 +198,8 @@ export function bindSearchField(form, {
   }
 
   function submit() {
+    if (spaces && !input.value.trim() && popup.hidden) { focus(); render(); return; }
+    if (selected && !picking) return pick({ type: 'ask', workflow: selected.id });
     if (popup.hidden) render();
     pick(rows[index]);
   }
@@ -185,6 +218,10 @@ export function bindSearchField(form, {
   }
 
   input.addEventListener('input', event => { if (!event.isComposing) changed(); }, options);
+  input.addEventListener('compositionend', changed, options);
+  if (spaces) form.addEventListener('click', event => {
+    if (!event.target.closest('button, input')) input.focus({ preventScroll: true });
+  }, options);
   input.addEventListener('focus', () => {
     if (!ignoreFocus && spaces) render();
   }, options);
@@ -219,7 +256,7 @@ export function bindSearchField(form, {
     }
   }, options);
   if (spaces) form.addEventListener('submit', event => { event.preventDefault(); submit(); }, options);
-  mention.addEventListener('click', () => {
+  mention?.addEventListener('click', () => {
     if (!available()) return;
     focus();
     if (picking) return close();
@@ -230,7 +267,7 @@ export function bindSearchField(form, {
   pill.addEventListener('click', () => { selectAgent(undefined); focus(); }, options);
 
   function forget(value) {
-    if (!value) clearSourceCache();
+    if (!value) { clearSourceCache(); resetInstantWords(); }
     if (!deleteSearch(value)) notify('Unable to update recent searches in this browser.', 'error');
     focus();
     render(value ? index : 0);
@@ -239,7 +276,8 @@ export function bindSearchField(form, {
   popup.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button) return;
-    if (button.hasAttribute('data-clear-recent')) forget();
+    if (button.hasAttribute('data-copy-answer')) void copyAnswer(rows[Number(button.dataset.copyAnswer)].copy, notify);
+    else if (button.hasAttribute('data-clear-recent')) forget();
     else if (button.hasAttribute('data-forget')) forget(rows[Number(button.dataset.forget)]?.title);
     else pick(rows[Number(button.dataset.choice)]);
   }, options);
@@ -261,6 +299,7 @@ export function bindSearchField(form, {
     focus() { focus(); input.select(); render(); },
     close,
     dispose() {
+      cancelLookup();
       observer.disconnect();
       cancelAnimationFrame(repositionFrame);
       listeners.abort();

@@ -200,3 +200,26 @@
 .orbit-copy-dialog { max-width: min(95vw, 560px); border: 1px solid #ffe7e246; border-radius: 15px; color: #f9f0e9; background: #1c1929; }
 .orbit-copy-dialog::backdrop { background: #090812a6; }
 .orbit-copy-dialog textarea { display: block; margin: 14px 0; padding: 14px; width: min(68vw, 470px); height: 35vh; border-radius: 8px; color: #fff4ef; background: #100f1f; }
+
+
+.orbit-results .or-footnote {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 21px;
+  padding: 0 5px;
+  margin: 0 1px;
+  font: 620 11px/1 var(--font-sans);
+  vertical-align: 2px;
+  color: #ffc6a7;
+  border: 1px solid #ffb07f45;
+  background: #ffa16917;
+  border-radius: 6px;
+  text-decoration: none;
+}
+.orbit-results .or-footnote:is(:hover,:focus-visible) { background: #ffad7e37; border-color: #ffb07f99; }
+.or-point-title { display: block; margin: 10px 0 2px; color: #fff1e1; }
+.or-snippet-label { display: block; margin-top: 5px; color: #c6b9ce; }
+.or-formatted p > code { color: #ffe0c4; overflow-wrap: anywhere; }
+.or-formatted, .or-workspace, .or-answer-actions, .or-followups { min-width: 0; overflow-wrap: anywhere; }
+.or-followups button { max-width: 100%; text-align: left; white-space: normal; }

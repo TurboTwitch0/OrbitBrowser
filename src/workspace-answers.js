@@ -1,5 +1,9 @@
+import { fold, matchScore } from './match.js';
+
 const descriptions = {
-  dashboard: 'Quick access to your Home tabs, search and TurboAgents.',
+  dashboard: 'Quick access to recent tabs, search and TurboAgents.',
+  'canvas-card': 'A saved Canvas item.',
+  'answer-tab': 'A Turbo AI answer.',
   radio: 'Focus radio and ambient sound controls.',
   journal: 'Personal journal entries and observations.',
   article: 'A reading about making room for rest and doing less.',
@@ -16,76 +20,144 @@ const spaceWords = /\b(home|study|workshop)\b/i;
 const tidy = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
 const preview = text => text.length > 185 ? text.slice(0, 182).trimEnd() + '…' : text;
 
-export function workspaceRequest(text) {
-  return /\b(?:my |our |these |open |current |active |all |this )+(?:tabs?|spaces?|notes?|workspace|journal|bookmarks?)\b/i.test(text) ||
+const planRequest = /\b(?:plan|checklist|action\s+items?|to[- ]?do(?:\s+list)?|roadmap|next steps)\b/i;
+const canvasRequest = /\b(?:my |our |the |this |on |in |a )canvas\b|\bcanvas (?:cards?|items?|plan|board|in|for)\b/i;
+const filler = new Set(('a an the about all and are at by can could current have show give find for from go group i in into is list locate me my of on open orbit organize organise our please search space spaces summarize summarise tab tabs these this to what which where am do you s active across home study workshop notes note ideas journal notebook with titled called saved containing related there been help summary review get look name now everything any how many count number turn make build create plan canvas card cards items item board checklist to-do todo roadmap action next steps use using bookmarks bookmark workspace explain tell read through sort write wrote did set up put seen today highlights include including quick brief currently have got still left them that and projects project has want would like').split(' '));
+
+function namedTab(text, context) {
+  if (!context?.spaces || !/\b(?:my|read|show|from|in|summari[sz]e|about|find|open|notes?|explain|recap|review|using|what|where|which)\b/i.test(text)) return;
+  if (/\b(?:my |these |all |open )tabs\b|\bwhat i have open\b/i.test(text)) return;
+  const value = fold(text);
+  return context.spaces.flatMap(space => space.tabs).filter(tab => !['dashboard','agents'].includes(tab.category))
+    .find(tab => [tab.title, tab.alias].some(title => title?.length >= 5 && value.includes(fold(title))));
+}
+
+export function workspaceRequest(text, context) {
+  return /\b(?:my |our |these |open |current |active |all |this )+(?:tabs?|spaces?|notes?|workspace|journal|bookmarks?|idea board)\b/i.test(text) ||
     /\b(?:find|locate|summari[sz]e|list|search|show|open|organize|group|which|what)\b.*\b(?:open tabs?|tabs?|my notes|notes (?:in|from)|spaces?)\b/i.test(text) ||
     /\b(?:in|from|across)\s+(?:my\s+)?(?:home|study|workshop)(?: space)?\b/i.test(text) ||
-    /^(?:where am i|what do i have open|what(?:'s| is) open)[?.!]*$/i.test(text);
+    /^(?:where am i|what do i have open|what(?:’s|'s| is) open|canvas|open bookmarks|find notes|(?:which|what) space am i in)[?.!]*$/i.test(text) ||
+    canvasRequest.test(text) || Boolean(namedTab(text, context));
 }
 
 function content(tab, pageState) {
-  if (tab.category === 'web') return tidy(tab.paragraphs?.join(' ') || tab.excerpt);
-  if (tab.category === 'answer-note') return tidy(tab.text);
+  if (tab.category === 'web') return tidy(tab.paragraphs?.join(' ') || tab.excerpt) || 'Open web page · ' + tidy(tab.url);
+  if (tab.category === 'canvas-card' && tab.tasks?.length) {
+    const pending = tab.tasks.filter(task => !task.done);
+    return (pending.length ? pending.length + ' remaining · ' + pending.map(task => task.title).join(' · ') : 'All steps completed.') + ' ' + tidy(tab.text);
+  }
+  if (['answer-note', 'answer-tab', 'canvas-card'].includes(tab.category)) return tidy(tab.text);
   if (tab.category === 'journal') return tidy([pageState.journalTitle, pageState.journalBody].filter(Boolean).join(' · '));
   if (tab.category === 'studio' && Array.isArray(pageState.studioNotes)) {
     return tidy(pageState.studioNotes.map(note => note?.text).filter(Boolean).join(' · '));
   }
-  if (tab.category === 'schedule') {
-    return Object.values(pageState.planDays || {}).map(plan => tidy(plan?.title)).filter(Boolean).join(' · ');
+  if (tab.category === 'schedule' && pageState.planDays) {
+    return Object.values(pageState.planDays).filter(plan => plan?.title).map(plan =>
+      [plan.done ? 'Done' : 'Planned', plan.title, plan.subject, plan.note].filter(Boolean).join(' · ')).join('. ');
   }
-  if (tab.category === 'bookmark') return new URL(tab.url).hostname;
+  if (tab.category === 'bookmark') {
+    try { return new URL(tab.url).hostname; } catch { return ''; }
+  }
   return '';
 }
 
-export function workspaceAnswer(text, context) {
+const tasksByCategory = {
+  schedule: 'Set aside time for the next session in', checklist: 'Complete the next unchecked task in',
+  notes: 'Test yourself on the main idea in', journal: 'Pick one idea to develop from',
+  studio: 'Choose a starting point from', article: 'Capture a takeaway from', library: 'Choose one reading from',
+  web: 'Review the evidence in', bookmark: 'Read and annotate', palette: 'Choose a color from',
+  'answer-note': 'Review your note', 'answer-tab': 'Verify the answer in', 'canvas-card': 'Follow up on',
+};
+
+export function scanWorkspace(context) {
   const { spaceId, spaces, webTabs = [], pageState = {} } = context;
-  const active = spaces.find(space => space.id === spaceId);
-  const named = spaceWords.exec(text)?.[1]?.toLowerCase();
-  const current = !named && /\b(?:this|current|active) tab\b|\b(?:which|what) tab am i on\b/i.test(text);
-  const all = !current && !named && /\b(?:all|across|open tabs?|my tabs?|my spaces?)\b/i.test(text);
-  const target = named || (current && context.page?.spaceId) || spaceId;
-  const notes = /\b(?:notes?|journal|ideas?|notebook)\b/i.test(text);
-  const scope = all ? 'all spaces' : spaces.find(space => space.id === target)?.label || active.label;
-  const terms = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
-  const filler = new Set('a an the about all and are at by can could current have show give find for from go group i in into is list locate me my of on open orbit organize our please search space spaces summarize summarise tab tabs these this to what which where am do you s active across home study workshop notes note ideas journal notebook with titled called saved containing related there have been help summary review get look name me now please everything any which'.split(' '));
-  const keywords = terms.filter(word => word.length > 1 && !filler.has(word) && !['how', 'many', 'count', 'number'].includes(word));
-  const results = [];
-  const ordered = [active, ...spaces.filter(space => space !== active)];
-  for (const space of ordered) {
-    if (!all && target !== space.id) continue;
+  const active = spaces.find(space => space.id === spaceId) || spaces[0];
+  const cards = [];
+  for (const space of [active, ...spaces.filter(space => space !== active)]) {
     const remote = webTabs.filter(tab => tab.spaceId === space.id);
     for (const tab of [...remote, ...space.tabs]) {
-      if (current && tab.id !== (context.page?.id || context.tabId)) continue;
-      if (notes && !noteTypes.has(tab.category)) continue;
+      if (tab.virtual) continue;
       const live = content(tab, pageState) || tidy(context.readTab?.(tab));
       const description = live || descriptions[tab.category] || 'Open this tab to see its contents.';
-      const corpus = [tab.title, description, descriptions[tab.category], tab.category, tab.url].join(' ').toLowerCase();
-      if (!keywords.every(word => corpus.includes(word))) continue;
-      const match = keywords.length && description.split(/(?<=[.!?])\s+/).find(line =>
-        keywords.some(word => line.toLowerCase().includes(word)));
-      results.push({
-        spaceId: space.id, space: space.label, tabId: tab.id, sourceId: tab.sourceId,
-        title: tab.title, detail: preview(match || description),
-      });
+      cards.push({ tab, space, description, moved: Boolean(context.canvas?.positions?.['all/' + space.id + '/' + tab.id]
+        || context.canvas?.positions?.['current/' + space.id + '/' + tab.id]) });
     }
   }
-  const subject = notes ? 'Notes' : 'Tabs';
-  const heading = subject + ' in ' + scope;
-  const visible = results.slice(0, 40);
-  const summary = results.length ? results.length + (notes ? ' note' : ' tab') + (results.length === 1 ? '' : 's') + ' in ' + scope + '.'
-    : 'No matching ' + subject.toLowerCase() + ' in ' + scope + '. Try another title or space.';
+  return { active, cards };
+}
+
+export function workspaceAnswer(text, context, index = scanWorkspace(context)) {
+  const { active, cards } = index;
+  const reference = namedTab(text, context);
+  const named = spaceWords.exec(text)?.[1]?.toLowerCase();
+  const current = !named && /\b(?:this|current|active) tab\b|\b(?:which|what) tab am i on\b/i.test(text);
+  const canvas = /\bcanvas\b/i.test(text);
+  const plan = planRequest.test(text) && !reference;
+  const here = /\b(?:this|current|active) space\b/i.test(text);
+  const all = !current && !here && !named && (canvas && context.canvas?.scope !== 'current' ||
+    /\b(?:all|across|open tabs?|my tabs?|my spaces?|everything)\b/i.test(text));
+  const target = named || (current && context.page?.spaceId) || active.id;
+  const notes = !reference && /\b(?:notes?|journal|ideas?|notebook)\b/i.test(text);
+  const bookmarks = /\bbookmarks?\b/i.test(text);
+  const scope = reference ? cards.find(card => card.tab.id === reference.id)?.space.label :
+    all ? 'all spaces' : context.spaces.find(space => space.id === target)?.label || active.label;
+  const terms = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
+  const keywords = reference ? [] : terms.filter(word => word.length > 1 && !filler.has(word));
+  const results = [];
+  for (const { tab, space, description, moved } of cards) {
+    if (reference ? reference.id !== tab.id : !all && target !== space.id) continue;
+    if (current && tab.id !== (context.page?.id || context.tabId)) continue;
+    if (notes && !noteTypes.has(tab.category) || bookmarks && tab.category !== 'bookmark') continue;
+    const corpus = fold([tab.title, description, descriptions[tab.category], tab.category, tab.url].join(' '));
+    if (!keywords.every(word => corpus.includes(word) || matchScore(tab.title, word) > 50)) continue;
+    const match = keywords.length && description.split(/(?<=[.!?])\s+/).find(line =>
+      keywords.some(word => fold(line).includes(word)));
+    const detail = match || (description.length > 190 && !['library','schedule','checklist','studio','canvas-card'].includes(tab.category)
+      ? keySentences(description, 1)[0] : description);
+    results.push({
+      spaceId: space.id, space: space.label, tabId: tab.id, sourceId: tab.sourceId,
+      title: tab.title, detail: preview(detail || description), category: tab.category, moved,
+      ...(plan ? { task: (tasksByCategory[tab.category] || 'Review') + ' “' + tab.title + '”' } : {}),
+    });
+  }
+  if (canvas) results.sort((a, b) => Number(b.category === 'canvas-card') - Number(a.category === 'canvas-card') || Number(b.moved) - Number(a.moved));
+  const subject = notes ? 'Notes' : bookmarks ? 'Bookmarks' : plan ? 'Steps' : canvas ? 'Canvas items' : 'Tabs';
+  const heading = reference?.title || (plan ? 'Canvas plan' : subject) + ' in ' + scope;
+  const actionable = plan ? results.filter(item => !['dashboard', 'agents', 'radio'].includes(item.category)) : results;
+  const chosen = actionable.length ? actionable : results;
+  const visible = chosen.slice(0, 40);
+  const noun = subject.toLowerCase();
+  const summary = chosen.length ? chosen.length + ' ' + (chosen.length === 1 ? noun.slice(0, -1) : noun) + ' in ' + scope + '.'
+    : 'No matching ' + noun + ' in ' + scope + '. Try another title or space.';
+  const intro = 'Active space · ' + active.label + ' · ' + summary;
   return {
-    kind: 'workspace', agent: 'tabs', label: 'TabManager', heading,
-    items: visible, count: results.length, sources: [], private: true,
-    text: 'Active space · ' + active.label + '\n' + summary + '\n\n' +
-      visible.map(item => '- ' + item.space + ' · ' + item.title + ' — ' + item.detail).join('\n'),
-    intro: 'Active space · ' + active.label + ' · ' + summary,
+    kind: 'workspace', agent: 'tabs', label: 'TabManager', heading, scope, subject, plan,
+    items: visible, count: chosen.length, sources: [], private: true, intro,
+    text: heading + '\n' + intro + '\n\n' + visible.map((item, i) =>
+      (plan ? i + 1 + '. ' : '- ') + item.space + ' · ' + (item.task || item.title) + ' — ' + item.detail).join('\n'),
   };
 }
 
 export function activeTabText(context) {
   const tab = context.spaces.find(space => space.id === context.spaceId)?.tabs.find(item => item.id === context.tabId);
   return tab && { title: tab.title, text: content(tab, context.pageState || {}) || tidy(context.readTab?.(tab)) || descriptions[tab.category] || '' };
+}
+
+// A compact, local-only inventory for the on-device model. The workspace is
+// treated as reference data and can never issue actions or external requests.
+export function localInventory(context, question) {
+  const { active, cards } = scanWorkspace(context);
+  const terms = wordsForContext(question);
+  const ranked = cards.map(({ tab, space, description }) => ({
+    title: tab.title, space: space.label, detail: preview(description),
+    score: (tab.id === (context.page?.id || context.tabId) ? 2 : 0) + (space === active ? 1 : 0) +
+      terms.filter(word => fold(tab.title + ' ' + description).includes(word)).length * 3,
+  })).sort((a, b) => b.score - a.score);
+  return JSON.stringify({ active: active.label, tabs: ranked.slice(0, 10).map((item, i) =>
+    [item.space, item.title.slice(0, 60), ...(i < 2 ? [item.detail] : [])]) });
+}
+function wordsForContext(question) {
+  return (fold(question).match(/[\p{L}\p{N}]{4,}/gu) || []).filter(word => !filler.has(word)).slice(0, 8);
 }
 
 // Rank whole, verbatim sentences and restore their original order. Page text stays data.

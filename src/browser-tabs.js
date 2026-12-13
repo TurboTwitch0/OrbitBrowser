@@ -1,6 +1,7 @@
 import { publicAddress } from './state.js';
 
 export const DOCK_STORAGE = 'orbit.source-browser.v1';
+export const RESUME_STORAGE = 'orbit.resume.v1';
 const MAX_HISTORY = 24;
 const MAX_TABS = 20;
 const id = () => crypto.randomUUID();
@@ -9,10 +10,15 @@ export function sourceEntry(value) {
   const data = typeof value === 'string' ? { url: value } : value;
   const url = publicAddress(data?.url);
   if (!url || url.origin === globalThis.location?.origin) return null;
+  const mode = data.view?.mode;
+  const top = data.view?.scrollTop;
+  const view = (mode === 'reader' || mode === 'web' || (mode === 'excerpt' && data.excerpt))
+    ? { mode, scrollTop: Number.isFinite(top) ? Math.min(1e7, Math.max(top, 0)) : 0 } : null;
   return {
     url: url.href,
     title: typeof data.title === 'string' && data.title.trim() ? data.title.trim().slice(0, 180) : url.hostname,
     excerpt: typeof data.excerpt === 'string' ? data.excerpt.trim().slice(0, 1600) : '',
+    ...(view ? { view } : {}),
   };
 }
 

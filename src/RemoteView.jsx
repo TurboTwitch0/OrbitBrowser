@@ -3,6 +3,7 @@ import { icon } from './icons.js';
 import { publicAddress } from './state.js';
 import { currentSource } from './browser-tabs.js';
 import { getReaderPage } from './online.js';
+import { restorePosition } from './workspace-session.js';
 import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
 import './orbit-remote.css';
 
@@ -76,7 +77,7 @@ function AddressBar({ source, onNavigate, onBack, onForward, canBack, canForward
 function Reader({ source, title, paragraphs, excerpt, truncated, offset, onScroll }) {
   const wikipedia = source.hostname === 'wikipedia.org' || source.hostname.endsWith('.wikipedia.org');
   const reader = useRef(null);
-  useLayoutEffect(() => { reader.current.scrollTop = offset; }, [offset]);
+  useLayoutEffect(() => restorePosition(reader.current, offset), [offset]);
   return (
     <article ref={reader} className="orbit-remote-reader" aria-labelledby="orbit-remote-reader-title"
       onScroll={event => onScroll(event.currentTarget.scrollTop)}>
@@ -159,7 +160,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
     getReaderPage(url, controller.signal).then(data => {
       if (controller.signal.aborted) return;
       setPage(data);
-      onPage(data, target);
+      onPage(data, target, !attempt && previous?.mode === target ? previous.scrollTop : 0);
     }).catch(reason => {
       if (controller.signal.aborted) return;
       setError(reason.name === 'TimeoutError' ? 'The site took too long to respond.' :
@@ -220,7 +221,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
         offset={!attempt && previous?.mode === target ? previous.scrollTop : 0}
         onScroll={top => onPage(page, target, top)}
         truncated={page?.truncated} />}
-      {frame && <iframe key={attempt} className="orbit-remote-frame" title={'Source page: ' + title}
+      {frame && <iframe key={attempt} data-loaded={loaded} className="orbit-remote-frame" title={'Source page: ' + title}
         src={url} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"
         allow="camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-read 'none'; clipboard-write 'none'; payment 'none'"
         onLoad={() => setLoaded(true)} onError={() => setError('The browser could not load this page.')} />}
@@ -284,7 +285,7 @@ export function RemoteView({
       canBack={tab?.index > 0} canForward={tab?.index < tab?.entries.length - 1} />
     {source && <BrowserBoundary key={key + ':' + reload} entry={entry} onSummarize={onSummarize} onClose={onClose}>
       {(readerOnly, attempt) => <RemoteDocument key={attempt} entry={entry} source={source} readerOnly={readerOnly}
-        onSummarize={onSummarize} restore={() => attempt ? null : restorePage(tab.id)}
+        onSummarize={onSummarize} restore={() => attempt ? null : restorePage(tab.id, entry)}
         onPage={(page, mode, offset) => onPage(tab.id, entry.url, page, mode, offset)} />}
     </BrowserBoundary>}
   </aside>;

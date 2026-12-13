@@ -10,17 +10,25 @@ The app stores workspace data and settings in this browser. The ambient backgrou
 
 Start typing in either search field. **Ctrl K** or **⌘ K** focuses the address bar. Use **↑** and **↓** to move through grouped suggestions, **Enter** to choose, and **Esc** to dismiss. Enter a public domain such as `example.com`, an open tab title, a Space name, a question, or a topic. Orbit supplies HTTPS for a bare domain. The website menu also lets you save the link in the current Space.
 
+Results stay attached to the input. Orbit matches names and domains across Spaces, including small spelling errors such as **litlte observations**. Type **@** to choose an agent. Try **15% of 200**, **32F to C**, **100 USD to EUR**, **define recursion**, or **python for loop**. Use the copy icon beside an instant answer, or press **Enter** to keep it in the conversation. Code examples are displayed as text.
+
+Math, units, common programming examples and the built-in glossary run locally. In Auto mode a currency query can refresh the European Central Bank reference table. The amount stays on the device. The displayed date identifies the rate used, including cached rates when offline. An explicit single-word definition request outside the glossary can send that word to the Free Dictionary API after a short typing pause. Turn **Browse Web** off in Ask Turbo AI to disable these online lookups.
+
 Choose **Search with sources** for a reference answer, **Ask Turbo AI** for a question, or the Google or DuckDuckGo option for a wider search in an Orbit tab. You can change that provider in Workspace settings.
 
 Recent public queries are kept locally, up to 20. Hover over a recent item and choose **×**, use **Shift Delete** on the selected item, or tap the delete control on a touchscreen. **Clear all** removes recent suggestions from both fields. Dashboard conversations, saved notes and browser tabs are separate.
 
-The source browser has independent tab histories. Drag the divider or use its arrow keys to resize the workspace. The layout controls swap, expand or hide the pane. **Resume browser** restores it. On narrow screens the panes stack and scroll independently.
+Select the Orbit logo to open **Orbit Today** for the current Space. Quick access shows three local or browser tabs, prioritizing recent work in that Space. A desktop shortcut on the horizon returns to the latest one.
+
+The source browser has independent tab histories. Drag the divider or use its arrow keys to resize the workspace. The layout controls swap, expand or hide the pane. **Resume browser** returns to the Space, tab, panel layout, Canvas view and conversation position you left. Reader View remembers the scroll offset per history entry and fetches its public text again after reload. On narrow screens the panes stack and scroll independently.
+
+Closing the pane can keep the active embedded website running in its sandbox to preserve an unfinished form. Close the individual tab to unload it. Browser isolation prevents Orbit from recovering private fields or the internal scroll position of another website after a full reload. Orbit notes, journal entries, planner drafts and saved Canvas tasks live on this device.
 
 Before embedding a site, Orbit checks its public response, including redirects. Sites can block embedding with X-Frame-Options or CSP. On a failed page, choose **Retry**, **Open in Reader View**, **Summarize with Turbo AI** or **Open Externally**. Reader View shows public text and keeps site code out of the workspace. A sign-in page, verification screen or site that builds its content entirely with JavaScript may have no readable article. Use **Open Externally** to continue on the original website. You can also switch to **Reader** if a browser reports a blank frame as loaded.
 
 ## Orbit AI Dashboard
 
-Open [Ask Turbo AI](https://orbitcloudbrowser.vercel.app/#orbit-dashboard) or choose **Search with sources** on Orbit Today. Type **@** or use the **@** button in a search or AI field. Pick an agent and type a prompt. Click the pill or press Backspace in an empty field to remove it.
+Open [Ask Turbo AI](https://orbitcloudbrowser.vercel.app/#orbit-dashboard) or choose **Search with sources** on Orbit Today. Type **@** in a search or AI field. The AI composer also has a button for the agent list. Pick an agent and type a prompt. Click the pill or press Backspace in an empty field to remove it.
 
 | Agent | What it does | Example |
 | --- | --- | --- |
@@ -30,11 +38,11 @@ Open [Ask Turbo AI](https://orbitcloudbrowser.vercel.app/#orbit-dashboard) or ch
 | @Study | Creates cited study notes and questions with answers you can reveal | Photosynthesis |
 | @TabManager | Locates tabs and notes in the current or named Spaces on this device | Find notes in Study |
 
-Try **Summarize my open tabs** to list workspace tabs and open sources by Space. Open a match to jump to it. The current Space, tab and note contents stay on the device for these lookups. Only pages already read in Orbit can contribute their public text. The browser cannot read the contents of other browser windows or signed-in frames.
+Try **Summarize what I have open in Study** or **Turn my open tabs into a Canvas plan**. Expand the completed steps above a response to review its activity. Open a match to jump to it. The current Space, tab and note contents stay on the device for these lookups. Only pages already read in Orbit can contribute their public text. The browser cannot read the contents of other browser windows or signed-in frames.
 
-**Copy** copies an answer. **Save to Notes/Canvas** creates an editable tab in the Space where you asked the question and places it on the Canvas. **Open sources in tabs** opens the cited pages as Orbit tabs. Select a follow-up chip to keep exploring. **Stop** cancels a request and restores the prompt.
+**Copy** copies an answer with its references. **Save to Notes** makes an editable note. **Send to Canvas** adds a card and brings it into view. Open a plan card to check off tasks or jump to the related tabs. **New tab** opens a saved answer in the original Space. Choose a numbered citation to read its source, or **Open sources in tabs** for the full list. Select a follow-up chip to keep exploring. **Stop** cancels a request and restores the prompt.
 
-With **Browse Web** set to **Auto**, public topics go to the appropriate source. Wikipedia supplies reference passages, MDN supplies developer documentation, Hacker News supplies recent technology stories and Crossref supplies scholarly results. TurboStocks shows daily closes and historical data from Yahoo Finance. Reference answers show excerpts as the sources arrive. Short, repeated lookups can reuse results for one minute.
+With **Browse Web** set to **Auto**, public topics go to the appropriate source. Wikipedia supplies reference passages, MDN supplies developer documentation, Hacker News supplies recent technology stories and Crossref supplies scholarly results. TurboStocks shows daily closes and historical data from Yahoo Finance. Reference answers show excerpts as the sources arrive. Comparisons such as **Compare Earth and Mars** search both subjects and retain the source for each passage. Short, repeated lookups can reuse results for one minute.
 
 Select **Browse Web → Off** to use only the on-device model for general questions. Initial setup requires choosing **Load local model** and downloading about 162 MB. Later loads can use the saved files. Replies stream from the local worker. Calculations, tab lookups and summaries of available text work without downloading the model. No hosted model key is needed for these features.
 

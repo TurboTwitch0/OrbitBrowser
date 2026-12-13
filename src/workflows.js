@@ -1,9 +1,10 @@
 import { getReaderPage, streamSources } from './online.js';
 import { addressIntent, publicAddress } from './state.js';
 import { dispatchOrbitPrompt, routeOrbitPrompt } from './router.js';
-import { activeTabText, keySentences, workspaceAnswer, workspaceRequest } from './workspace-answers.js';
+import { activeTabText, keySentences, scanWorkspace, workspaceAnswer, workspaceRequest } from './workspace-answers.js';
 import { answerTurboCalculation, detectTurboToolCommand, runTurboTool } from './turbo-tools.js';
-import { bestReferencePassage } from './turbo-search.js';
+import { comparisonTopics, digest, referenceAnswer } from './evidence.js';
+import { instantPreview, refreshInstant } from './instant.js';
 import { agentById } from './intent.js';
 
 const localResult = (text, heading = 'Answer') => ({ kind: 'local', agent: 'general', label: 'Turbo AI', heading, text, sources: [] });
@@ -37,22 +38,42 @@ async function searchPublic(query, { signal, agent, onSources, onStep }) {
       }
     } catch { signal.throwIfAborted(); }
   }
-  return streamSources(query, { signal, onSources, onStep });
+  const parts = comparisonTopics(query);
+  if (!parts.length) return streamSources(query, { signal, onSources, onStep });
+  onStep('Looking up both topics');
+  const evidence = [[], []];
+  const combined = () => {
+    const ordered = [0, 1, 2].flatMap(i => evidence.map(items => items[i]).filter(Boolean));
+    return ordered.filter((item, i) => ordered.findIndex(entry => entry.url === item.url) === i).slice(0, 5);
+  };
+  const tasks = parts.map((part, i) => streamSources(part, { signal, onSources: items => {
+    evidence[i] = items;
+    onSources(combined());
+  } }));
+  const completed = await Promise.allSettled(tasks);
+  signal.throwIfAborted();
+  if (completed.every(item => item.status === 'rejected')) throw completed[0].reason;
+  return combined();
 }
 
-function digest(label, title, points, sources, extra = {}) {
-  const body = points.length === 1 ? points[0] : points.map(line => '- ' + line).join('\n');
-  return { kind: 'digest', label, heading: title, points, text: title + '\n\n' + body, sources, ...extra };
+function instantResult(answer) {
+  const definition = answer.kind === 'definition';
+  const heading = definition ? answer.value : answer.label;
+  const sourceTitle = answer.kind === 'currency' ? 'European Central Bank · Euro reference rates' :
+    definition ? 'Wiktionary · ' + answer.value + ' · CC BY-SA 3.0' : answer.detail;
+  const sources = answer.url ? [{ url: answer.url, title: sourceTitle, excerpt: answer.detail }] : [];
+  const value = definition ? answer.detail : answer.value + '\n' + answer.detail;
+  return digest('Turbo AI', heading, [value], sources, {
+    instant: answer.kind, reverse: answer.reverse, citations: [answer.url], quiet: true,
+  });
 }
 
-function referenceAnswer(sources, topic, question, label) {
-  const best = bestReferencePassage(question, topic, sources);
-  const lead = best?.source || sources[0];
-  const heading = lead.title;
-  const points = keySentences(lead.excerpt, 3);
-  if (best && !points.includes(best.quote)) points.unshift(best.quote);
-  const facts = points.length ? points.slice(0, 3) : ['Open a source below to read the article.'];
-  return digest(label, heading, facts, sources, { citation: lead.url, query: topic, agent: 'browser' });
+// Yield between CPU stages so the user can stop the request or see the current
+// operation. No simulated progress or artificial network delay.
+async function yieldWork(signal) {
+  if (globalThis.scheduler?.yield) await globalThis.scheduler.yield();
+  else await Promise.resolve();
+  signal.throwIfAborted();
 }
 
 async function summarize(question, { source, context, previous, browse, signal, onStep }) {
@@ -96,7 +117,10 @@ async function summarize(question, { source, context, previous, browse, signal, 
   signal.throwIfAborted();
   if (!content) return { ...failure('There’s no readable text here yet. Paste a passage into @Summarize or try a public article.', 'Summarize'), private: true, sources };
   onStep('Selecting key sentences');
-  return digest('Summarize', title, keySentences(content), sources, { private: true });
+  const points = keySentences(content);
+  return digest('Summarize', title, points, sources, { private: true,
+    citations: points.map(point => sources.find(entry => entry.excerpt?.includes(point))?.url || (item ? item.url : undefined)),
+  });
 }
 
 function documentationTopic(question) {
@@ -118,9 +142,9 @@ async function codeAnswer(question, { signal, onStep, onSources, answerLocal, br
   return failure('No matching MDN documentation was found. Try a web API or JavaScript method name, or load the local model.', 'Code');
 }
 
-export function chooseWorkflow(question, selected = 'auto') {
+export function chooseWorkflow(question, selected = 'auto', context) {
   if (/^(?:(?:please )?summari[sz]e )?(?:this|the active|my active|the current|my current) (?:tab|page|article|website)[.!?]*$/i.test(question)) return 'summarize';
-  if (selected === 'tabs' || workspaceRequest(question)) return 'tabs';
+  if (selected === 'tabs' || workspaceRequest(question, context)) return 'tabs';
   if (selected === 'summarize' || summaryCommand.test(question)) return 'summarize';
   if (selected === 'auto' && /\b(?:code example|javascript|html|css|web api|debug)\b/i.test(question)) return 'code';
   return selected;
@@ -133,10 +157,29 @@ export async function runWorkflow(question, {
   signal.throwIfAborted();
   const name = agentById(workflow)?.name || 'Turbo AI';
   if (workflow === 'tabs') {
-    onStep('Looking through your Orbit tabs');
-    return workspaceAnswer(question, context);
+    onStep('Scanning open tabs');
+    await yieldWork(signal);
+    const index = scanWorkspace(context);
+    onStep('Checking notes and Canvas');
+    await yieldWork(signal);
+    const answer = workspaceAnswer(question, context, index);
+    onStep(answer.plan ? 'Building a Canvas plan' : 'Grouping matches by space');
+    return answer;
   }
   if (workflow === 'summarize') return summarize(question, { source, context, previous, browse, signal, onStep });
+  if (workflow !== 'study' && workflow !== 'code') {
+    let { answer, request } = instantPreview(question);
+    if (browse === 'auto' && request && (request.kind === 'rates' || workflow !== 'research' && !answer)) {
+      if (answer) onPartial(instantResult(answer));
+      onStep(request.kind === 'rates' ? 'Checking the ECB reference date' : 'Checking the dictionary');
+      await refreshInstant(request, signal);
+      answer = instantPreview(question).answer || answer;
+    }
+    if (answer && (workflow !== 'research' || ['unit', 'currency', 'math'].includes(answer.kind))) {
+      onStep(answer.label + ' on this device');
+      return { ...instantResult(answer), private: browse === 'off' };
+    }
+  }
   const tool = detectTurboToolCommand(question);
   const calculation = answerTurboCalculation(question) ?? answerTurboCalculation('calculate ' + question);
   if (tool || calculation) {
@@ -152,7 +195,11 @@ export async function runWorkflow(question, {
     onStep('Reading ' + sources.length + (sources.length === 1 ? ' source' : ' sources'));
     onPartial(referenceAnswer(sources, route.query, question, name));
   };
-  if (workflow === 'code') return codeAnswer(question, { signal, onStep, onSources, answerLocal, browse, localReady });
+  if (workflow === 'code') {
+    const answer = await codeAnswer(question, { signal, onStep, onSources, answerLocal, browse, localReady });
+    onStep(answer.sources.length ? 'Linking documentation' : 'Formatting the answer');
+    return answer;
+  }
   if (browse === 'off' || !route.address && (workflow === 'ask' && localReady || privateMaterial.test(question))) {
     onStep('Answering on this device');
     const answer = await answerLocal(question, { signal, agent: route.agent });
@@ -166,27 +213,59 @@ export async function runWorkflow(question, {
   });
   signal.throwIfAborted();
   if (result.kind === 'reference') {
+    onStep('Matching passages to the question');
+    await yieldWork(signal);
     if (result.sources.some(item => /^(?:research|technology):/.test(item.id))) {
       return { ...result, label: name, text: 'Relevant publications and articles' };
     }
-    return referenceAnswer(result.sources, result.query, question, name);
+    const answer = referenceAnswer(result.sources, result.query, question, name);
+    onStep('Linking citations');
+    return answer;
   }
-  if (result.kind === 'study') return { ...result, label: workflow === 'study' ? 'Study' : result.label };
+  if (result.kind === 'study') {
+    onStep('Building active recall questions');
+    return { ...result, label: workflow === 'study' ? 'Study' : result.label };
+  }
   return result;
 }
 
 export function followUps(result) {
-  if (result.kind === 'workspace') return [
-    { question: 'Find notes in Study', workflow: 'tabs' },
-    { question: 'Show my Workshop tabs', workflow: 'tabs' },
-    { question: 'Summarize my open tabs', workflow: 'tabs' },
-  ];
-  const topic = result.sources?.find(item => publicAddress(item.url)?.hostname === 'en.wikipedia.org')?.title;
-  if (result.sources?.length) return [
-    { question: 'Summarize these sources', workflow: 'summarize' },
-    ...(topic ? [{ question: 'Quiz me on ' + topic, workflow: 'study' },
-      { question: 'Research ' + topic, workflow: 'research' }] : []),
-  ];
+  if (result.kind === 'workspace') {
+    const space = result.items?.[0]?.space || 'Study';
+    const scope = result.scope === 'all spaces' ? 'Study' : space;
+    const primary = result.items?.find(item => !['dashboard', 'agents', 'radio'].includes(item.category))?.title;
+    const choices = [
+      'Find notes in ' + scope,
+      result.plan ? 'Show Canvas items in ' + space :
+        'Turn my open tabs' + (result.scope === 'all spaces' ? '' : ' in ' + scope) + ' into a Canvas plan',
+      primary && primary.length <= 72 ? 'Summarize ' + primary : 'Summarize my open tabs',
+      'Show my ' + (space === 'Workshop' ? 'Study' : 'Workshop') + ' tabs',
+    ];
+    return choices.map(question => ({ question, workflow: 'tabs' }));
+  }
+  if (result.instant) {
+    if (result.reverse) return [{ question: result.reverse, workflow: 'ask' }];
+    if (result.instant === 'definition') return [
+      { question: 'Research ' + result.heading, workflow: 'research' },
+      { question: 'Quiz me on ' + result.heading, workflow: 'study' },
+    ];
+    return [];
+  }
+  if (result.sources?.length) {
+    const isWiki = source => publicAddress(source.url)?.hostname === 'en.wikipedia.org';
+    const articles = result.sources.filter(isWiki);
+    const topic = articles.find(article => article.url === result.citations?.[0])?.title || articles[0]?.title;
+    const related = articles.find(article => article.title !== topic && article.title.length < 64)?.title;
+    const choices = [{ question: 'Summarize these sources', workflow: 'summarize' }];
+    if (topic && topic.length < 70) {
+      choices.push({ question: 'Quiz me on ' + topic, workflow: 'study' });
+      if (related && topic.length + related.length < 90) {
+        choices.push({ question: 'Compare ' + topic + ' and ' + related, workflow: 'research' });
+      } else choices.push({ question: 'Find ' + topic + ' in my notes', workflow: 'tabs' });
+    }
+    if (result.label === 'Code') choices.push({ question: 'Summarize the last answer', workflow: 'summarize' });
+    return choices;
+  }
   if (result.kind === 'unavailable' || result.kind === 'address') return [];
   return [{ question: 'Summarize the last answer', workflow: 'summarize' }];
 }

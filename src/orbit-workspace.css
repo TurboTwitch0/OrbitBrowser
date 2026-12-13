@@ -16,6 +16,7 @@
   grid-template-columns: var(--orbit-dock-size) var(--orbit-divider-size) minmax(0, 1fr);
 }
 .orbit-split[data-dragging="true"] { transition: none; user-select: none; }
+.orbit-split[data-resuming="true"] { transition: none; }
 .orbit-split[data-dragging="true"] iframe { pointer-events: none; }
 .orbit-split-primary, .orbit-split-remote, .orbit-divider { grid-row: 1; min-width: 0; min-height: 0; }
 .orbit-split-primary { grid-column: 1; position: relative; container-type: size; }
@@ -255,3 +256,26 @@
   .orbit-agent-header { padding-block: 3px; }
   .orbit-agent-shell { overflow-y: auto; grid-template-rows: auto minmax(110px, 1fr) auto; }
 }
+
+
+.orbit-answer-text { white-space: pre-wrap; font-size: 15px; line-height: 1.75; color: #ece3ef; overflow-wrap: anywhere; }
+.orbit-answer-body > p { color: #ffb898; font-size: 13px; }
+.orbit-plan-task {
+  display: flex; align-items: flex-start; gap: 12px; margin: 9px 0; padding: 16px;
+  border: 1px solid #fff1e521; background: #201b2caa; border-radius: 12px;
+}
+.orbit-plan-task input { accent-color: #ff955d; flex: none; width: 17px; height: 17px; margin: 2px; }
+.orbit-plan-task button {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; flex: 1;
+  padding: 0; border: 0; background: none; color: #fff0e5; text-align: left; overflow-wrap: anywhere;
+}
+.orbit-plan-task button strong { font-size: 14px; line-height: 1.5; }
+.orbit-plan-task button span { font-size: 13px; line-height: 1.55; color: #c9bed6; }
+.orbit-plan-task button svg { grid-area: 1 / 2; color: #ffb489; }
+.orbit-plan-task:has(input:checked) strong { color: #cdc1cf; text-decoration: line-through; }
+.orbit-plan-task:hover { border-color: #ffad7d69; }
+.orbit-agent-activity { color: var(--agent-muted); font-size: 11px; line-height: 1.5; margin: 0 0 12px; }
+.orbit-agent-activity summary { cursor: pointer; width: fit-content; }
+.orbit-agent-activity summary:hover { color: #ffbd9a; }
+.orbit-agent-activity ol { margin: 5px 0 0; padding: 0; list-style: none; }
+.orbit-agent-activity li::before { content: '✓'; color: #ffb080; margin-right: 7px; }

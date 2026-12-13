@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { createSourcesHandler } from '../api/orbit-sources.js';
+import { createInstantHandler, parseRates } from '../api/orbit-instant.js';
 import reader from '../api/orbit-reader.js';
 import { publicPost, sendJSON } from './requests.js';
 
@@ -108,4 +109,26 @@ test('a complete list cancels a slower overview, and code searches use the dedic
     { query: 'a'.repeat(201), kind: 'reference' }]) {
     assert.equal((await run(stream, body)).statusCode, 400);
   }
+});
+
+
+test('instant data accepts only one public word or the shared daily feed', async t => {
+  const daily = parseRates("<Cube time='2026-06-05'><Cube currency='GBP' rate='0.88'/><Cube currency='USD' rate='1.12'/><Cube currency='JPY' rate='171.0'/></Cube>");
+  assert.deepEqual(daily, { date: '2026-06-05', rates: { EUR: 1, GBP: .88, USD: 1.12, JPY: 171 } });
+  assert.equal(parseRates("<Cube time='invalid'><Cube currency='GBP' rate='bad'/></Cube>"), null);
+  const rates = t.mock.fn(async () => daily);
+  const lookup = t.mock.fn(async word => ({ part: 'noun', text: 'Meaning of ' + word }));
+  const handler = createInstantHandler({ rates, lookup });
+  for (const body of [{}, { kind: 'rates', amount: 512 }, { kind: 'definition', word: 'my notes' },
+    { kind: 'definition', word: 'open', tabId: 'test' }, { kind: 'definition', word: '../foo' },
+    { kind: 'definition', word: 'a'.repeat(33) }, { kind: 'rates', url: 'https://example.com/' }]) {
+    assert.equal((await run(handler, body)).statusCode, 400);
+  }
+  assert.equal((await run(handler, { kind: 'rates' }, { origin: 'https://other.example.com' })).statusCode, 403);
+  assert.equal(rates.mock.callCount() + lookup.mock.callCount(), 0);
+  for (let i = 0; i < 3; i++) assert.deepEqual(JSON.parse((await run(handler, { kind: 'rates' })).body), daily);
+  assert.equal(rates.mock.callCount(), 1);
+  const response = await run(handler, { kind: 'definition', word: 'starlight' });
+  assert.equal(JSON.parse(response.body).definition.text, 'Meaning of starlight');
+  assert.equal(lookup.mock.callCount(), 1);
 });

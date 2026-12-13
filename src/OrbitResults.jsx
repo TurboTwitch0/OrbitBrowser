@@ -11,6 +11,7 @@ const RANGE_OPTIONS = [['1M', 31], ['3M', 93], ['ALL', Infinity]];
 function Icon({ name, size = 17, ...props }) {
   const paths = {
     copy: <><rect x="8" y="8" width="13" height="13" rx="2" /><path d="M16 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1" /></>,
+    canvas: <><rect x="3" y="3" width="7" height="7" rx="1.4" /><rect x="14" y="3" width="7" height="7" rx="1.4" /><rect x="3" y="14" width="7" height="7" rx="1.4" /><rect x="14" y="14" width="7" height="7" rx="1.4" /></>,
     tabs: <><path d="M8 4h11a2 2 0 0 1 2 2v10"/><rect x="3" y="8" width="14" height="12" rx="2" /><path d="M3 12h14"/></>,
     arrow: <><path d="M5 12h14M12 5l7 7-7 7" /></>,
     external: <><path d="M14 4h6v6M20 4l-9 9" /><path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5" /></>,
@@ -71,6 +72,10 @@ function Sources({ sources, onOpenSource }) {
     {sources.some(item => new URL(item.url).hostname.endsWith('.wikipedia.org')) &&
       <p className="or-credit">{REFERENCE_ATTRIBUTION.notice}{' '}
         <a href={REFERENCE_ATTRIBUTION.licenseUrl} target="_blank" rel="noopener noreferrer">{REFERENCE_ATTRIBUTION.license}</a>
+      </p>}
+    {sources.some(item => new URL(item.url).hostname === 'en.wiktionary.org') &&
+      <p className="or-credit">Wiktionary contributors via Free Dictionary API ·{' '}
+        <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a>
       </p>}
     {sources.some(item => new URL(item.url).hostname === 'developer.mozilla.org') &&
       <p className="or-credit">Excerpts by MDN contributors, shortened for display.{' '}
@@ -230,9 +235,9 @@ function WorkspaceResult({ result, onTab, onSelectSource }) {
     <h2>{result.heading}</h2>
     <p>{result.intro}</p>
     <div className="or-tab-list">
-      {result.items.map(item => <button type="button" key={item.spaceId + ':' + item.tabId}
+      {result.items.map((item, index) => <button type="button" key={item.spaceId + ':' + item.tabId}
         onClick={() => item.sourceId ? onSelectSource(item.sourceId) : onTab(item.spaceId, item.tabId)}>
-        <span><small>{item.space}</small><strong>{item.title}</strong></span>
+        <span><small>{result.plan && (index + 1) + ' · '}{item.space}{item.moved && result.subject === 'Canvas items' ? ' · Moved' : ''}</small><strong>{item.task || item.title}</strong></span>
         <span>{item.detail}</span>
         <Icon name="arrow" size={15} />
       </button>)}
@@ -241,7 +246,15 @@ function WorkspaceResult({ result, onTab, onSelectSource }) {
   </section>;
 }
 
-// Interpret only a small set of line-based formatting. Model text is never parsed as HTML.
+// Only render emphasis and short code spans. Model text cannot create links,
+// inject arbitrary HTML or trigger any action.
+function InlineText({ text }) {
+  return text.split(/(\*\*[^*\n]{1,300}\*\*|`[^`\n]{1,500}`)/g).map((part, i) => {
+    if (i % 2 === 0) return part;
+    return part.startsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> : <code key={i}>{part.slice(1, -1)}</code>;
+  });
+}
+
 function FormattedText({ text }) {
   const sections = [];
   let group = null;
@@ -266,23 +279,32 @@ function FormattedText({ text }) {
     group.lines.push(heading?.[1] || bullet?.[1] || line);
   }
   return sections.map(({ type, lines }, index) => {
-    if (type === 'heading') return <h3 key={index}>{lines[0]}</h3>;
-    if (type === 'list') return <ul key={index}>{lines.map((line, i) => <li key={i}>{line}</li>)}</ul>;
+    if (type === 'heading') return <h3 key={index}><InlineText text={lines[0]} /></h3>;
+    if (type === 'list') return <ul key={index}>{lines.map((line, i) => <li key={i}><InlineText text={line} /></li>)}</ul>;
     if (type === 'code') return <pre key={index}><code>{lines.join('\n')}</code></pre>;
-    return <p key={index}>{lines.join('\n')}</p>;
+    return <p key={index}><InlineText text={lines.join('\n')} /></p>;
   });
 }
 
 function Answer({ result, sources, onOpenSource }) {
-  const cited = sources.find(source => source.url === result.citation);
+  function point(text, index) {
+    const url = result.citations?.[index] || result.citation;
+    const number = sources.findIndex(source => source.url === url);
+    const source = sources[number];
+    return <>
+      {result.pointTitles?.[index] && <strong className="or-point-title">{result.pointTitles[index]}</strong>}
+      {result.instant === 'snippet' ? <code>{text.split('\n')[0]}</code> : text}
+      {source && <> <SourceLink className="or-footnote" source={source} onOpenSource={onOpenSource}
+        aria-label={'Open citation ' + (number + 1) + ' · ' + source.title} title={source.title}>{number + 1}</SourceLink></>}
+      {result.instant === 'snippet' && <span className="or-snippet-label">{text.split('\n').slice(1).join(' ')}</span>}
+    </>;
+  }
   return <>
     <section className="or-formatted">
       {result.heading && <h2>{result.heading}</h2>}
-      {result.points?.length > 1 ? <ul>{result.points.map((point, i) => <li key={i}>{point}</li>)}</ul>
-        : <FormattedText text={result.points?.[0] || result.text} />}
-      {cited && <SourceLink className="or-inline-citation" source={cited} onOpenSource={onOpenSource}>
-        <Icon name="book" size={13} /> {new URL(cited.url).hostname} <Icon name="external" size={12} />
-      </SourceLink>}
+      {result.points?.length > 1 ? <ul>{result.points.map((text, i) => <li key={i}>{point(text, i)}</li>)}</ul>
+        : result.points?.length ? <p>{point(result.points[0], 0)}</p> : <FormattedText text={result.text} />}
+      {result.caveat && <p className="or-credit">{result.caveat}</p>}
     </section>
     <Sources sources={sources} onOpenSource={onOpenSource} />
   </>;
@@ -299,7 +321,9 @@ function Actions({ result, question, sources, onSave, notify, onTab, onOpenAll, 
       <button type="button" onClick={() => copyAnswer(result.text, notify)}><Icon name="copy" size={15} />Copy</button>
       {note ? <button type="button" onClick={() => onTab(note.spaceId, note.id)}>
         <Icon name="check" size={15} />View note</button>
-        : <button type="button" onClick={() => setNote(onSave(sources))}><Icon name="book" size={15} />Save to Notes/Canvas</button>}
+        : <button type="button" onClick={() => setNote(onSave(sources, 'notes'))}><Icon name="book" size={15} />Save to Notes</button>}
+      <button type="button" onClick={() => onSave(sources, 'canvas')}><Icon name="canvas" size={15} />Send to Canvas</button>
+      <button type="button" onClick={() => onSave(sources, 'tab')}><Icon name="tabs" size={15} />New tab</button>
       {!!sources.length && <button type="button" onClick={() => onOpenAll(sources)}>
         <Icon name="tabs" size={15} />Open sources in tabs</button>}
     </div>
