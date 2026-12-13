@@ -101,7 +101,30 @@ export function AgentDashboard({
   useLayoutEffect(() => {
     const panel = transcript.current;
     const newest = panel?.querySelector('.orbit-agent-turn:last-child');
-    if (newest && active) panel.scrollTop += newest.getBoundingClientRect().top - panel.getBoundingClientRect().top - 8;
+    if (!newest || !active) return;
+    // A new source pane reflows every earlier answer. Keep the question visible
+    // during that transition, but stop following once the user starts scrolling.
+    function align() {
+      const difference = newest.getBoundingClientRect().top - panel.getBoundingClientRect().top - 8;
+      if (Math.abs(difference) > 1) panel.scrollTop += difference;
+    }
+    align();
+    const observer = new ResizeObserver(align);
+    observer.observe(panel);
+    observer.observe(newest);
+    const events = new AbortController();
+    const options = { signal: events.signal, passive: true };
+    function release() {
+      events.abort();
+      observer.disconnect();
+    }
+    panel.addEventListener('wheel', release, options);
+    panel.addEventListener('touchmove', release, options);
+    panel.addEventListener('pointerdown', event => { if (event.target === panel) release(); }, options);
+    panel.addEventListener('keydown', event => {
+      if (['ArrowDown', 'ArrowUp', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) release();
+    }, options);
+    return release;
   }, [active, turns, request?.id]);
 
   async function loadLocal(signal) {

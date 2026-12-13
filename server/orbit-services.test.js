@@ -58,6 +58,7 @@ test('public functions limit callers independently and cancel work at the deadli
       const timer = setTimeout(resolve, 2000);
       signal.addEventListener('abort', () => { canceled = true; clearTimeout(timer); resolve(); });
     });
+    signal.throwIfAborted();
     sendJSON(response, 200, {});
   }, { timeout: 10 });
   assert.equal((await run(timeout, {})).statusCode, 504);

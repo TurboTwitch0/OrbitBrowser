@@ -84,6 +84,7 @@ export function publicPost(handler, { timeout = 9500, limit = 45 } = {}) {
       signal.throwIfAborted();
       await handler(body, response, { signal, ownHost: host?.toLowerCase().split(':')[0] });
     } catch {
+      if (response.destroyed || response.writableEnded) return;
       if (response.headersSent) response.end();
       else sendJSON(response, 502, { error: 'Orbit could not connect to this site.' });
     } finally {

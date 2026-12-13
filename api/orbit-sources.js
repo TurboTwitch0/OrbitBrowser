@@ -85,7 +85,7 @@ export function createSourcesHandler({ lookup = searchReferences, overview = sum
     } finally {
       clearTimeout(grace);
     }
-    if (!response.writableEnded) response.end();
+    if (!response.destroyed && !response.writableEnded) response.end();
   }, { timeout: 8000 });
 }
 

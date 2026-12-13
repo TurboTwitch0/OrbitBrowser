@@ -392,3 +392,25 @@ test('wider searches use the chosen provider in Orbit, with an explicit device l
   assert.equal(await outgoing.getAttribute('href'), calls[0].url);
   assert.equal(new URL(page.url()).origin, origin);
 });
+
+test('reflow keeps the latest answer on screen and releases the scroll position for manual reading', async t => {
+  const { page, enter } = await launch(t, '/#orbit-dashboard', { reducedMotion: 'no-preference' });
+  await enter('#orbit-dashboard-query', 'Summarize my open tabs');
+  await page.locator('.or-workspace').waitFor();
+  await enter('#orbit-dashboard-query', '@Study Photosynthesis');
+  await page.locator('.or-kind-study').waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => {
+    const panel = document.querySelector('.orbit-agent-scroll').getBoundingClientRect();
+    const active = document.querySelector('.or-kind-study').getBoundingClientRect();
+    return panel.height < 400 && active.top >= panel.top && active.top < panel.bottom;
+  });
+  const transcript = page.locator('.orbit-agent-scroll');
+  await transcript.evaluate(panel => {
+    panel.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+    panel.scrollTop = 0;
+  });
+  await page.setViewportSize({ width: 380, height: 844 });
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await transcript.evaluate(panel => panel.scrollTop), 0);
+});
