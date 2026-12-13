@@ -1,4 +1,8 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
+import { publicAddress } from './state.js';
+import { followUps } from './workflows.js';
+import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
+import { copyAnswer } from './copy-answer.js';
 import './orbit-results.css';
 
 const AGENT_LABELS = { stocks: 'TurboStocks', study: 'OrbitStudy', browser: 'TurboBrowser' };
@@ -6,6 +10,8 @@ const RANGE_OPTIONS = [['1M', 31], ['3M', 93], ['ALL', Infinity]];
 
 function Icon({ name, size = 17, ...props }) {
   const paths = {
+    copy: <><rect x="8" y="8" width="13" height="13" rx="2" /><path d="M16 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1" /></>,
+    tabs: <><path d="M8 4h11a2 2 0 0 1 2 2v10"/><rect x="3" y="8" width="14" height="12" rx="2" /><path d="M3 12h14"/></>,
     arrow: <><path d="M5 12h14M12 5l7 7-7 7" /></>,
     external: <><path d="M14 4h6v6M20 4l-9 9" /><path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5" /></>,
     book: <><path d="M4 5h6a3 3 0 0 1 3 3v12a3 3 0 0 0-3-2H4zM13 8a3 3 0 0 1 3-3h5v13h-5a3 3 0 0 0-3 2" /></>,
@@ -19,21 +25,21 @@ function Icon({ name, size = 17, ...props }) {
 }
 
 function safeUrl(value) {
-  if (typeof value !== 'string') return null;
-  try { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password ? url.href : null; }
-  catch { return null; }
+  return publicAddress(value)?.href || null;
 }
 
 function sourceList(input) {
   if (!Array.isArray(input)) return [];
   const seen = new Set();
-  return input.filter(source => {
-    if (!source || typeof source.title !== 'string' || !source.title.trim() || !safeUrl(source.url)) return false;
-    const key = source.id || source.url;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const sources = [];
+  for (const item of input) {
+    const url = safeUrl(item?.url);
+    if (!url || seen.has(url) || typeof item.title !== 'string' || !item.title.trim()) continue;
+    seen.add(url);
+    sources.push({ id: typeof item.id === 'string' ? item.id : url, url,
+      title: item.title.trim(), excerpt: typeof item.excerpt === 'string' ? item.excerpt : '' });
+  }
+  return sources;
 }
 
 function SourceLink({ source, onOpenSource, children, className = '', ...props }) {
@@ -53,7 +59,7 @@ function Sources({ sources, onOpenSource }) {
   return <section className="or-sources" aria-label="Sources">
     <div className="or-section-label"><span>Sources</span><span>{sources.length} {sources.length === 1 ? 'source' : 'sources'}</span></div>
     <div className="or-source-grid">
-      {sources.map(source => <SourceLink key={source.id || source.url} source={source} onOpenSource={onOpenSource} className="or-source-card" aria-label={`Read source: ${source.title}`}>
+      {sources.map(source => <SourceLink key={source.url} source={source} onOpenSource={onOpenSource} className="or-source-card" aria-label={`Read source: ${source.title}`}>
         <span className="or-source-copy">
           <span className="or-source-domain">{new URL(source.url).hostname.replace(/^www\./, '')}</span>
           <strong>{source.title}</strong>
@@ -62,6 +68,14 @@ function Sources({ sources, onOpenSource }) {
         <Icon name="external" size={14} />
       </SourceLink>)}
     </div>
+    {sources.some(item => new URL(item.url).hostname.endsWith('.wikipedia.org')) &&
+      <p className="or-credit">{REFERENCE_ATTRIBUTION.notice}{' '}
+        <a href={REFERENCE_ATTRIBUTION.licenseUrl} target="_blank" rel="noopener noreferrer">{REFERENCE_ATTRIBUTION.license}</a>
+      </p>}
+    {sources.some(item => new URL(item.url).hostname === 'developer.mozilla.org') &&
+      <p className="or-credit">Excerpts by MDN contributors, shortened for display.{' '}
+        <a href="https://creativecommons.org/licenses/by-sa/2.5/" target="_blank" rel="noopener noreferrer">CC BY-SA 2.5</a>
+      </p>}
   </section>;
 }
 
@@ -211,20 +225,103 @@ function AddressResult({ result, onOpenSource }) {
   return <section className="or-address-card"><h2>{url ? new URL(url).hostname : 'Website address'}</h2>{url && <><div className="or-address-url">{url}</div><SourceLink source={{ id: url, title: new URL(url).hostname, url }} onOpenSource={onOpenSource} className="or-open-address">Open in browser<Icon name="external" size={14} /></SourceLink></>}</section>;
 }
 
-export function OrbitResults({ result, onOpenSource }) {
+function WorkspaceResult({ result, onTab, onSelectSource }) {
+  return <section className="or-workspace">
+    <h2>{result.heading}</h2>
+    <p>{result.intro}</p>
+    <div className="or-tab-list">
+      {result.items.map(item => <button type="button" key={item.spaceId + ':' + item.tabId}
+        onClick={() => item.sourceId ? onSelectSource(item.sourceId) : onTab(item.spaceId, item.tabId)}>
+        <span><small>{item.space}</small><strong>{item.title}</strong></span>
+        <span>{item.detail}</span>
+        <Icon name="arrow" size={15} />
+      </button>)}
+    </div>
+    {result.count > result.items.length && <p>Showing the first {result.items.length} matches. Search by title to narrow the list.</p>}
+  </section>;
+}
+
+// Interpret only a small set of line-based formatting. Model text is never parsed as HTML.
+function FormattedText({ text }) {
+  const sections = [];
+  let group = null;
+  for (const line of text.split('\n')) {
+    if (/^\s*```/.test(line)) {
+      if (group?.type === 'code') group = null;
+      else {
+        group = { type: 'code', lines: [] };
+        sections.push(group);
+      }
+      continue;
+    }
+    if (group?.type === 'code') { group.lines.push(line); continue; }
+    if (!line.trim()) { group = null; continue; }
+    const heading = /^#{1,6}\s+(.+)/.exec(line);
+    const bullet = /^\s*(?:[-*•]|\d+\.)\s+(.+)/.exec(line);
+    const type = heading ? 'heading' : bullet ? 'list' : 'body';
+    if (type === 'heading' || type !== group?.type) {
+      group = { type, lines: [] };
+      sections.push(group);
+    }
+    group.lines.push(heading?.[1] || bullet?.[1] || line);
+  }
+  return sections.map(({ type, lines }, index) => {
+    if (type === 'heading') return <h3 key={index}>{lines[0]}</h3>;
+    if (type === 'list') return <ul key={index}>{lines.map((line, i) => <li key={i}>{line}</li>)}</ul>;
+    if (type === 'code') return <pre key={index}><code>{lines.join('\n')}</code></pre>;
+    return <p key={index}>{lines.join('\n')}</p>;
+  });
+}
+
+function Answer({ result, sources, onOpenSource }) {
+  const cited = sources.find(source => source.url === result.citation);
+  return <>
+    <section className="or-formatted">
+      {result.heading && <h2>{result.heading}</h2>}
+      {result.points?.length > 1 ? <ul>{result.points.map((point, i) => <li key={i}>{point}</li>)}</ul>
+        : <FormattedText text={result.points?.[0] || result.text} />}
+      {cited && <SourceLink className="or-inline-citation" source={cited} onOpenSource={onOpenSource}>
+        <Icon name="book" size={13} /> {new URL(cited.url).hostname} <Icon name="external" size={12} />
+      </SourceLink>}
+    </section>
+    <Sources sources={sources} onOpenSource={onOpenSource} />
+  </>;
+}
+
+function Actions({ result, question, sources, onSave, notify, onTab, onOpenAll, onFollowUp, onRetry }) {
+  const [note, setNote] = useState(null);
+  const choices = followUps(result).filter(choice => choice.question.toLowerCase() !== question?.toLowerCase());
+  if (result.kind === 'unavailable') return <div className="or-answer-actions">
+    <button type="button" onClick={onRetry}>Try again</button>
+  </div>;
+  return <>
+    <div className="or-answer-actions" role="group" aria-label="Answer actions">
+      <button type="button" onClick={() => copyAnswer(result.text, notify)}><Icon name="copy" size={15} />Copy</button>
+      {note ? <button type="button" onClick={() => onTab(note.spaceId, note.id)}>
+        <Icon name="check" size={15} />View note</button>
+        : <button type="button" onClick={() => setNote(onSave(sources))}><Icon name="book" size={15} />Save to Notes/Canvas</button>}
+      {!!sources.length && <button type="button" onClick={() => onOpenAll(sources)}>
+        <Icon name="tabs" size={15} />Open sources in tabs</button>}
+    </div>
+    {!!choices.length && <div className="or-followups" role="group" aria-label="Follow-up questions">
+      {choices.map(choice => <button type="button" key={choice.question} onClick={() => onFollowUp(choice)}>
+        {choice.question}<Icon name="arrow" size={14} /></button>)}
+    </div>}
+  </>;
+}
+
+export function OrbitResults({ result, streaming, ...actions }) {
   const sources = useMemo(() => sourceList(result?.sources), [result?.sources]);
   if (!result) return null;
-  const agent = ['stocks', 'study', 'browser'].includes(result.agent) ? result.agent : 'browser';
-  const kind = result.kind || 'local';
-  const Result = { market: MarketResult, study: StudyResult, address: AddressResult }[kind];
-  return <div className={`orbit-results or-agent-${agent} or-kind-${kind}`}>
-    <header className="or-result-header"><span className="or-agent-tag"><Icon name={agent === 'stocks' ? 'chart' : agent === 'study' ? 'book' : 'globe'} size={13} />{AGENT_LABELS[agent]}</span></header>
-    {Result ? <Result result={result} sources={sources} onOpenSource={onOpenSource} /> : <>
-      <section className={`or-answer-card ${kind === 'unavailable' ? 'or-answer-unavailable' : ''}`}>
-        <PlainText text={result.text} />
-      </section>
-      <Sources sources={sources} onOpenSource={onOpenSource} />
-    </>}
+  const { agent, kind } = result;
+  const specific = { market: MarketResult, study: StudyResult, address: AddressResult, workspace: WorkspaceResult };
+  const Result = Object.hasOwn(specific, kind) ? specific[kind] : Answer;
+  const label = result.label || AGENT_LABELS[agent] || 'Turbo AI';
+  const symbol = agent === 'stocks' ? 'chart' : kind === 'study' ? 'book' : kind === 'workspace' ? 'tabs' : 'spark';
+  return <div className={`orbit-results or-agent-${agent || 'general'} or-kind-${kind}`}>
+    <header className="or-result-header"><span className="or-agent-tag"><Icon name={symbol} size={16} />{label}</span></header>
+    <Result result={result} sources={sources} {...actions} />
+    {!streaming && <Actions result={result} sources={sources} {...actions} />}
   </div>;
 }
 

@@ -1189,3 +1189,14 @@
 }
 :root[data-orbit-motion="off"] .turbo button:not(:disabled):active { transform: none; }
 :root[data-orbit-motion="off"] .turbo .turbo-directory[open] { animation: none; }
+
+.turbo-compose .orbit-mention { align-self: center; margin-bottom: 2px; }
+.turbo-compose [data-agent-pill] { align-self: center; flex: none; }
+.turbo-compose .orbit-mention:disabled { opacity: .5; }
+.turbo-message .or-answer-actions button { color: #eddcdd; font-size: 12px; }
+.turbo-message .or-answer-actions button:disabled { color: #a5dfbe; }
+@container (max-width: 530px) {
+  .turbo-compose:has([data-agent-pill]:not([hidden])) { flex-wrap: wrap; }
+  .turbo-compose [data-agent-pill]:not([hidden]) { order: -1; width: 100%; }
+  .turbo-compose textarea { flex: 1; }
+}

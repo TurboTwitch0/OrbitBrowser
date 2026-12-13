@@ -18,7 +18,7 @@
 .orbit-split[data-dragging="true"] { transition: none; user-select: none; }
 .orbit-split[data-dragging="true"] iframe { pointer-events: none; }
 .orbit-split-primary, .orbit-split-remote, .orbit-divider { grid-row: 1; min-width: 0; min-height: 0; }
-.orbit-split-primary { grid-column: 1; position: relative; container-type: inline-size; }
+.orbit-split-primary { grid-column: 1; position: relative; container-type: size; }
 .orbit-split-remote { grid-column: 3; overflow: hidden; visibility: hidden; min-height: 0; }
 .orbit-split[data-left="true"] .orbit-split-primary { grid-column: 3; }
 .orbit-split[data-left="true"] .orbit-split-remote { grid-column: 1; }
@@ -171,10 +171,56 @@
 .orbit-agent-privacy { margin: 5px 2px 0; color: var(--agent-muted); font-size: .66rem; line-height: 1.3; }
 .orbit-visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 
-@container (max-width: 725px) {
-  .orbit-legacy .toolbar { gap: 6px; padding-inline: 7px; grid-template-columns: auto minmax(0, 1fr) auto; }
-  .orbit-legacy .brand-area { padding-inline-start: 8px; }
-  .orbit-legacy > .shell { --rail: min(164px, 31cqw); }
+.orbit-agent-brand small { margin-left: 6px; padding: 2px 0 2px 12px; border-left: 1px solid var(--agent-border); color: #d7c4d7; font-size: 12px; }
+.orbit-agent-brand span, .orbit-send { background: #ff8c5b; }
+.orbit-agent-shell { background: radial-gradient(ellipse at 76% 104%, #ff714517, transparent 58%), linear-gradient(159deg, #171425c7, #0f101cda 70%); }
+.orbit-agent-header { background: #11101bcf; }
+.orbit-agent-content { padding-bottom: 10px; }
+.orbit-agent-welcome { padding-top: clamp(18px, 14dvh, 160px); }
+.orbit-agent-welcome h1 { margin-bottom: 24px; }
+.orbit-agent-examples { gap: 10px; }
+.orbit-agent-examples button { padding: 16px; gap: 9px; background: #211d2fa3; border-radius: 13px; }
+.orbit-agent-examples strong { font-size: 14px; font-weight: 490; line-height: 1.48; }
+.orbit-agent-examples span { font-size: 12px; color: #ffad84; }
+.orbit-agent-turn + .orbit-agent-turn { padding-top: 19px; border-top: 1px solid var(--agent-border); }
+.orbit-agent-question { margin-bottom: 18px; padding: 10px 14px; background: #8d709c32; border: 1px solid #dabbec26; border-radius: 14px 14px 3px 14px; }
+.orbit-agent-input { display: flex; align-items: flex-start; gap: 5px; }
+.orbit-agent-input [data-agent-pill] { margin: 3px 0 0 3px; flex-shrink: 0; }
+.orbit-agent-form { border-radius: 17px; background: #211d2c; padding: 10px; }
+.orbit-agent-form:focus-within { border-color: #ff976bad; box-shadow: 0 0 0 3px #ff8a4612; }
+.orbit-agent-form textarea:focus-visible { outline: none; }
+.orbit-agent-form-controls { gap: 6px; }
+.orbit-browse-switch { margin-right: auto; border-color: #ffd6c135; background: #ffbd9911; }
+.orbit-browse-switch span, .orbit-browse-switch button { color: #eadada; }
+.orbit-browse-switch button[aria-pressed="true"] { background: #ffd5be; color: #432110; border: 0; }
+.orbit-agent-privacy { font-size: 11px; line-height: 1.4; margin: 9px auto 3px; text-align: center; }
+.orbit-agent-loading { border: none; padding: 4px 0 16px; background: none; }
+.orbit-agent-loading strong { color: #ffb28b; }
+.orbit-agent-loading ol { display: flex; flex-wrap: wrap; gap: 5px 10px; color: var(--agent-muted); font-size: 12px; list-style: none; padding: 0; margin: 8px 0 0; }
+.orbit-agent-loading li::before { content: '✓'; margin-right: 6px; color: #ffc2a5; }
+.orbit-agent-loading [data-current=true] { color: #f8ebe5; }
+.orbit-agent-loading [data-current=true]::before { content: '●'; }
+.orbit-answer-note { width: min(100%, 850px); margin-inline: auto; padding: clamp(16px, 5cqw, 54px); }
+.orbit-answer-note header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.orbit-answer-note header span { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: #ffb088; }
+.orbit-answer-note h1 { margin: 28px 0 20px; color: #fff3e7; font: 400 clamp(36px, 6cqw, 62px)/1.05 var(--font-display), Georgia, serif; overflow-wrap: anywhere; letter-spacing: -.025em; }
+.orbit-answer-note textarea { display: block; width: 100%; min-height: 44dvh; padding: 18px; border: 1px solid #ffe6de2e; border-radius: 12px; background: #1a1726c7; color: #f1e5e5; resize: vertical; line-height: 1.65; font-size: 16px; }
+.orbit-answer-note section { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
+.orbit-answer-note section button { overflow-wrap: anywhere; text-align: left; }
+.orbit-answer-note [role=status] { color: #c7b8cc; font-size: 12px; }
+@container (max-width: 420px) {
+  .orbit-agent-input:has([data-agent-pill]:not([hidden])) { flex-direction: column; }
+  .orbit-agent-examples { grid-template-columns: 1fr; }
+  .orbit-agent-examples button { padding: 12px; gap: 4px; }
+  .orbit-agent-navigation button { font-size: 11px; }
+  .orbit-agent-navigation { gap: 4px; }
+  .orbit-agent-header { padding: 7px 10px; }
+  .orbit-agent-brand:has(+ .orbit-agent-navigation button + button) small { display: none; }
+}
+@container (max-width: 360px) {
+  .orbit-browse-switch span { position: absolute; clip-path: inset(50%); }
+  .orbit-agent-header .orbit-agent-brand small { display: none; }
+  .orbit-agent-form { padding: 7px; }
 }
 @media (max-width: 740px) {
   .orbit-split, .orbit-split[data-left="true"] { grid-template: minmax(0, 1fr) 0px 0% / minmax(0, 1fr); }
@@ -191,4 +237,21 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .orbit-split, .orbit-agent-examples button { transition: none; }
+}
+
+.orbit-turbo-wait { margin: 0; padding: 36px; color: #d6c5db; text-align: center; }
+@container (max-height: 490px) {
+  .orbit-agent-privacy { margin-top: 5px; }
+  .orbit-agent-welcome h1 { font-size: 35px; margin-bottom: 12px; }
+  .orbit-agent-footer { padding-block: 4px; }
+  .orbit-agent-form { padding: 6px; }
+  .orbit-agent-form textarea { font-size: 16px; height: 39px; resize: none; }
+  .orbit-agent-input:has([data-agent-pill]:not([hidden])) { flex-direction: row; }
+  .orbit-agent-input:has([data-agent-pill]:not([hidden])) textarea::placeholder { font-size: 13px; }
+  .orbit-agent-form-controls { margin: 0; }
+}
+@container (max-height: 368px) {
+  .orbit-agent-privacy { display: none; }
+  .orbit-agent-header { padding-block: 3px; }
+  .orbit-agent-shell { overflow-y: auto; grid-template-rows: auto minmax(110px, 1fr) auto; }
 }

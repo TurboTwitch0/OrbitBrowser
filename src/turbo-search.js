@@ -25,7 +25,7 @@ export class ReferenceSearchError extends Error {
   }
 }
 
-function normalizeQuery(query) {
+export function normalizeQuery(query) {
   if (typeof query !== 'string') throw new ReferenceSearchError('invalid-query', 'Enter a topic to search for.');
   if (query.length > 2000 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(query)) {
     throw new ReferenceSearchError('invalid-query', 'Use a short, plain-text topic to search for.');
@@ -33,7 +33,7 @@ function normalizeQuery(query) {
   const normalized = query.normalize('NFC').replace(/\s+/g, ' ').trim();
   if (normalized.length > 200) throw new ReferenceSearchError('invalid-query', 'Keep the search topic to 200 characters or fewer.');
   const unpunctuated = normalized.replace(/[?？!.]+$/, '').trim();
-  const question = /^(?:what (?:is|are)|tell me about)\s+(.+)$/i.exec(unpunctuated);
+  const question = /^(?:what (?:is|are)|who (?:is|was|are|were)|tell me about|define)\s+(.+)$/i.exec(unpunctuated);
   const process = /^how (?:do|does)\s+(.+?)\s+(?:happen|work|form)$/i.exec(unpunctuated);
   const topic = (question?.[1] || process?.[1] || unpunctuated).trim();
   // Remove only explicit question wrappers; never infer an unstated topic.
@@ -51,7 +51,7 @@ function plainText(value, limit) {
   return `${shortened.trimEnd()}…`;
 }
 
-async function readJSON(response, signal) {
+export async function readReferenceJSON(response, signal) {
   const declaredLength = response.headers.get('content-length');
   if (declaredLength && Number(declaredLength) > RESPONSE_LIMIT) {
     throw new ReferenceSearchError('response-too-large', 'Wikipedia returned too much data. Try a more specific topic.');
@@ -213,7 +213,7 @@ export async function searchReferences(query, { signal } = {}) {
     if (!/^application\/(?:[\w.+-]+\+)?json\b/i.test(response.headers.get('content-type') || '')) {
       throw new ReferenceSearchError('invalid-response', 'Wikipedia returned an unreadable reply. Please try again.');
     }
-    const results = extractResults(await readJSON(response, controller.signal));
+    const results = extractResults(await readReferenceJSON(response, controller.signal));
     if (signal?.aborted || controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
     if (cache.size >= 20) cache.delete(cache.keys().next().value);
     cache.set(normalized, { results, expires: Date.now() + CACHE_MS });

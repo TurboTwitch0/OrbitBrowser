@@ -7,12 +7,22 @@
     "dev": "vite --host 0.0.0.0 --port 3000 --strictPort",
     "build": "vite build && node scripts/add-orbit-route.mjs",
     "preview": "vite preview --host 0.0.0.0 --port 3000 --strictPort",
-    "test": "node --test server/*.test.js"
+    "test": "node --test server/*.test.js",
+    "test:browser": "node --test test/browser.test.js"
   },
   "engines": {
     "node": ">=22.12"
   },
+  "overrides": {
+    "@huggingface/transformers": {
+      "sharp": "0.35.6",
+      "onnxruntime-node": {
+        "tar": "8.1.8"
+      }
+    }
+  },
   "devDependencies": {
+    "playwright": "1.65.2",
     "vite": "8.4.2"
   },
   "dependencies": {
@@ -21,6 +31,7 @@
     "@huggingface/transformers": "3.8.1",
     "@mlc-ai/web-llm": "0.2.86",
     "@tesseract.js-data/eng": "1.0.0",
+    "htmlparser2": "12.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "tesseract.js": "7.0.0",

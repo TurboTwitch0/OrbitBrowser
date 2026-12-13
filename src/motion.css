@@ -68,7 +68,6 @@ dialog {
 dialog[open] { animation: orbit-panel-in 320ms var(--orbit-spring) both; }
 dialog::backdrop { background: #08071198; backdrop-filter: blur(5px); }
 dialog[open]::backdrop { animation: orbit-fade-in 200ms ease-out both; }
-.command-dialog { max-height: calc(100dvh - max(42px, 16vh)); }
 .settings-heading .icon-button { height: 36px; width: 36px; }
 .toast {
   max-width: calc(100vw - 32px);
@@ -103,13 +102,10 @@ dialog[open]::backdrop { animation: orbit-fade-in 200ms ease-out both; }
 }
 
 :is(.address, .canvas-button, .space-button, .visual-tab, .quick-card, .focus-toggle,
-  .profile, .hero-search, .primary-button, .icon-button, .command-result) {
+  .profile, .hero-search, .primary-button, .icon-button, .orbit-choice) {
   transition: scale 210ms var(--orbit-spring), background-color 160ms ease, color 160ms ease, border-color 160ms ease;
 }
 button:not(:disabled):active { scale: .97; }
-.command-result {
-  transition: scale 160ms var(--orbit-spring), background-color 120ms ease;
-}
 
 .workspace-enter > .page-container,
 .shell[data-shell-transition] .workspace > .page-container {

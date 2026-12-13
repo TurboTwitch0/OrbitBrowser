@@ -1,0 +1,270 @@
+import { icon } from './icons.js';
+import { clearSourceCache } from './online.js';
+import { AGENT_MENU, agentById, agentChoice, deleteSearch, mentionAt, recentSearches, suggestions, takeMention } from './intent.js';
+import './search-field.css';
+
+const escape = value => String(value).replace(/[&<>"']/g, char => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+})[char]);
+
+export function agentControls() {
+  return '<button type="button" class="orbit-mention" aria-label="Choose a TurboAgent" title="Choose a TurboAgent (@)" data-mention>@</button>';
+}
+
+export function searchBox({ hero, placeholder }) {
+  const id = hero ? 'hero-search-input' : 'command-input';
+  const hint = hero ? 'Search or go anywhere' : 'Search the web or enter a URL';
+  return '<form autocomplete="off" class="orbit-input ' + (hero ? 'hero-search' : 'address') + '" id="' + (hero ? 'open-orbit-dashboard' : 'command') + '">' +
+    icon('search', hero ? 19 : 16) +
+    '<span data-agent-pill hidden></span>' +
+    '<input id="' + id + '" type="text" role="combobox" aria-label="' + hint + '" placeholder="' + escape(placeholder || hint) +
+    '" aria-autocomplete="list" aria-expanded="false" maxlength="2048" enterkeyhint="go" autocapitalize="off" autocomplete="off" spellcheck="false">' +
+    agentControls() +
+    (hero ? '<button type="submit" class="hero-go" aria-label="Go">' + icon('right', 18) + '</button>' : '<kbd>Ctrl K</kbd>') +
+    '</form>';
+}
+
+// Both the DOM workspace and React dashboard use this controller. Mount the list outside
+// scrolling panes so the hero clip, split view and mobile keyboard never cut it off.
+export function bindSearchField(form, {
+  spaces, choose, engine, onValue, onAgent, available = () => true, notify = () => {},
+} = {}) {
+  const input = form.querySelector('input, textarea');
+  const mention = form.querySelector('[data-mention]');
+  const pill = form.querySelector('[data-agent-pill]');
+  const popup = document.createElement('div');
+  popup.id = input.id + '-suggestions';
+  popup.className = 'orbit-suggestions';
+  popup.setAttribute('role', 'listbox');
+  popup.setAttribute('aria-label', 'Suggestions');
+  popup.hidden = true;
+  document.body.append(popup);
+  input.setAttribute('aria-controls', popup.id);
+  input.setAttribute('aria-haspopup', 'listbox');
+  mention.setAttribute('aria-haspopup', 'listbox');
+  mention.setAttribute('aria-controls', popup.id);
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
+  let rows = [];
+  let index = 0;
+  let selected;
+  let token;
+  let picking = false;
+  let repositionFrame = 0;
+  let ignoreFocus = false;
+
+  function position() {
+    repositionFrame = 0;
+    if (popup.hidden) return;
+    const bounds = form.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const width = viewport?.width || innerWidth;
+    const height = viewport?.height || innerHeight;
+    const top = viewport?.offsetTop || 0;
+    const left = viewport?.offsetLeft || 0;
+    const box = Math.min(Math.max(bounds.width, picking ? 378 : 420), width - 22);
+    const below = top + height - bounds.bottom - 18;
+    const above = bounds.top - top - 18;
+    const upwards = above > below && below < 280;
+    popup.style.width = box + 'px';
+    popup.style.maxHeight = Math.max(75, Math.min(400, upwards ? above : below)) + 'px';
+    popup.style.left = Math.max(left + 11, Math.min(bounds.left, left + width - box - 11)) + 'px';
+    popup.style.top = (upwards ? bounds.top - popup.offsetHeight - 7 : bounds.bottom + 7) + 'px';
+    popup.dataset.above = String(upwards);
+  }
+
+  function schedulePosition(event) {
+    if (popup.hidden || repositionFrame || (event?.target instanceof Node && popup.contains(event.target))) return;
+    repositionFrame = requestAnimationFrame(position);
+  }
+
+  function close() {
+    popup.hidden = true;
+    picking = false;
+    token = null;
+    rows = [];
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+    mention.setAttribute('aria-expanded', 'false');
+  }
+
+  function focus() {
+    ignoreFocus = true;
+    input.focus({ preventScroll: true });
+    ignoreFocus = false;
+  }
+
+  function setText(value) {
+    input.value = value;
+    onValue?.(value);
+  }
+
+  function selectAgent(agent, emit = true) {
+    selected = agent;
+    pill.hidden = !agent;
+    pill.innerHTML = agent ? '<button type="button" class="orbit-agent-pill" aria-label="Remove @' +
+      agent.name + '">' + icon(agent.icon, 14) + '<span>@' + agent.name + '</span>' + icon('close', 12) + '</button>' : '';
+    if (emit) onAgent?.(agent?.id);
+    close();
+  }
+
+  function highlight(next, scroll = false) {
+    if (!rows.length) return;
+    index = (next + rows.length) % rows.length;
+    const options = popup.querySelectorAll('[role="option"]');
+    options.forEach((option, position) => option.setAttribute('aria-selected', String(position === index)));
+    const choice = options[index];
+    input.setAttribute('aria-activedescendant', choice.id);
+    if (scroll) choice.scrollIntoView({ block: 'nearest' });
+  }
+
+  function render(start = 0) {
+    if (input.disabled || input.readOnly || !available()) return close();
+    if (!spaces && !picking) return close();
+    const matches = picking ? AGENT_MENU.filter(item => item.name.toLowerCase().startsWith(token?.filter || '')) : [];
+    const { groups, error } = picking
+      ? { groups: [{ title: 'TurboAgents', items: matches.map(agentChoice) }], error: matches.length ? '' : 'No matching agent. Press Esc to keep typing.' }
+      : suggestions(input.value, spaces(), recentSearches(), selected, engine);
+    rows = [];
+    popup.innerHTML = groups.map(group => {
+      const history = group.title === 'Recent searches';
+      const header = '<div class="orbit-suggest-header"><span>' + group.title + '</span>' +
+        (history ? '<button type="button" data-clear-recent>Clear all</button>' : '') + '</div>';
+      const entries = group.items.map(choice => {
+        const i = rows.push(choice) - 1;
+        const id = popup.id + '-' + i;
+        return '<div class="orbit-choice-row"><button type="button" class="orbit-choice" id="' + id + '" role="option" tabindex="-1" data-choice="' + i + '">' +
+          '<span class="orbit-choice-icon">' + icon(choice.icon, 16) + '</span><span class="orbit-choice-copy"><strong>' + escape(choice.title) + '</strong>' +
+          (choice.description ? '<span>' + escape(choice.description) + '</span>' : '') + '</span>' +
+          (choice.subtitle ? '<small>' + escape(choice.subtitle) + '</small>' : '') + '</button>' +
+          (history ? '<button type="button" class="orbit-forget" data-forget="' + i + '" aria-label="Delete recent search ' + escape(choice.title) + '">' + icon('close', 15) + '</button>' : '') + '</div>';
+      }).join('');
+      return '<div role="group" aria-label="' + group.title + '">' + header + entries + '</div>';
+    }).join('') + (error ? '<p class="orbit-field-error" role="alert">' + escape(error) + '</p>' : '');
+    popup.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    input.removeAttribute('aria-activedescendant');
+    mention.setAttribute('aria-expanded', String(picking));
+    popup.scrollTop = 0;
+    position();
+    highlight(Math.min(start, rows.length - 1), start > 0);
+  }
+
+  function pick(choice) {
+    if (!choice) return;
+    if (choice.type === 'agent') {
+      if (token) setText((input.value.slice(0, token.start) + input.value.slice(token.end)).trimStart());
+      selectAgent(choice.agent);
+      focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      return;
+    }
+    if (selected && !input.value.trim()) { focus(); return; }
+    if (choose?.(choice, input.value.trim()) === false) return;
+    setText('');
+    selectAgent(undefined);
+    input.blur();
+  }
+
+  function submit() {
+    if (popup.hidden) render();
+    pick(rows[index]);
+  }
+
+  function changed() {
+    if (!available() || input.readOnly) return close();
+    const complete = takeMention(input.value);
+    if (complete && (/\s$/.test(input.value) || complete.text)) {
+      setText(complete.text);
+      selectAgent(complete.agent);
+      return;
+    }
+    token = mentionAt(input.value, input.selectionStart);
+    picking = Boolean(token);
+    render();
+  }
+
+  input.addEventListener('input', event => { if (!event.isComposing) changed(); }, options);
+  input.addEventListener('focus', () => {
+    if (!ignoreFocus && spaces) render();
+  }, options);
+  input.addEventListener('click', () => {
+    if (popup.hidden && spaces && !selected) render();
+  }, options);
+  input.addEventListener('keydown', event => {
+    if (event.isComposing || event.defaultPrevented || !available()) return;
+    if (event.key === 'Backspace' && !input.value && selected) {
+      event.preventDefault();
+      selectAgent(undefined);
+      return;
+    }
+    if (event.key === 'Escape' && !popup.hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      return;
+    }
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      if (popup.hidden && !spaces) return;
+      event.preventDefault();
+      if (popup.hidden) render();
+      else highlight(index + (event.key === 'ArrowUp' ? -1 : 1), true);
+    } else if (event.key === 'Enter' && !event.shiftKey && (spaces || picking)) {
+      event.preventDefault();
+      event.stopPropagation();
+      submit();
+    } else if (event.key === 'Delete' && event.shiftKey && rows[index]?.type === 'recent') {
+      event.preventDefault();
+      forget(rows[index].title);
+    }
+  }, options);
+  if (spaces) form.addEventListener('submit', event => { event.preventDefault(); submit(); }, options);
+  mention.addEventListener('click', () => {
+    if (!available()) return;
+    focus();
+    if (picking) return close();
+    token = mentionAt(input.value, input.selectionStart);
+    picking = true;
+    render();
+  }, options);
+  pill.addEventListener('click', () => { selectAgent(undefined); focus(); }, options);
+
+  function forget(value) {
+    if (!value) clearSourceCache();
+    if (!deleteSearch(value)) notify('Unable to update recent searches in this browser.', 'error');
+    focus();
+    render(value ? index : 0);
+  }
+  popup.addEventListener('mousedown', event => event.preventDefault(), options);
+  popup.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.hasAttribute('data-clear-recent')) forget();
+    else if (button.hasAttribute('data-forget')) forget(rows[Number(button.dataset.forget)]?.title);
+    else pick(rows[Number(button.dataset.choice)]);
+  }, options);
+  const dismiss = event => {
+    if (!popup.hidden && !form.contains(event.target) && !popup.contains(event.target)) close();
+  };
+  document.addEventListener('pointerdown', dismiss, options);
+  document.addEventListener('focusin', dismiss, options);
+  window.addEventListener('blur', close, options);
+  window.addEventListener('resize', schedulePosition, options);
+  window.addEventListener('scroll', schedulePosition, { ...options, capture: true, passive: true });
+  window.visualViewport?.addEventListener('resize', schedulePosition, options);
+  window.visualViewport?.addEventListener('scroll', schedulePosition, options);
+  const observer = new ResizeObserver(schedulePosition);
+  observer.observe(form);
+  return {
+    get agent() { return selected?.id; },
+    setAgent(id) { selectAgent(agentById(id), false); },
+    focus() { focus(); input.select(); render(); },
+    close,
+    dispose() {
+      observer.disconnect();
+      cancelAnimationFrame(repositionFrame);
+      listeners.abort();
+      popup.remove();
+    },
+  };
+}

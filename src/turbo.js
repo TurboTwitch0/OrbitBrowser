@@ -8,7 +8,12 @@ import { createTurboLite, getTurboLiteOfflineStatus, TURBO_LITE_MODEL_DOWNLOAD_M
 import { TURBO_TOOLS, runTurboTool, detectTurboToolCommand, answerTurboCalculation } from './turbo-tools.js';
 import { AGENTS, agentSystemPrompt } from './turbo-agents.js';
 import { getTurboProviders, streamTurboCloud } from './turbo-cloud.js';
-import { REFERENCE_ATTRIBUTION, bestReferencePassage, searchReferences } from './turbo-search.js';
+import { REFERENCE_ATTRIBUTION, bestReferencePassage } from './turbo-search.js';
+import { streamSources } from './online.js';
+import { rememberSearch } from './intent.js';
+import { agentControls, bindSearchField } from './search-field.js';
+import { workspaceRequest } from './workspace-answers.js';
+import { copyAnswer } from './copy-answer.js';
 import { buildLocalContext, searchFollowupQuery } from './turbo-context.js';
 import { planTurboAction, planTurboComputerAction } from './turbo-actions.js';
 import { renderTurboScreen, bindTurboScreen } from './turbo-screen.js';
@@ -314,6 +319,7 @@ export function mountTurbo(root, {
         <section id="turbo-computer-action" aria-label="Computer action review" hidden></section>
         <form class="turbo-compose" aria-label="Send a message">
           <label for="turbo-input" class="turbo-sr-only">Message</label>
+          ${agentControls()}<span data-agent-pill hidden></span>
           <textarea id="turbo-input" rows="2" maxlength="1200" placeholder="Ask for an app, or enter an app name"></textarea>
           <button type="submit" id="turbo-send" aria-label="Send message">${icon('right', 19)}</button>
         </form>
@@ -442,6 +448,11 @@ export function mountTurbo(root, {
   }
 
   recallDraft();
+  const canMention = () => !thread()?.private && agent() !== ACTIONS && !pending;
+  const mentions = bindSearchField(query('.turbo-compose'), {
+    available: canMention, onValue: rememberDraft,
+  });
+  let mentionDraft;
 
   function persist() {
     if (thread()?.private) return;
@@ -484,7 +495,9 @@ export function mountTurbo(root, {
         ${active.agent === SEARCH && message.role === 'assistant' ? renderSearchReply(message, transcript[index - 1]) : `<p>${escape(message.text)}</p>`}
         ${message.apps?.length ? `<div class="turbo-result-apps">${message.apps.map(id => catalogById.get(id)).filter(Boolean).map(appCard).join('')}</div>` : ''}
         ${message.directory ? '<button type="button" class="turbo-apps-trigger" data-open-directory>Browse all apps</button>' : ''}
-        ${active.agent === ACTIONS && message.role === 'assistant' ? renderPlannedAction(message) : ''}</div>
+        ${active.agent === ACTIONS && message.role === 'assistant' ? renderPlannedAction(message) : ''}
+        ${!active.private && active.agent !== ACTIONS && active.agent !== 'discover' && message.role === 'assistant'
+          ? answerActions(index, message.references?.length) : ''}</div>
       </article>`).join('')}${streaming ? `<article class="turbo-message" data-role="assistant" aria-busy="true"><span class="turbo-message-icon" aria-hidden="true">${streaming.mode === SEARCH ? icon('search', 15) : '✦'}</span><div class="turbo-message-content"><strong>${streaming.mode === SEARCH ? 'Search in progress' : 'Reply in progress'}</strong><p id="turbo-stream"${streaming.mode === SEARCH ? ' role="status"' : ''}></p></div></article>` : ''}</div>`;
     if (streaming) {
       query('#turbo-stream').textContent = streaming.text || (streaming.mode === SEARCH ? 'Looking up reference articles…' : 'Thinking…');
@@ -498,6 +511,39 @@ export function mountTurbo(root, {
       }
     }
     if (scrollToEnd) scroll.scrollTop = scroll.scrollHeight;
+  }
+
+  function answerActions(index, hasSources) {
+    return `<div class="or-answer-actions" data-answer-index="${index}">
+      <button type="button" data-reply="copy">${icon('copy', 15)}Copy</button>
+      <button type="button" data-reply="save">${icon('note', 15)}Save to Notes/Canvas</button>
+      ${hasSources ? '<button type="button" data-reply="open">Open sources in tabs</button>' : ''}
+      <button type="button" data-reply="summarize">${hasSources ? 'Summarize these sources' : 'Summarize this answer'}</button>
+    </div>`;
+  }
+
+  function useReply(button) {
+    const threadData = thread();
+    const index = Number(button.closest('[data-answer-index]').dataset.answerIndex);
+    const reply = threadData?.messages[index];
+    if (threadData?.private || reply?.role !== 'assistant') return;
+    const question = threadData.messages[index - 1]?.text || 'Turbo AI answer';
+    const sources = reply.references || [];
+    const quote = bestReferencePassage(question, reply.searchQuery || question, sources)?.quote;
+    const text = quote || reply.text;
+    switch (button.dataset.reply) {
+      case 'copy': void copyAnswer(text, notify); break;
+      case 'open': navigation.openSources?.(sources); break;
+      case 'save':
+        if (navigation.saveAnswer?.(question, text, sources)) {
+          button.textContent = 'Saved';
+          button.disabled = true;
+        }
+        break;
+      case 'summarize':
+        navigation.summarize?.({ text, sources });
+        break;
+    }
   }
 
   function renderSearchReply(message, question) {
@@ -540,6 +586,12 @@ export function mountTurbo(root, {
     query('#turbo-search').setAttribute('aria-pressed', String(search));
     const actions = agent() === ACTIONS;
     const privateChat = thread()?.private === true;
+    query('.turbo-compose [data-mention]').hidden = privateChat || actions;
+    query('.turbo-compose [data-mention]').disabled = Boolean(pending);
+    if (mentionDraft !== draftKey() || !canMention()) {
+      mentions.setAgent(null);
+      mentionDraft = draftKey();
+    }
     const privateSource = thread()?.source || 'screen';
     query('.turbo-private-chat').hidden = !privateChat;
     query('.turbo-private-chat strong').textContent = `Private ${privateSource} chat`;
@@ -946,6 +998,14 @@ export function mountTurbo(root, {
     }
     const text = input.value.trim();
     if (!text) return;
+    const route = mentions.agent || (workspaceRequest(text) ? 'tabs' : null);
+    if (route && canMention() && navigation.ask) {
+      rememberDraft('');
+      input.value = '';
+      mentions.setAgent(null);
+      navigation.ask(text, route);
+      return;
+    }
     const tool = agent() === ACTIONS ? null : detectTurboToolCommand(text);
     if (tool) {
       if (displayTool(tool.id, tool.input, true)) {
@@ -1031,12 +1091,25 @@ export function mountTurbo(root, {
     let searchQuery = text;
     try {
       searchQuery = searchFollowupQuery(text, item.messages);
-      const references = safeReferences(await searchReferences(searchQuery, { signal: request.controller.signal }));
+      const display = message => {
+        if (disposed || request.controller.signal.aborted || state.active !== item.id) return;
+        request.text = message;
+        const output = query('#turbo-stream');
+        if (output) output.textContent = message;
+      };
+      const references = safeReferences(await streamSources(searchQuery, {
+        signal: request.controller.signal, onStep: display,
+        onSources: rows => {
+          const best = bestReferencePassage(text, searchQuery, rows);
+          display(best?.quote || rows.map(row => row.title).join(' · '));
+        },
+      }));
       if (disposed || request.controller.signal.aborted) return;
       const resultText = references.length
         ? `Found ${references.length} Wikipedia ${references.length === 1 ? 'article' : 'articles'}.`
         : 'No results on Wikipedia. Try a shorter topic or search the wider web.';
       announcement = resultText;
+      rememberSearch(text, 'research');
       rememberDraft('', previousDraftKey);
       saveMessage(item, { role: 'user', text }, { role: 'assistant', text: resultText, references, searchQuery });
     } catch (error) {
@@ -1127,6 +1200,7 @@ export function mountTurbo(root, {
   hub.addEventListener('click', event => {
     const action = event.target.closest('button');
     if (!action) return;
+    if (action.dataset.reply) return useReply(action);
     if (action.id === 'turbo-new') beginChat();
     else if (action.id === 'turbo-screen') screen.open();
     else if (action.id === 'turbo-computer') computer.open();
@@ -1294,6 +1368,7 @@ export function mountTurbo(root, {
     }
   }, options);
   input.addEventListener('keydown', event => {
+    if (event.defaultPrevented) return;
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       void sendMessage();
@@ -1311,6 +1386,7 @@ export function mountTurbo(root, {
   }
   return () => {
     disposed = true;
+    mentions.dispose();
     screen.dispose();
     clearComputerAction();
     computer.close({ disconnect: true });

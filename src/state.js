@@ -17,16 +17,40 @@ export function objectFromStorage(key) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 
+const specialHosts = new Set([
+  'localhost', 'local', 'localdomain', 'internal', 'intranet', 'corp', 'lan', 'home',
+  'arpa', 'alt', 'onion', 'invalid', 'test', 'example',
+]);
+
 export function parseWebAddress(value) {
-  const address = value.trim();
+  if (typeof value !== 'string' || value.length > 2048 || /[\p{Cc}\p{Cf}\\]/u.test(value)) return null;
+  const address = value.trim().replace(/^\/\//, 'https://');
   if (!address || /\s/.test(address)) return null;
   const scheme = /^https?:\/\//i.test(address);
-  const bareHost = /^(?:localhost|(?:[\w-]+\.)+[\p{L}\p{N}-]{2,}|(?:\d{1,3}\.){3}\d{1,3}|\[[a-f0-9:]+\])(?=[:/?#]|$)/iu;
-  if (!scheme && !bareHost.test(address)) return null;
+  if (!scheme && !/^(?:localhost|(?:[\p{L}\p{N}-]+\.)+[\p{L}\p{N}-]{1,63}\.?|\[[a-f0-9:]+\])(?=[:/?#]|$)/iu.test(address)) return null;
+  if (!/^[^/?#@]+(?:[/?#]|$)/.test(address.replace(/^https?:\/\//i, ''))) return null;
   try {
-    const url = new URL(scheme ? address : `https://${address}`);
-    return url.hostname && !url.username && !url.password ? url : null;
+    const url = new URL(scheme ? address : 'https://' + address);
+    url.hostname = url.hostname.replace(/\.$/, '');
+    return url.hostname && !url.username && !url.password && url.href.length <= 2048 ? url : null;
   } catch {
     return null;
   }
+}
+
+// The UI and reader share this grammar. The reader also checks all DNS answers at connect time.
+export function publicAddress(value) {
+  const url = parseWebAddress(value);
+  if (!url || url.protocol !== 'https:' || url.port || url.hostname.length > 253) return null;
+  const labels = url.hostname.split('.');
+  const tld = labels.at(-1);
+  if (labels.length < 2 || specialHosts.has(tld) || !/^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/.test(tld)) return null;
+  return labels.every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) ? url : null;
+}
+
+export function addressIntent(input) {
+  const text = input.trim().replace(/^(?:open|visit|go to)\s+/i, '');
+  const url = publicAddress(text);
+  const looksLikeUrl = /^(?:[a-z][\w+.-]*:\/\/|https?:|data:|javascript:|vbscript:|file:|about:|blob:|mailto:|www\.|\/\/|localhost(?:[:/?#]|$)|\[[a-f0-9:]+\]|[^\s/?#]+\.[^\s/?#]+(?:[/?#]|$))/i.test(text);
+  return { url, invalid: !url && looksLikeUrl };
 }

@@ -1,17 +1,13 @@
-import React, { useState } from 'react';
+import React, { Component, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { icon } from './icons.js';
-import { parseWebAddress } from './state.js';
+import { publicAddress } from './state.js';
+import { currentSource } from './browser-tabs.js';
+import { getReaderPage } from './online.js';
 import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
 import './orbit-remote.css';
 
 const MAX_ADDRESS = 2048;
 const external = { target: '_blank', rel: 'noopener noreferrer' };
-
-function secureAddress(value) {
-  if (typeof value !== 'string' || value.length > MAX_ADDRESS) return null;
-  const url = parseWebAddress(value);
-  return url?.protocol === 'https:' ? url : null;
-}
 
 function Icon({ name, size = 16 }) {
   return <span className="orbit-remote-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon(name, size) }} />;
@@ -32,8 +28,8 @@ function AddressBar({ source, onNavigate, onBack, onForward, canBack, canForward
 
   function navigate(event) {
     event.preventDefault();
-    const next = secureAddress(draft);
-    if (!next || next.href !== source?.href && onNavigate(next.href) === false) {
+    const next = publicAddress(draft);
+    if (!next || onNavigate(next.href) === false) {
       setInvalid(true);
       return;
     }
@@ -72,19 +68,23 @@ function AddressBar({ source, onNavigate, onBack, onForward, canBack, canForward
           <Icon name="right" />
         </button>
       </form>
-      {invalid && <p id="orbit-remote-address-error" className="orbit-remote-address-error" role="alert">Enter a valid HTTPS website address.</p>}
+      {invalid && <p id="orbit-remote-address-error" className="orbit-remote-address-error" role="alert">Enter a public HTTPS website address.</p>}
     </>
   );
 }
 
-function Reader({ source, title, excerpt, hidden }) {
+function Reader({ source, title, paragraphs, excerpt, truncated, offset, onScroll }) {
   const wikipedia = source.hostname === 'wikipedia.org' || source.hostname.endsWith('.wikipedia.org');
+  const reader = useRef(null);
+  useLayoutEffect(() => { reader.current.scrollTop = offset; }, [offset]);
   return (
-    <article className="orbit-remote-reader" hidden={hidden} aria-labelledby="orbit-remote-reader-title">
+    <article ref={reader} className="orbit-remote-reader" aria-labelledby="orbit-remote-reader-title"
+      onScroll={event => onScroll(event.currentTarget.scrollTop)}>
       <div className="orbit-remote-reader-inner">
-        <span className="orbit-remote-reader-label"><Icon name="note" size={14} /> Source excerpt</span>
+        <span className="orbit-remote-reader-label"><Icon name="note" size={14} /> {excerpt ? 'Source excerpt' : 'Reader View'}</span>
         <h2 id="orbit-remote-reader-title">{title}</h2>
-        <p className="orbit-remote-excerpt">{excerpt}</p>
+        {paragraphs.map((paragraph, index) => <p key={index} className="orbit-remote-excerpt">{paragraph}</p>)}
+        {truncated && <p className="orbit-remote-credit">This is a shortened view. Open the original for the full page.</p>}
         {wikipedia && (
           <p className="orbit-remote-credit">
             {REFERENCE_ATTRIBUTION.notice}{' '}
@@ -96,93 +96,196 @@ function Reader({ source, title, excerpt, hidden }) {
   );
 }
 
-function RemoteDocument({ source, title, excerpt }) {
-  const [mode, setMode] = useState(excerpt ? 'reader' : 'web');
-  const [frameRequested, setFrameRequested] = useState(!excerpt);
-  const showReader = Boolean(excerpt) && mode === 'reader';
+function Recovery({ entry, message, onRetry, onReader, onSummarize, onClose }) {
+  const url = publicAddress(entry?.url);
+  return <section className="orbit-recovery" aria-label="Page recovery">
+    <div>
+      <span className="orbit-recovery-mark"><Icon name="globe" size={24} /></span>
+      <h2>{url?.hostname || 'This page'} couldn’t open here</h2>
+      <p role="alert">{message}</p>
+      <div className="orbit-recovery-actions">
+        <button type="button" onClick={onRetry}><Icon name="refresh" /> Retry</button>
+        {url && <>
+          <button type="button" onClick={onReader}><Icon name="note" /> Open in Reader View</button>
+          <button type="button" onClick={() => onSummarize(entry)}><Icon name="sparkles" /> Summarize with Turbo AI</button>
+          <a href={url.href} title="Open on my device" {...external}><Icon name="diagonal" /> Open Externally</a>
+        </>}
+        {onClose && <button type="button" onClick={onClose}>Close browser</button>}
+      </div>
+    </div>
+  </section>;
+}
 
-  function showWebPage() {
-    setFrameRequested(true);
-    setMode('web');
+// A rendering failure in one tab must leave the workspace and other tabs available.
+export class BrowserBoundary extends Component {
+  state = { failed: false, reader: false, attempt: 0 };
+  static getDerivedStateFromError() { return { failed: true }; }
+  recover(reader) {
+    this.setState(state => ({ failed: false, reader, attempt: state.attempt + 1 }));
+  }
+  render() {
+    const { entry, onSummarize, onClose, children } = this.props;
+    if (this.state.failed) return <Recovery entry={entry} message="The page viewer stopped unexpectedly."
+      onRetry={() => this.recover(false)} onReader={() => this.recover(true)} onSummarize={onSummarize} onClose={onClose} />;
+    return children(this.state.reader, this.state.attempt);
+  }
+}
+
+function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restore }) {
+  const excerpt = entry.excerpt;
+  const [previous] = useState(() => {
+    const record = restore();
+    return record?.url === source.href ? record : null;
+  });
+  const [target, setTarget] = useState(readerOnly ? 'reader' : previous?.mode || (excerpt ? 'excerpt' : 'web'));
+  const [attempt, setAttempt] = useState(0);
+  // Only reader text can resume from memory. Always check the site again before a new embed.
+  const [page, setPage] = useState(() => target === 'reader' ? previous?.page ?? null : null);
+  const [error, setError] = useState('');
+  const [loaded, setLoaded] = useState(false);
+  const url = source.href;
+  const title = page?.title || entry.title || source.hostname;
+  const hasText = Boolean(page?.paragraphs.length);
+  const reader = target !== 'web';
+  const blocked = !reader && Boolean(page?.blockedBy);
+  const message = error || (blocked ? 'This site blocks embedded pages. You can read the public text or open the original.' :
+    target === 'reader' && page && !hasText ? 'This page has no readable public text. It may require JavaScript or sign-in.' : '');
+  const frame = !reader && page && !message;
+  const summarySource = hasText ? { ...entry, title, paragraphs: page.paragraphs } : entry;
+
+  useEffect(() => {
+    if (target === 'excerpt' || page) return;
+    const controller = new AbortController();
+    getReaderPage(url, controller.signal).then(data => {
+      if (controller.signal.aborted) return;
+      setPage(data);
+      onPage(data, target);
+    }).catch(reason => {
+      if (controller.signal.aborted) return;
+      setError(reason.name === 'TimeoutError' ? 'The site took too long to respond.' :
+        reason instanceof TypeError ? 'The site could not be reached. Check your connection and try again.' : reason.message);
+    });
+    return () => controller.abort();
+  }, [url, target, page, attempt]);
+
+  useEffect(() => {
+    if (!frame) return;
+    const timer = !loaded && setTimeout(() => setError('This page took too long to open.'), 12000);
+    function violation(event) {
+      if (event.disposition === 'report' || !['frame-src', 'child-src', 'frame-ancestors'].includes(event.effectiveDirective)) return;
+      if (!event.blockedURI || event.blockedURI.startsWith(source.origin)) setError('The site’s security policy prevents this page from opening here.');
+    }
+    document.addEventListener('securitypolicyviolation', violation);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('securitypolicyviolation', violation);
+    };
+  }, [frame, loaded, source.origin]);
+
+  function changeView(next, refresh = false) {
+    setError('');
+    setLoaded(false);
+    const reset = refresh || (next === 'web' && page && page === previous?.page);
+    if (reset) setPage(null);
+    onPage(reset ? null : page, next);
+    setTarget(next);
+    setAttempt(count => count + 1);
   }
 
-  return (
-    <>
-      {excerpt && (
-        <div className="orbit-remote-mode-row" role="group" aria-label="Source view">
-          <button type="button" aria-pressed={showReader} onClick={() => setMode('reader')}>
-            <Icon name="note" size={14} /> Reader
-          </button>
-          <button type="button" aria-pressed={!showReader} onClick={showWebPage}>
-            <Icon name="globe" size={14} /> Web page
-          </button>
-        </div>
-      )}
-      <div className="orbit-remote-document">
-        {excerpt && <Reader source={source} title={title} excerpt={excerpt} hidden={!showReader} />}
-        {(frameRequested || !showReader) && (
-          <iframe
-            key={source.href}
-            className="orbit-remote-frame"
-            title={`Source page: ${title}`}
-            src={source.href}
-            sandbox="allow-scripts allow-forms"
-            referrerPolicy="no-referrer"
-            allow="camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-read 'none'; clipboard-write 'none'; payment 'none'"
-            hidden={showReader}
-          />
-        )}
-      </div>
-      <footer className="orbit-remote-footer">
-        <p>{showReader ? source.hostname : 'If this site blocks embedding, open the original.'}</p>
-        <a href={source.href} className="orbit-remote-original" {...external}>
-          Open original <Icon name="diagonal" size={14} />
-        </a>
-      </footer>
-    </>
-  );
+  function read() {
+    if (target !== 'excerpt' && !hasText && excerpt) changeView('excerpt');
+    else changeView('reader', !hasText);
+  }
+
+  const waiting = !message && target !== 'excerpt' && (!page || !reader && !loaded);
+  return <>
+    <div className="orbit-remote-mode-row" role="group" aria-label="Source view">
+      <button type="button" aria-pressed={reader} onClick={read}>
+        <Icon name="note" size={14} /> Reader
+      </button>
+      <button type="button" aria-pressed={!reader} onClick={() => changeView('web', Boolean(message))}>
+        <Icon name="globe" size={14} /> Web page
+      </button>
+      {!message && <button type="button" className="orbit-summarize" onClick={() => onSummarize(summarySource)}>
+        <Icon name="sparkles" size={14} /> Summarize
+      </button>}
+    </div>
+    <div className="orbit-remote-document">
+      {message && <Recovery entry={summarySource} message={message} onSummarize={onSummarize}
+        onRetry={() => changeView('web', true)} onReader={read} />}
+      {waiting && <div className="orbit-remote-loading" role="status"><Icon name="orbit" size={28} />
+        {reader ? 'Preparing Reader View…' : 'Opening ' + source.hostname + '…'}</div>}
+      {!message && reader && !waiting && <Reader source={source} title={title}
+        excerpt={target === 'excerpt'} paragraphs={target === 'excerpt' ? [excerpt] : page.paragraphs}
+        offset={!attempt && previous?.mode === target ? previous.scrollTop : 0}
+        onScroll={top => onPage(page, target, top)}
+        truncated={page?.truncated} />}
+      {frame && <iframe key={attempt} className="orbit-remote-frame" title={'Source page: ' + title}
+        src={url} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"
+        allow="camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-read 'none'; clipboard-write 'none'; payment 'none'"
+        onLoad={() => setLoaded(true)} onError={() => setError('The browser could not load this page.')} />}
+    </div>
+    {!message && <footer className="orbit-remote-footer">
+      <p>{source.hostname}</p>
+      {target === 'excerpt' && <button type="button" className="orbit-remote-original" onClick={() => changeView('reader')}>Full Reader View</button>}
+      <a href={url} className="orbit-remote-original" {...external}>
+        Open Externally <Icon name="diagonal" size={14} />
+      </a>
+    </footer>}
+  </>;
+}
+
+function SourceTabs({ tabs, activeId, onSelect, onRemove }) {
+  const current = useRef(null);
+  useEffect(() => {
+    current.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [activeId]);
+  return <nav className="orbit-source-tabs" aria-label="Open source tabs">
+    {tabs.map(tab => {
+      const selected = tab.id === activeId;
+      const title = currentSource(tab).title;
+      return <div key={tab.id} className="orbit-source-tab" data-active={selected} ref={selected ? current : null}>
+        <button type="button" aria-current={selected ? 'page' : undefined} title={title} onClick={() => onSelect(tab.id)}>
+          <Icon name="globe" size={14} /><span>{title}</span>
+        </button>
+        <button type="button" aria-label={'Close tab ' + title} onClick={() => onRemove(tab.id)}><Icon name="close" size={14} /></button>
+      </div>;
+    })}
+  </nav>;
 }
 
 export function RemoteView({
-  entry, onNavigate, onBack, onForward, canBack, canForward, onSwap, onExpand, onClose, expanded
+  dock, onSelect, onRemove, onNavigate, onBack, onForward, onSwap, onExpand, onClose, onSummarize, onPage, restorePage
 }) {
-  const source = secureAddress(entry?.url);
-  const title = typeof entry?.title === 'string' ? entry.title.trim().slice(0, 300) || source?.hostname : source?.hostname;
-  const excerpt = typeof entry?.excerpt === 'string' ? entry.excerpt.trim() : '';
-  const key = source?.href ?? '';
+  const tab = dock.tabs.find(tab => tab.id === dock.activeId);
+  const entry = currentSource(tab);
+  const source = publicAddress(entry?.url);
+  const [reload, setReload] = useState(0);
+  const key = tab?.id + ':' + tab?.index + ':' + source?.href;
+  function navigate(value) {
+    if (value === source?.href) {
+      onPage(tab.id, entry.url, null, 'web');
+      setReload(count => count + 1);
+    }
+    else return onNavigate(value);
+  }
 
-  return (
-    <aside id="orbit-remote-view" className="orbit-remote" aria-label="Source browser">
-      <header className="orbit-remote-header">
-        <span className="orbit-remote-name"><Icon name="globe" /> Source browser</span>
-        <div className="orbit-remote-layout" role="group" aria-label="Browser pane layout">
-          <Control label="Swap panes" onClick={onSwap}>
-            <span className="orbit-remote-swap" aria-hidden="true">⇆</span>
-          </Control>
-          <Control label={expanded ? 'Restore split view' : 'Expand browser'} iconName={expanded ? 'canvas' : 'diagonal'} onClick={onExpand} />
-          <Control label="Close browser" iconName="close" onClick={onClose} />
-        </div>
-      </header>
-      <AddressBar
-        key={`address:${key}`}
-        source={source}
-        onNavigate={onNavigate}
-        onBack={onBack}
-        onForward={onForward}
-        canBack={canBack}
-        canForward={canForward}
-      />
-      {source ? (
-        <RemoteDocument key={`document:${key}`} source={source} title={title} excerpt={excerpt} />
-      ) : (
-        <div className="orbit-remote-empty">
-          <Icon name="globe" size={22} />
-          <h2>Open a source</h2>
-          <p>Choose a citation in TurboAgents or enter an HTTPS address.</p>
-        </div>
-      )}
-    </aside>
-  );
+  return <aside id="orbit-remote-view" className="orbit-remote" aria-label="Source browser">
+    <header className="orbit-remote-header">
+      <span className="orbit-remote-name"><Icon name="globe" /> Source browser</span>
+      <div className="orbit-remote-layout" role="group" aria-label="Browser pane layout">
+        <Control label="Swap panes" onClick={onSwap}><span className="orbit-remote-swap" aria-hidden="true">⇆</span></Control>
+        <Control label={dock.expanded ? 'Restore split view' : 'Expand browser'} iconName={dock.expanded ? 'canvas' : 'diagonal'} onClick={onExpand} />
+        <Control label="Close browser" iconName="close" onClick={onClose} />
+      </div>
+    </header>
+    <SourceTabs tabs={dock.tabs} activeId={dock.activeId} onSelect={onSelect} onRemove={onRemove} />
+    <AddressBar key={key} source={source} onNavigate={navigate} onBack={onBack} onForward={onForward}
+      canBack={tab?.index > 0} canForward={tab?.index < tab?.entries.length - 1} />
+    {source && <BrowserBoundary key={key + ':' + reload} entry={entry} onSummarize={onSummarize} onClose={onClose}>
+      {(readerOnly, attempt) => <RemoteDocument key={attempt} entry={entry} source={source} readerOnly={readerOnly}
+        onSummarize={onSummarize} restore={() => attempt ? null : restorePage(tab.id)}
+        onPage={(page, mode, offset) => onPage(tab.id, entry.url, page, mode, offset)} />}
+    </BrowserBoundary>}
+  </aside>;
 }
-
-export default RemoteView;

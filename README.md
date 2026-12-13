@@ -1,22 +1,46 @@
 # Orbit Browser
 
-Orbit is a browser workspace with Home, Study, and Workshop spaces. Save websites as tabs, filter tabs in the sidebar, and drag them into place on the canvas. You can also edit journal entries, change the study plan, save library readings, and keep notes on the idea board. The address bar opens web searches and websites in your regular browser.
+Orbit is a browser workspace with Home, Study, and Workshop spaces. Save websites as tabs, filter tabs in the sidebar, and drag them into place on the canvas. You can also edit journal entries, change the study plan, save library readings, and keep notes on the idea board. The address bar and home search field open results inside Orbit.
 
-[Open OrbitBrowser](https://orbitcloudbrowser.vercel.app/orbitbrowser/)
+[Open Orbit Browser](https://orbitcloudbrowser.vercel.app/)
 
 The app stores workspace data and settings in this browser. The ambient background follows your device's reduced motion setting and can be turned off in Workspace settings. Focus radio generates audio on the device and starts when you press Play.
 
+## Search and open tabs
+
+Start typing in either search field. **Ctrl K** or **⌘ K** focuses the address bar. Use **↑** and **↓** to move through grouped suggestions, **Enter** to choose, and **Esc** to dismiss. Enter a public domain such as `example.com`, an open tab title, a Space name, a question, or a topic. Orbit supplies HTTPS for a bare domain. The website menu also lets you save the link in the current Space.
+
+Choose **Search with sources** for a reference answer, **Ask Turbo AI** for a question, or the Google or DuckDuckGo option for a wider search in an Orbit tab. You can change that provider in Workspace settings.
+
+Recent public queries are kept locally, up to 20. Hover over a recent item and choose **×**, use **Shift Delete** on the selected item, or tap the delete control on a touchscreen. **Clear all** removes recent suggestions from both fields. Dashboard conversations, saved notes and browser tabs are separate.
+
+The source browser has independent tab histories. Drag the divider or use its arrow keys to resize the workspace. The layout controls swap, expand or hide the pane. **Resume browser** restores it. On narrow screens the panes stack and scroll independently.
+
+Before embedding a site, Orbit checks its public response, including redirects. Sites can block embedding with X-Frame-Options or CSP. On a failed page, choose **Retry**, **Open in Reader View**, **Summarize with Turbo AI** or **Open Externally**. Reader View shows public text and keeps site code out of the workspace. A sign-in page, verification screen or site that builds its content entirely with JavaScript may have no readable article. Use **Open Externally** to continue on the original website. You can also switch to **Reader** if a browser reports a blank frame as loaded.
+
 ## Orbit AI Dashboard
 
-Open [Orbit AI Dashboard](https://orbitcloudbrowser.vercel.app/#orbit-dashboard) or choose **Search or go anywhere** from Orbit Today. **TurboStocks** reads daily closes and trading history for a ticker from Yahoo Finance. It shows related company headlines when the feed provides them, with links for news and filings. **OrbitStudy** builds notes and active-recall cards from cited reference passages. **TurboBrowser** looks up public sources, including Wikipedia, Hacker News for recent technology stories, and Crossref for academic references.
+Open [Ask Turbo AI](https://orbitcloudbrowser.vercel.app/#orbit-dashboard) or choose **Search with sources** on Orbit Today. Type **@** or use the **@** button in a search or AI field. Pick an agent and type a prompt. Click the pill or press Backspace in an empty field to remove it.
 
-Use **Browse Web → Off** to send dashboard questions to the on-device model. A cached model can load offline. The first setup requires an explicit download, and simple calculations work immediately. **Auto** sends the search topic to the relevant public source and opens the selected source in the dock.
+| Agent | What it does | Example |
+| --- | --- | --- |
+| @Research | Streams public references and shows the passages used | What is a lunar eclipse? |
+| @Summarize | Selects important sentences from a page, a previous answer or pasted text | Summarize this page |
+| @Code | Looks up MDN Web Docs or uses the loaded local model for code questions | Array.map |
+| @Study | Creates cited study notes and questions with answers you can reveal | Photosynthesis |
+| @TabManager | Locates tabs and notes in the current or named Spaces on this device | Find notes in Study |
 
-Drag the divider or use its arrow keys to resize the workspace. The source browser has address history, swap, expand, and close controls. **Resume browser** reopens the session. Source history, split settings, and dashboard conversations are stored in this browser. On narrow screens the two panes stack and scroll independently. The pane renders source readers and sandboxed website embeds. Sites that block embedding still provide an **Open original** link.
+Try **Summarize my open tabs** to list workspace tabs and open sources by Space. Open a match to jump to it. The current Space, tab and note contents stay on the device for these lookups. Only pages already read in Orbit can contribute their public text. The browser cannot read the contents of other browser windows or signed-in frames.
+
+**Copy** copies an answer. **Save to Notes/Canvas** creates an editable tab in the Space where you asked the question and places it on the Canvas. **Open sources in tabs** opens the cited pages as Orbit tabs. Select a follow-up chip to keep exploring. **Stop** cancels a request and restores the prompt.
+
+With **Browse Web** set to **Auto**, public topics go to the appropriate source. Wikipedia supplies reference passages, MDN supplies developer documentation, Hacker News supplies recent technology stories and Crossref supplies scholarly results. TurboStocks shows daily closes and historical data from Yahoo Finance. Reference answers show excerpts as the sources arrive. Short, repeated lookups can reuse results for one minute.
+
+Select **Browse Web → Off** to use only the on-device model for general questions. Initial setup requires choosing **Load local model** and downloading about 162 MB. Later loads can use the saved files. Replies stream from the local worker. Calculations, tab lookups and summaries of available text work without downloading the model. No hosted model key is needed for these features.
 
 ## TurboAgents
 
-Open **TurboAgents** from Orbit Today, find it with the command palette, or visit `/orbitbrowser/` in a production build. App Finder searches the 38-project TurboUniverse catalog and supports follow-up requests about its results. The directory also includes TurboUniverse AI Studio and an independent PrometAI link. It opens each app at its original destination. OrbitBrowser does not send conversations to these apps or access their accounts.
+Open **TurboAgents** from Orbit Today, find it in the address bar, or visit `/orbitbrowser/` in a production build. App Finder searches the 38-project TurboUniverse catalog and supports follow-up requests about its results. The directory also includes TurboUniverse AI Studio and an independent PrometAI link. It opens each app at its original destination. OrbitBrowser does not send conversations to these apps or access their accounts.
 
 **Search** looks up reference articles without a model, sign-in, or API key. Select **Search with sources** from Orbit Today or open `/orbitbrowser/#turbo-search` and type a question. OrbitBrowser highlights a relevant passage when it finds one and shows its source. For follow-up questions that refer back to a topic, OrbitBrowser includes the earlier topic in the query to Wikipedia. **Search the wider web** uses your configured search engine. Looking up new articles requires internet access. You can reopen prior results from this browser's history while offline.
 
@@ -53,7 +77,17 @@ ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci
 npm run dev
 ```
 
-Open the address shown by Vite. Use Ctrl or Command + K to find a tab or open a web search, and Ctrl or Command + Shift + K to open the canvas.
+Open the address shown by Vite. Use Ctrl or Command + Shift + K to open the canvas. The Vite development and preview servers mount the same reader and reference functions as Vercel.
+
+## Verification
+
+```sh
+npm test
+npx playwright install chromium
+npm run test:browser
+```
+
+The browser suite starts an isolated local Vite server and uses deterministic web responses. If Chromium is already installed, set `CHROMIUM_EXECUTABLE_PATH` to its executable instead of downloading another copy. The tests exercise blocked pages, an injected rendering exception, timeouts, late responses, agent selection, cancellation, saving notes, history deletion and reduced motion.
 
 ## Build and host
 
@@ -62,4 +96,8 @@ npm run build
 npm run preview
 ```
 
-The build output is in `dist/`. The repository includes Vercel settings for the Vite build.
+The build output is in `dist/`. Deploy the repository root with its `vercel.json`, including the Node functions in `api/`. A static-only upload omits the reader and streaming endpoints.
+
+- `POST /api/orbit-reader` receives the public HTTPS address without its fragment. It checks every DNS result, connects to a validated IP using the original TLS hostname and validates each redirect. It never sends browser credentials. It accepts public HTML or plain text and returns text, title and embedding policy only. The reader limits each fetch to 1.2 MB, four redirects and 24,000 output characters.
+- `POST /api/orbit-sources` accepts a public topic and a reference or code lookup. It returns newline-delimited JSON progress and source records, up to five results. It uses fixed provider endpoints.
+- Both functions apply same-origin browser checks, per-instance limits on work and requests per client, and request timeouts. They return non-cacheable responses. For larger deployments, enforce quotas across instances at the hosting edge.

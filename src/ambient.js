@@ -19,6 +19,7 @@ export function mountAmbient(target = document.body) {
   target.prepend(scene);
 
   const track = scene.firstElementChild;
+  const root = target.querySelector('#orbit-root') || target;
   const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
   const listeners = new AbortController();
   const passive = { passive: true, signal: listeners.signal };
@@ -26,16 +27,23 @@ export function mountAmbient(target = document.body) {
   let frame = 0;
   let x = 0;
   let y = 0;
+  let pointer;
   let previousIndex;
 
   function paint() {
     frame = 0;
     track.style.setProperty('--parallax-x', `${x.toFixed(1)}px`);
     track.style.setProperty('--parallax-y', `${y.toFixed(1)}px`);
+    if (pointer) {
+      root.style.setProperty('--cursor-x', pointer.x + 'px');
+      root.style.setProperty('--cursor-y', pointer.y + 'px');
+    }
+    root.toggleAttribute('data-cursor-glow', Boolean(pointer));
   }
 
   function resetPointer() {
     if (frame) cancelAnimationFrame(frame);
+    pointer = null;
     x = 0;
     y = 0;
     paint();
@@ -45,8 +53,9 @@ export function mountAmbient(target = document.body) {
     return mode !== 'off' && !motionPreference.matches && !document.hidden;
   }
 
-  function move(clientX, clientY) {
-    if (!enabled()) return;
+  function move({ clientX, clientY, pointerType }) {
+    if (!enabled() || pointerType === 'touch') return;
+    pointer = { x: clientX, y: clientY };
     x = Math.max(-1, Math.min(1, clientX / window.innerWidth * 2 - 1)) * 24;
     y = Math.max(-1, Math.min(1, clientY / window.innerHeight * 2 - 1)) * 18;
     if (!frame) frame = requestAnimationFrame(paint);
@@ -57,17 +66,13 @@ export function mountAmbient(target = document.body) {
     if (!enabled()) resetPointer();
   }
 
-  window.addEventListener('pointerdown', event => move(event.clientX, event.clientY), passive);
-  window.addEventListener('pointermove', event => move(event.clientX, event.clientY), passive);
+  window.addEventListener('pointerdown', move, passive);
+  window.addEventListener('pointermove', move, passive);
   window.addEventListener('pointerout', event => {
     if (!event.relatedTarget) resetPointer();
   }, passive);
-  window.addEventListener('touchmove', event => {
-    const touch = event.touches[0];
-    if (touch) move(touch.clientX, touch.clientY);
-  }, passive);
-  window.addEventListener('touchend', resetPointer, passive);
-  window.addEventListener('touchcancel', resetPointer, passive);
+  document.addEventListener('pointerleave', resetPointer, passive);
+  window.addEventListener('pointercancel', resetPointer, passive);
   window.addEventListener('blur', resetPointer, passive);
   document.addEventListener('visibilitychange', syncMotion, passive);
   motionPreference.addEventListener('change', syncMotion, passive);
@@ -97,6 +102,8 @@ export function mountAmbient(target = document.body) {
 
   function dispose() {
     resetPointer();
+    root.style.removeProperty('--cursor-x');
+    root.style.removeProperty('--cursor-y');
     listeners.abort();
     scene.remove();
     delete document.documentElement.dataset.orbitMotion;

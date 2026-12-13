@@ -1,4 +1,5 @@
 import { bestReferencePassage, searchReferences } from './turbo-search.js';
+import { addressIntent, publicAddress } from './state.js';
 
 const LABELS = { stocks: 'TurboStocks', study: 'OrbitStudy', browser: 'TurboBrowser' };
 const KNOWN_SYMBOLS = new Set('AAPL MSFT GOOGL GOOG AMZN META NVDA TSLA AMD INTC NFLX AVGO ORCL IBM ADBE CRM UBER PLTR SHOP SPOT COIN PYPL DIS NKE KO PEP JPM BAC V MA SPY QQQ DIA IWM VOO VTI ARKK BRK.B BRK-B'.split(' '));
@@ -17,15 +18,7 @@ const clean = value => typeof value === 'string' ? value.normalize('NFC').replac
 const terms = value => new Set((clean(value).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).filter(word => !['what','which','where','when','does','that','this','with','about','study','notes','learn','explain','please','from','have','their','there'].includes(word)).map(word => word.replace(/s$/, '')));
 
 function publicURL(value) {
-  if (typeof value !== 'string' || value.length > 2048 || /\s/.test(value)) return null;
-  try {
-    const url = new URL(value);
-    const host = url.hostname.toLowerCase().replace(/\.$/, '');
-    if (url.protocol !== 'https:' || url.username || url.password || !host.includes('.') ||
-        /^(?:localhost|127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host) ||
-        /\.(?:localhost|local|internal|test|invalid|example)$/.test(host) || host.includes(':')) return null;
-    return url.href;
-  } catch { return null; }
+  return typeof value === 'string' && /^https:\/\//i.test(value) ? publicAddress(value)?.href ?? null : null;
 }
 
 function contextSnapshot(context) {
@@ -64,13 +57,13 @@ function extractTickers(prompt) {
   return [...new Set(symbols)];
 }
 
-export function routeOrbitPrompt(prompt, { browse = 'auto', context } = {}) {
+export function routeOrbitPrompt(prompt, { browse = 'auto', context, workflow } = {}) {
   if (typeof prompt !== 'string' || prompt.length > 1200) throw new TypeError('Enter a question with 1,200 characters or fewer.');
   const text = clean(prompt);
   const browsing = browse === 'auto';
   const snapshot = contextSnapshot(context);
-  const direct = /^(?:(?:open|visit|go to)\s+)?(https?:\/\/\S+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?)$/i.exec(text);
-  const address = direct ? publicURL(/^https?:\/\//i.test(direct[1]) ? direct[1] : `https://${direct[1]}`) : null;
+  const destination = addressIntent(prompt);
+  const address = destination.url?.href ?? null;
   const symbols = extractTickers(text);
   const marketProxy = !symbols.length && /(?:\b(?:U\.?S\.?|United States)\s+(?:stock\s+)?market\b.*\b(?:daily|update|today)\b|\bS(?:&| and )P\s*500\b)/i.test(text);
   if (marketProxy) symbols.push('SPY');
@@ -79,11 +72,14 @@ export function routeOrbitPrompt(prompt, { browse = 'auto', context } = {}) {
   const ticker = symbols.length === 1 ? symbols[0] : !symbols.length && tickerShape(previousTicker) ? previousTicker : null;
   const finance = FINANCE.test(text) || symbols.length > 0 || Boolean(ticker);
   const learning = STUDY.test(text) || followup && context?.agent === 'study';
-  const agent = address ? 'browser' : finance ? 'stocks' : learning ? 'study' : 'browser';
+  const agent = address ? 'browser' : workflow === 'study' ? 'study' : workflow === 'research' ? 'browser'
+    : finance ? 'stocks' : learning ? 'study' : 'browser';
   let query = text.replace(/^(?:search(?: for| about)?|look up|(?:make|create)(?: me)?(?: some)? study notes(?: on| about)?|help me (?:study|learn)(?: about)?|teach me(?: about)?|explain(?: to me)?|quiz me(?: on| about)?|study(?: notes)?(?: on| about)?)\b\s*:?\s*/i, '').trim();
+  if (workflow === 'research') query = query.replace(/^research\s+(?!papers?\b)/i, '');
+  if (workflow === 'study') query = query.replace(/\s+for (?:an? |my )?(?:exam|quiz|test)[.!?]*$/i, '');
   if ((!query || followup) && snapshot.subject) query = !query || /^(?:and\s+)?tell me more[?!.]*$/i.test(query) ? snapshot.subject : `${snapshot.subject} ${query}`;
   return { agent, label: LABELS[agent], query, ticker, browse: browsing, address,
-    ...(direct && !address ? { addressBlocked: true } : {}), ...(followup ? { followup: true } : {}),
+    ...(destination.invalid ? { addressBlocked: true } : {}), ...(followup ? { followup: true } : {}),
     ...(marketProxy ? { marketProxy: true } : {}), ...(symbols.length > 1 ? { tickers: symbols } : {}) };
 }
 
@@ -141,8 +137,8 @@ function marketResult(route, input) {
 }
 
 /** Orchestrate only the supplied market adapter, trusted Wikipedia search, and optional local responder. */
-export async function dispatchOrbitPrompt(prompt, { browse = 'auto', context, signal, fetchMarket, search = searchReferences, answerLocal } = {}) {
-  const route = routeOrbitPrompt(prompt, { browse, context });
+export async function dispatchOrbitPrompt(prompt, { browse = 'auto', context, signal, fetchMarket, search = searchReferences, answerLocal, workflow } = {}) {
+  const route = routeOrbitPrompt(prompt, { browse, context, workflow });
   aborted(signal);
   if (!route.query) return unavailable(route, 'Enter a question or a single stock ticker.', 'empty');
   const snapshot = contextSnapshot(context);
@@ -177,7 +173,7 @@ export async function dispatchOrbitPrompt(prompt, { browse = 'auto', context, si
       return unavailable(route, 'The market data request could not finish. Check the ticker and try again.', 'market-unavailable');
     }
   }
-  if (route.tickers?.length > 1) return unavailable(route, 'Choose one stock ticker at a time to request its market history.', 'multiple-tickers');
+  if (route.agent === 'stocks' && route.tickers?.length > 1) return unavailable(route, 'Choose one stock ticker at a time to request its market history.', 'multiple-tickers');
   let sources = route.followup ? relevant(snapshot.references, route.query) : [];
   if (route.agent === 'study') sources = sources.filter(source => new URL(source.url).hostname === 'en.wikipedia.org');
   if (!sources.length && route.browse) {

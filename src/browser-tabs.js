@@ -1,0 +1,84 @@
+import { publicAddress } from './state.js';
+
+export const DOCK_STORAGE = 'orbit.source-browser.v1';
+const MAX_HISTORY = 24;
+const MAX_TABS = 20;
+const id = () => crypto.randomUUID();
+
+export function sourceEntry(value) {
+  const data = typeof value === 'string' ? { url: value } : value;
+  const url = publicAddress(data?.url);
+  if (!url || url.origin === globalThis.location?.origin) return null;
+  return {
+    url: url.href,
+    title: typeof data.title === 'string' && data.title.trim() ? data.title.trim().slice(0, 180) : url.hostname,
+    excerpt: typeof data.excerpt === 'string' ? data.excerpt.trim().slice(0, 1600) : '',
+  };
+}
+
+export function currentSource(tab) {
+  return tab?.entries[tab.index];
+}
+
+export function restoreDock(saved) {
+  // Earlier versions kept a single history directly on the dock.
+  const list = Array.isArray(saved?.tabs) ? saved.tabs : [saved];
+  const tabs = [];
+  for (const item of list.slice(0, MAX_TABS)) {
+    if (!Array.isArray(item?.entries)) continue;
+    const entries = item.entries.slice(-MAX_HISTORY).map(sourceEntry).filter(Boolean);
+    if (!entries.length) continue;
+    const index = Number.isInteger(item.index) ? Math.max(0, Math.min(entries.length - 1, item.index)) : entries.length - 1;
+    const validId = typeof item.id === 'string' && /^[\da-f-]{36}$/i.test(item.id) && !tabs.some(t => t.id === item.id);
+    const spaceId = ['home', 'study', 'workshop'].includes(item.spaceId) ? item.spaceId : 'home';
+    tabs.push({ id: validId ? item.id : id(), entries, index, spaceId });
+  }
+  return {
+    tabs,
+    activeId: tabs.find(tab => tab.id === saved?.activeId)?.id ?? tabs[0]?.id,
+    visible: Boolean(tabs.length && saved?.visible === true),
+    left: saved?.left === true, expanded: saved?.expanded === true,
+    width: Number.isFinite(saved?.width) ? Math.min(66, Math.max(28, saved.width)) : 46,
+  };
+}
+
+export function addSourceTabs(dock, sources, spaceId) {
+  const tabs = [...dock.tabs];
+  let first;
+  let skipped = 0;
+  for (const source of sources) {
+    const entry = sourceEntry(source);
+    if (!entry) continue;
+    let tab = tabs.find(tab => currentSource(tab).url === entry.url && tab.spaceId === spaceId);
+    if (!tab) {
+      if (tabs.length >= MAX_TABS) {
+        skipped++;
+        continue;
+      }
+      tab = { id: id(), spaceId, entries: [entry], index: 0 };
+      tabs.push(tab);
+    }
+    first ??= tab;
+  }
+  const state = first ? { ...dock, visible: true, activeId: first.id, tabs } : dock;
+  return { state, skipped };
+}
+
+export function navigateSource(dock, value) {
+  const entry = sourceEntry(value);
+  if (!entry) return dock;
+  const tabs = dock.tabs.map(tab => {
+    if (tab.id !== dock.activeId || currentSource(tab).url === entry.url) return tab;
+    const entries = [...tab.entries.slice(0, tab.index + 1), entry].slice(-MAX_HISTORY);
+    return { ...tab, entries, index: entries.length - 1 };
+  });
+  return { ...dock, tabs };
+}
+
+export function closeSourceTab(dock, tabId) {
+  const index = dock.tabs.findIndex(tab => tab.id === tabId);
+  if (index < 0) return dock;
+  const tabs = dock.tabs.filter(tab => tab.id !== tabId);
+  const activeId = dock.activeId === tabId ? (tabs[index] ?? tabs.at(-1))?.id : dock.activeId;
+  return { ...dock, tabs, activeId, visible: dock.visible && Boolean(tabs.length) };
+}

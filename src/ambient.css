@@ -129,3 +129,29 @@
     will-change: auto;
   }
 }
+
+/* Keep the gradients on one composited surface. Only its position and opacity change. */
+#orbit-root::after {
+  content: '';
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 2;
+  width: clamp(410px, 56vw, 840px);
+  aspect-ratio: 1.12;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 50% 50%, rgb(255 161 87 / .105), rgb(255 121 51 / .056) 28%, transparent 64%),
+    radial-gradient(ellipse at 42% 55%, rgb(160 100 255 / .065), transparent 58%);
+  transform: translate3d(calc(var(--cursor-x, 50vw) - 50%), calc(var(--cursor-y, 50vh) - 50%), 0);
+  opacity: 0;
+  transition: opacity .35s ease-out;
+}
+#orbit-root[data-cursor-glow]::after {
+  opacity: 1;
+  will-change: transform, opacity;
+  transition: transform .13s ease-out, opacity .26s ease-in;
+}
+:root[data-orbit-motion="off"] #orbit-root::after { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  #orbit-root::after { display: none; }
+}

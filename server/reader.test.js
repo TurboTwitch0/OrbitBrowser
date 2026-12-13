@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import test from 'node:test';
+import { extractReaderText, readPublicPage } from './reader.js';
+import { publicAddress, addressIntent } from '../src/state.js';
+import { addSourceTabs, closeSourceTab, currentSource, navigateSource, restoreDock } from '../src/browser-tabs.js';
+
+const origin = 'https://www.mozilla.org/';
+const allowed = { address: '93.184.216.34', family: 4 };
+const response = (headers = {}, html = '', statusCode = 200) =>
+  Object.assign(Readable.from([Buffer.from(html)]), { statusCode, headers: { 'content-type': 'text/html', ...headers } });
+
+test('website intent accepts normalized public hosts and rejects ambiguous or unsafe addresses', () => {
+  assert.equal(publicAddress(' mozilla.org/learn?x=1#details ').href, 'https://mozilla.org/learn?x=1#details');
+  assert.equal(addressIntent('visit BÜCHER.de').url.hostname, 'xn--bcher-kva.de');
+  assert.equal(addressIntent('read about nasa.gov').invalid, false);
+  for (const value of [
+    'https://user@mozilla.org', 'https://private.test', 'localhost:8000', 'https://admin.local',
+    'javascript:alert(1)', 'file:///etc/example', 'http://mozilla.org', 'https://mozilla.org:9000/',
+    'https://2130706433', 'https://[::ffff:127.0.0.1]/', 'https://127.0.0.1', 'https://google.com\\@example.com',
+    'https://mozilla.org\ninternal', 'https://bad host.com', 'https://a..com', 'https://a-.org',
+  ]) {
+    assert.equal(publicAddress(value), null, value);
+    assert.equal(addressIntent(value).invalid, true, value);
+  }
+});
+
+test('reader uses a validated numeric peer, checks redirects and exposes only text with the framing policy', async () => {
+  const opened = [];
+  const resolved = [];
+  const responseBody = '<title>Reading &amp; learning</title><nav>Skip navigation</nav><main><h1>A shared document</h1><p>This paragraph contains <b>useful reader text</b> and more facts.</p><script>secretScript()</script><div hidden>hidden words never displayed</div></main>';
+  const document = await readPublicPage(origin + '#not-sent', {
+    resolve: async host => { resolved.push(host); return [allowed]; },
+    open: async (url, peer) => {
+      assert.equal(peer, allowed);
+      opened.push(url.href);
+      if (opened.length === 1) return response({ location: 'https://developer.mozilla.org/overview' }, '', 302);
+      return response({ 'content-security-policy': "default-src 'self'; frame-ancestors 'none'" }, responseBody);
+    },
+  });
+  assert.deepEqual(resolved, ['www.mozilla.org', 'developer.mozilla.org']);
+  assert.deepEqual(opened, [origin, 'https://developer.mozilla.org/overview']);
+  assert.equal(document.blockedBy, 'frame-ancestors');
+  assert.deepEqual(document.paragraphs, ['A shared document', 'This paragraph contains useful reader text and more facts.']);
+  assert.equal(document.title, 'Reading & learning');
+  assert.deepEqual(extractReaderText('<script>alert(1)</script><p>Text with &lt;b&gt; literal tags.</p>').paragraphs, ['Text with <b> literal tags.']);
+  const denied = await readPublicPage(origin, {
+    resolve: async () => [allowed], open: async () => response({ 'x-frame-options': 'SAMEORIGIN' }, responseBody),
+  });
+  assert.equal(denied.blockedBy, 'x-frame-options');
+});
+
+test('mixed DNS replies, rebinding on the same host, local redirects and nonstandard ports cannot open a private connection', async () => {
+  for (const address of ['127.0.0.1','10.1.1.1','100.64.2.8','192.168.1.1','169.254.169.254','172.22.3.4',
+    '::1','::ffff:10.1.1.1','fc00::1','fe80::1','2001:db8::5','2002:7f00:1::1']) {
+    let requests = 0;
+    await assert.rejects(readPublicPage(origin, {
+      resolve: async () => requests ? [allowed, { address, family: address.includes(':') ? 6 : 4 }] : [allowed],
+      open: async () => { requests++; return response({ location: '/private' }, '', 307); },
+    }), { status: 403 });
+    assert.equal(requests, 1);
+  }
+  for (const location of ['https://localhost', 'https://127.0.0.1', 'http://mozilla.org', 'https://example.com:8080']) {
+    let requests = 0;
+    await assert.rejects(readPublicPage(origin, {
+      resolve: async () => [allowed],
+      open: async () => { requests++; return response({ location }, '', 301); },
+    }), { status: 400 });
+    assert.equal(requests, 1);
+  }
+});
+
+test('reader honors cancellation, redirect and body bounds, status codes and text-only format checks', async () => {
+  const resolve = async () => [allowed];
+  await assert.rejects(readPublicPage(origin, { signal: AbortSignal.abort(), resolve }), { name: 'AbortError' });
+  await assert.rejects(readPublicPage(origin, { resolve, open: async () => response({ location: origin }, '', 302) }), { status: 502 });
+  await assert.rejects(readPublicPage(origin, { resolve, open: async () => response({}, 'private notice', 403) }), { status: 502 });
+  await assert.rejects(readPublicPage(origin, { resolve, open: async () => response({ 'content-type': 'image/svg+xml' }) }), { status: 415 });
+  const large = await readPublicPage(origin, { resolve, open: async () => response({ 'content-type': 'text/plain' }, 'a'.repeat(1250000)) });
+  assert.ok(large.truncated);
+  assert.equal(large.paragraphs[0].length, 24000);
+});
+
+test('source tabs migrate earlier histories, retain per-tab navigation, switch and close independently', () => {
+  const old = restoreDock({ entries: [{ url: origin }, { url: 'javascript:alert(0)' }], visible: true, left: true });
+  assert.equal(old.tabs.length, 1);
+  const dock = addSourceTabs(old, ['example.com', 'https://example.com/', 'https://github.com'], 'study').state;
+  assert.equal(dock.tabs.length, 3);
+  assert.equal(dock.activeId, dock.tabs[1].id);
+  const moved = navigateSource(dock, 'https://example.com/about');
+  assert.equal(moved.tabs[1].entries.length, 2);
+  assert.equal(currentSource(moved.tabs[0]).url, origin);
+  const closed = closeSourceTab(moved, moved.activeId);
+  assert.equal(closed.activeId, moved.tabs[2].id);
+  assert.deepEqual(restoreDock(closed), closed);
+});

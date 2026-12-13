@@ -10,15 +10,13 @@ import { SPACES, renderPage, bindPageActions, addStudioNote } from './pages.js';
 import { mountCanvas } from './canvas.js';
 import { getAudioState, subscribeAudio, toggleAudio } from './audio.js';
 import { mountAmbient } from './ambient.js';
-import { mountTurbo } from './turbo.js';
 import { registerTurboOffline } from './turbo-ai.js';
-import { read, save, objectFromStorage, parseWebAddress } from './state.js';
+import { read, save, objectFromStorage, parseWebAddress, publicAddress } from './state.js';
 import { mountOrbitApp } from './App.jsx';
+import { bindSearchField, searchBox } from './search-field.js';
+import { rememberSearch } from './intent.js';
+import { loadAnswerNotes, noteEditor, saveAnswerNotes } from './notes.js';
 
-const orbitWorkspace = mountOrbitApp(document.querySelector('#orbit-root'));
-const app = orbitWorkspace.legacy;
-const ambient = mountAmbient();
-const toast = document.querySelector('#toast');
 const escape = (value = '') => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 })[char]);
@@ -31,6 +29,7 @@ const settings = {
 };
 const pageState = objectFromStorage('orbit.pages');
 const lastTabs = objectFromStorage('orbit.tabs');
+const notes = loadAnswerNotes();
 const storedLinks = read('orbit.links', []);
 let links = Array.isArray(storedLinks) ? storedLinks.filter(link =>
   typeof link?.id === 'string' && /^link-[a-z0-9-]+$/.test(link.id) &&
@@ -40,7 +39,7 @@ let links = Array.isArray(storedLinks) ? storedLinks.filter(link =>
 const spaces = () => SPACES.map(space => ({
   ...space,
   tabs: [...space.tabs, ...links.filter(link => link.spaceId === space.id)
-    .map(link => ({ ...link, category: 'bookmark' }))]
+    .map(link => ({ ...link, category: 'bookmark' })), ...notes.filter(note => note.spaceId === space.id)]
 }));
 const savedNavigation = objectFromStorage('orbit.navigation');
 const visits = [{
@@ -72,8 +71,8 @@ let mobileSidebar = false;
 let tabFilter = typeof savedNavigation.filter === 'string' ? savedNavigation.filter.slice(0, 128) : '';
 let disposeCanvas;
 let disposePage;
-let commandIndex = 0;
-let commandChoices = [];
+let headerSearch;
+let heroSearch;
 let restoreFocus;
 let toastTimer;
 let linkEditId;
@@ -84,6 +83,24 @@ const currentSpace = () => spaces().find(space => space.id === current().spaceId
 const currentTab = () => currentSpace().tabs.find(tab => tab.id === current().tabId);
 const isDashboard = tab => tab.category === 'dashboard' || tab.id === 'today';
 const entry = (spaceId, tabId) => ({ spaceId, tabId });
+
+const orbitWorkspace = mountOrbitApp(document.querySelector('#orbit-root'), {
+  snapshot: workspaceSnapshot,
+  openTab(spaceId, tabId) {
+    if (!spaces().some(space => space.id === spaceId && space.tabs.some(tab => tab.id === tabId))) {
+      showToast('That tab is no longer available.', 'error');
+      return false;
+    }
+    tabFilter = '';
+    selectTab(spaceId, tabId);
+    return true;
+  },
+  saveNote: saveAnswer,
+  notify: showToast,
+});
+const app = orbitWorkspace.legacy;
+const ambient = mountAmbient();
+const toast = document.querySelector('#toast');
 
 function persistNavigation() {
   save('orbit.tabs', lastTabs);
@@ -131,7 +148,7 @@ const categories = {
   dashboard: 'Start page', journal: 'Personal notes', radio: 'Focus audio',
   reading: 'Reading list', article: 'Reading list', notes: 'Notes', document: 'Notes',
   checklist: 'Checklist', palette: 'Color palette', links: 'Bookmarks', bookmarks: 'Bookmarks',
-  bookmark: 'Saved link', schedule: 'Study planner', library: 'Library', studio: 'Idea board',
+  'answer-note': 'Turbo AI note', bookmark: 'Saved link', schedule: 'Study planner', library: 'Library', studio: 'Idea board',
   agents: 'TurboUniverse chat and app directory'
 };
 const categoryIcon = tab => tab.category === 'agents' ? 'sparkles' : tab.category === 'radio' ? 'headphones' : /reading|article|links|bookmark/.test(tab.category) ? 'globe' : isDashboard(tab) ? 'orbit' : 'note';
@@ -162,10 +179,8 @@ function header(tab) {
         <button type="button" class="icon-button" data-action="forward" aria-label="Forward" title="Forward" ${visitIndex === visits.length - 1 ? 'disabled' : ''}>${icon('right', 17)}</button>
         <button type="button" class="icon-button" data-action="reload" aria-label="Reload workspace" title="Reload workspace">${icon('refresh', 16)}</button>
       </div>
-      <button type="button" class="address" id="command" aria-label="Search, open a tab, or go to a URL">
-        ${icon(isDashboard(tab) ? 'search' : 'link', 16)}<span>${escape(address)}</span><kbd>Ctrl K</kbd>
-      </button>
-      <button type="button" id="canvas-toggle" class="canvas-button" aria-pressed="${canvas}" title="Canvas · Ctrl Shift K">${icon('canvas', 15)}<span>Canvas</span></button>
+      ${searchBox({ placeholder: address })}
+      <button type="button" id="canvas-toggle" class="canvas-button" aria-label="Canvas" aria-pressed="${canvas}" title="Canvas · Ctrl Shift K">${icon('canvas', 15)}<span>Canvas</span></button>
     </div>
   </header>`;
 }
@@ -256,9 +271,7 @@ function dashboard(space) {
       <div class="hero-copy">
         <div class="hero-date"><span></span><time datetime="${dateKey}">${escape(date)}</time></div>
         <h1>${title}</h1>
-        <button type="button" data-action="orbit-dashboard" class="hero-search" id="open-orbit-dashboard">
-          ${icon('search', 19)}<span>Search or go anywhere</span><span class="hero-go">${icon('right', 17)}</span>
-        </button>
+        ${searchBox({ hero: true })}
         <div class="hero-turbo-actions">
           <button type="button" id="open-turbo" class="hero-turbo" data-tab="turboagents" data-tab-space="home">${icon('sparkles', 16)} Open TurboAgents ${icon('diagonal', 14)}</button>
           <button type="button" id="open-turbo-ai" class="hero-turbo" data-action="turbo-ai">${icon('bolt', 16)} Ask Turbo AI</button>
@@ -281,13 +294,7 @@ function dashboard(space) {
 }
 
 function dialogs() {
-  return `<dialog id="command-dialog" class="command-dialog" aria-label="Search and navigation">
-    <div class="command-field">${icon('search', 21)}<input id="command-input" type="search" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="command-results" maxlength="2048" autocomplete="off" placeholder="Find a tab, search, or enter a URL" aria-label="Find a tab, search, or enter a URL"><button type="button" data-action="close-dialog" aria-label="Close search"><kbd>Esc</kbd></button></div>
-    <div id="command-results" class="command-results" role="listbox" aria-label="Suggestions"></div>
-    <p id="command-status" role="status"></p>
-    <div class="command-help"><span><kbd>↑</kbd> <kbd>↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span></div>
-  </dialog>
-  <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
+  return `<dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
     <form id="settings-form">
       <div class="settings-heading"><h2 id="settings-title">Workspace settings</h2><button type="button" class="icon-button" data-action="close-dialog" aria-label="Close settings">${icon('close')}</button></div>
       <label for="settings-name">Display name</label><input id="settings-name" name="name" maxlength="32" placeholder="Your name" value="${escape(settings.name)}">
@@ -321,14 +328,29 @@ function renderWorkspace(tab) {
   const workspace = app.querySelector('#workspace');
   if (canvas) return;
   if (isDashboard(tab)) workspace.innerHTML = dashboard(currentSpace());
+  else if (tab.category === 'answer-note') {
+    disposePage = noteEditor(workspace, tab, {
+      onChange: () => saveAnswerNotes(notes),
+      onRemove: () => removeSavedTab(tab),
+      onOpen: source => orbitWorkspace.open(source),
+      notify: showToast,
+    });
+  }
   else if (tab.category === 'bookmark') workspace.innerHTML = savedLinkPage(tab);
   else if (tab.category === 'agents') {
-    disposePage = mountTurbo(workspace, {
+    const options = {
       notify: showToast,
       initialAgent: turboEntryAgent,
       webSearch: searchDestination,
       navigation: {
         spaces,
+        ask: (question, workflow) => orbitWorkspace.ask({ question, workflow }),
+        summarize: result => orbitWorkspace.ask({
+          question: result.sources.length ? 'Summarize these sources' : 'Summarize this answer',
+          workflow: 'summarize', previous: { result },
+        }),
+        openSources: sources => orbitWorkspace.openMany(sources),
+        saveAnswer: (question, text, sources) => saveAnswer({ question, text, sources }),
         openTab: selectTab,
         openSpace: selectSpace,
         openCanvas: () => { if (!canvas) toggleCanvas(); },
@@ -337,6 +359,17 @@ function renderWorkspace(tab) {
           return save('orbit.pages', pageState);
         }
       }
+    };
+    let canceled = false;
+    let unmount;
+    disposePage = () => { canceled = true; unmount?.(); };
+    workspace.innerHTML = '<p class="orbit-turbo-wait" role="status">Opening TurboAgents…</p>';
+    import('./turbo.js').then(({ mountTurbo }) => {
+      if (!canceled) unmount = mountTurbo(workspace, options);
+    }).catch(() => {
+      if (canceled) return;
+      workspace.innerHTML = '<div class="orbit-turbo-wait"><p role="alert">TurboAgents couldn’t open. Check your connection and try again.</p>' +
+        '<button type="button" class="utility-button" data-action="reload">Retry</button></div>';
     });
     turboEntryAgent = undefined;
   }
@@ -353,6 +386,8 @@ function renderWorkspace(tab) {
 }
 
 function render() {
+  headerSearch?.dispose();
+  heroSearch?.dispose();
   disposeCanvas?.();
   disposePage?.();
   disposeCanvas = undefined;
@@ -372,6 +407,10 @@ function render() {
   </div>${dialogs()}`;
   if (canvas) disposeCanvas = mountCanvas(app.querySelector('#workspace'), { spaces: spaces(), activeSpaceId: space.id, activeTabId: tab.id, openTab: selectTab, notify: showToast });
   else renderWorkspace(tab);
+  const searchOptions = { spaces: searchableSpaces, choose: chooseIntent, engine: settings.engine, notify: showToast };
+  headerSearch = bindSearchField(app.querySelector('#command'), searchOptions);
+  const hero = app.querySelector('#open-orbit-dashboard');
+  heroSearch = hero ? bindSearchField(hero, searchOptions) : undefined;
   ambient.setMode(settings.motion);
   ambient.setTheme(space.id);
   syncFocusRadio();
@@ -448,77 +487,98 @@ function closeDialog(dialog) {
   restoreFocus?.focus({ preventScroll: true });
 }
 
-function pickCommand(choice) {
-  if (!choice) return;
-  const dialog = app.querySelector('#command-dialog');
+function workspaceSnapshot() {
+  return {
+    spaceId: current().spaceId,
+    tabId: current().tabId,
+    spaces: spaces(),
+    pageState,
+    readTab(tab) {
+      if (!['article', 'notes', 'journal', 'studio', 'checklist', 'library', 'schedule'].includes(tab.category)) return '';
+      // Render only Orbit's built-in pages into an inert template. Browser sources and
+      // private TurboAgents chats never supply markup to the workspace index.
+      const template = document.createElement('template');
+      template.innerHTML = renderPage(tab, { pageState: structuredClone(pageState) });
+      const content = template.content.querySelector('article') || template.content;
+      return Array.from(content.querySelectorAll('h2, h3, p, li, textarea, [contenteditable]'),
+        node => node.textContent.trim()).filter(Boolean).join(' ');
+    },
+  };
+}
+
+function searchableSpaces() {
+  const sources = orbitWorkspace.sources();
+  return spaces().map(space => ({
+    ...space,
+    tabs: [...space.tabs, ...sources.filter(tab => tab.spaceId === space.id)],
+  }));
+}
+
+function chooseIntent(choice, query) {
+  if (choice.type === 'space') return selectSpace(choice.spaceId);
   if (choice.type === 'tab') {
-    closeDialog(dialog);
-    selectTab(choice.space.id, choice.tab.id);
-  } else if (choice.type === 'save') {
-    closeDialog(dialog);
-    openLinkEditor(null, choice.url);
-  } else {
-    app.querySelector(`#command-choice-${commandChoices.indexOf(choice)}`)?.click();
+    if (choice.sourceId) return orbitWorkspace.selectSource(choice.sourceId);
+    return selectTab(choice.spaceId, choice.tabId);
   }
+  if (choice.type === 'website') {
+    const address = new URL(choice.url);
+    if (address.origin === location.origin) {
+      if (address.hash === '#orbit-dashboard') return orbitWorkspace.show('ask');
+      if (/^\/orbitbrowser\/?$/.test(address.pathname)) return selectTab('home', 'turboagents');
+      if (address.pathname === '/') return selectTab('home', 'today');
+    }
+    if (orbitWorkspace.open(choice.url)) return;
+    showToast('This address could not open in Orbit.', 'error');
+    return false;
+  }
+  if (choice.type === 'save') return openLinkEditor(null, choice.url);
+  const question = choice.type === 'recent' ? choice.title : query;
+  if (question.length > 1200) {
+    showToast('Keep questions under 1,201 characters.', 'error');
+    return false;
+  }
+  if (choice.workflow === 'web') {
+    const url = searchDestination(question);
+    if (!publicAddress(url)) {
+      showToast('Shorten your search and try again.', 'error');
+      return false;
+    }
+    if (!orbitWorkspace.open({ url, title: question })) return false;
+    rememberSearch(question, 'web');
+    return;
+  }
+  orbitWorkspace.ask({ question, workflow: choice.workflow });
 }
 
-function highlightCommand() {
-  const input = app.querySelector('#command-input');
-  const options = app.querySelectorAll('[data-command-index]');
-  options.forEach((option, index) => {
-    const active = index === commandIndex;
-    option.classList.toggle('highlighted', active);
-    option.setAttribute('aria-selected', String(active));
-  });
-  if (options.length) input.setAttribute('aria-activedescendant', `command-choice-${commandIndex}`);
-  else input.removeAttribute('aria-activedescendant');
-}
-
-function renderCommandResults() {
-  const input = app.querySelector('#command-input');
-  const results = app.querySelector('#command-results');
-  const query = input.value.trim();
-  const words = query.toLowerCase().split(/\s+/);
-  const matches = spaces().flatMap(space => space.tabs.map(tab => ({ type: 'tab', tab, space })))
-    .filter(({ tab, space }) => {
-      const label = `${tab.title} ${space.label} ${tab.category} ${categoryLabel(tab)} ${tab.url || ''}`.toLowerCase();
-      return words.every(word => label.includes(word));
-    });
-  const address = parseWebAddress(query);
-  const internal = /^orbit:\/\//i.test(query);
-  const offline = !navigator.onLine;
-  const web = query && !internal && !offline ? [{
-    type: 'web', url: address?.href ?? searchDestination(query), query: address?.protocol === 'https:' ? address.href : query,
-    label: address ? `Open ${address.hostname}` : `Search the web for “${query}”`
-  }] : [];
-  const saveOption = address ? [{ type: 'save', url: address.href, label: `Save link in ${currentSpace().label}` }] : [];
-  commandChoices = address ? [...web, ...saveOption, ...matches] : [...matches, ...web];
-  commandIndex = 0;
-  results.innerHTML = commandChoices.map((choice, index) => {
-    const tab = choice.type === 'tab';
-    const label = tab ? choice.tab.title : choice.label;
-    const sub = tab ? choice.space.label : choice.type === 'save' ? 'Saved tab' : 'Orbit dashboard';
-    const content = `${icon(tab ? categoryIcon(choice.tab) : choice.type === 'save' ? 'plus' : 'diagonal', 17)}<span>${escape(label)}</span><small>${escape(sub)}</small>`;
-    const attrs = `id="command-choice-${index}" class="command-result" role="option" aria-selected="false" data-command-index="${index}" tabindex="-1"`;
-    return choice.type === 'web'
-      ? `<a ${attrs} href="${escape(choice.url)}" target="_blank" rel="noopener noreferrer">${content}</a>`
-      : `<button type="button" ${attrs}>${content}</button>`;
-  }).join('');
-  const status = app.querySelector('#command-status');
-  status.textContent = query
-    ? [matches.length ? '' : 'No matching workspace tabs.', offline ? 'You’re offline. Local tabs are still available.' : ''].filter(Boolean).join(' ')
-    : '';
-  status.hidden = !status.textContent;
-  input.setAttribute('aria-expanded', String(commandChoices.length > 0));
-  highlightCommand();
-  results.scrollTop = 0;
+function saveAnswer({ question, text, sources = [], spaceId = current().spaceId }) {
+  if (!text.trim() || !SPACES.some(space => space.id === spaceId)) return false;
+  const id = 'note-' + crypto.randomUUID();
+  const note = {
+    id, spaceId, category: 'answer-note', url: 'orbit://' + spaceId + '/' + id,
+    title: question.trim().replace(/\s+/g, ' ').slice(0, 72) || 'Turbo AI note',
+    text: text.trim(), sources,
+  };
+  notes.unshift(note);
+  if (!saveAnswerNotes(notes)) {
+    notes.shift();
+    showToast('Your note could not be saved. Check browser storage.', 'error');
+    return false;
+  }
+  if (canvas || isDashboard(currentTab())) render();
+  else {
+    const active = currentSpace();
+    app.querySelector('.visual-tabs').innerHTML = visualTabs(active, currentTab());
+    const count = app.querySelector('[data-space="' + spaceId + '"] .space-count');
+    if (count) count.textContent = spaces().find(space => space.id === spaceId).tabs.length;
+    app.querySelector('.statusbar span:last-child').textContent = active.tabs.length + ' tabs';
+  }
+  showToast('Saved in ' + SPACES.find(space => space.id === spaceId).label + ' notes and on the canvas.');
+  return note;
 }
 
 function openCommand() {
   if (app.querySelector('dialog[open]')) return;
-  app.querySelector('#command-input').value = '';
-  renderCommandResults();
-  openDialog('#command-dialog', '#command-input');
+  headerSearch.focus();
 }
 
 function openLinkEditor(link = null, prefill = '') {
@@ -534,10 +594,10 @@ function openLinkEditor(link = null, prefill = '') {
 
 function finishLink(form) {
   const fields = new FormData(form);
-  const url = parseWebAddress(fields.get('url'));
+  const url = publicAddress(fields.get('url'));
   if (!url) {
     const error = form.querySelector('#link-error');
-    error.textContent = 'Enter a valid HTTP or HTTPS website address.';
+    error.textContent = 'Enter a public HTTPS website address.';
     error.hidden = false;
     const input = form.querySelector('#link-url');
     input.setAttribute('aria-invalid', 'true');
@@ -569,8 +629,17 @@ function removeLink(form) {
   const tab = currentTab();
   if (tab.category !== 'bookmark') return;
   closeDialog(form.closest('dialog'));
-  links = links.filter(link => link.id !== tab.id);
-  const persisted = save('orbit.links', links);
+  removeSavedTab(tab);
+}
+
+function removeSavedTab(tab) {
+  const isNote = tab.category === 'answer-note';
+  if (isNote) {
+    const index = notes.findIndex(note => note.id === tab.id);
+    if (index < 0) return;
+    notes.splice(index, 1);
+  } else links = links.filter(link => link.id !== tab.id);
+  const persisted = isNote ? saveAnswerNotes(notes) : save('orbit.links', links);
   const fallback = currentSpace().tabs[0].id;
   for (let index = visits.length - 1; index >= 0; index--) {
     if (visits[index].tabId !== tab.id) continue;
@@ -584,7 +653,8 @@ function removeLink(form) {
     visitIndex = Math.max(0, visitIndex);
   }
   selectTab(tab.spaceId, fallback);
-  showToast(persisted ? 'Link removed' : 'Link removed for this session only.', persisted ? 'success' : 'error');
+  const label = isNote ? 'Note' : 'Link';
+  showToast(label + (persisted ? ' removed' : ' removed for this session only.'), persisted ? 'success' : 'error');
 }
 
 function toggleCanvas() {
@@ -612,36 +682,20 @@ app.addEventListener('click', async event => {
   }
   const link = event.target.closest('a[href]');
   if (link && event.button === 0 && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
-    const index = link.dataset.commandIndex;
-    const choice = index !== undefined && commandChoices[Number(index)];
-    if (choice?.type === 'web') {
-      event.preventDefault();
-      closeDialog(link.closest('dialog'));
-      orbitWorkspace.ask(choice.query);
-      return;
-    }
     const card = link.closest('.turbo-search-card');
     if (orbitWorkspace.open({ url: link.href, title: link.textContent.trim(), excerpt: card?.querySelector('p')?.textContent })) {
       event.preventDefault();
       return;
     }
   }
-  const control = event.target.closest('button, a[data-command-index]');
+  const control = event.target.closest('button');
   if (!control || control.disabled || control.hasAttribute('data-page-action')) return;
-  const { space, tab, tabSpace, action, commandIndex: choiceIndex } = control.dataset;
+  const { space, tab, tabSpace, action } = control.dataset;
   if (space) selectSpace(space);
   else if (tab && tabSpace) selectTab(tabSpace, tab);
-  else if (choiceIndex !== undefined) {
-    if (control instanceof HTMLAnchorElement) {
-      const dialog = control.closest('dialog');
-      setTimeout(() => closeDialog(dialog), 0);
-    } else pickCommand(commandChoices[Number(choiceIndex)]);
-  } else if (control.id === 'command' || action === 'search') openCommand();
-  else if (action === 'orbit-dashboard') orbitWorkspace.show();
+  else if (action === 'search') openCommand();
   else if (action === 'turbo-search' || action === 'turbo-ai') {
-    turboEntryAgent = action === 'turbo-ai' ? 'general' : 'search';
-    selectTab('home', 'turboagents');
-    app.querySelector('#turbo-input')?.focus();
+    orbitWorkspace.show(action === 'turbo-ai' ? 'ask' : 'research');
   }
   else if (control.id === 'canvas-toggle' || action === 'canvas') toggleCanvas();
   else if (control.id === 'sidebar-toggle' || action === 'close-sidebar') setDrawer(!mobileSidebar);
@@ -664,14 +718,13 @@ app.addEventListener('click', async event => {
 });
 
 app.addEventListener('cancel', event => {
-  if (!event.target.matches('#command-dialog, #settings-dialog, #link-dialog, #remove-link-dialog')) return;
+  if (!event.target.matches('#settings-dialog, #link-dialog, #remove-link-dialog')) return;
   event.preventDefault();
   closeDialog(event.target);
 }, true);
 
 app.addEventListener('input', event => {
-  if (event.target.id === 'command-input') renderCommandResults();
-  else if (event.target.id === 'tab-filter') updateTabFilter(event.target.value);
+  if (event.target.id === 'tab-filter') updateTabFilter(event.target.value);
   else if (event.target.id === 'link-url') {
     event.target.removeAttribute('aria-invalid');
     app.querySelector('#link-error').hidden = true;
@@ -709,27 +762,12 @@ document.addEventListener('keydown', event => {
     }
     return;
   }
-  const command = app.querySelector('#command-dialog');
   const modal = app.querySelector('dialog[open]');
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !modal) {
     event.preventDefault();
     if (event.shiftKey) toggleCanvas();
     else openCommand();
     return;
-  }
-  if (command.open && event.target.id === 'command-input') {
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      if (commandChoices.length) {
-        const direction = event.key === 'ArrowDown' ? 1 : -1;
-        commandIndex = (commandIndex + direction + commandChoices.length) % commandChoices.length;
-        highlightCommand();
-        app.querySelector('.highlighted')?.scrollIntoView({ block: 'nearest' });
-      }
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      pickCommand(commandChoices[commandIndex]);
-    }
   }
   if (event.key === 'Escape' && !modal) {
     if (event.target.id === 'tab-filter' && tabFilter) {
@@ -740,12 +778,6 @@ document.addEventListener('keydown', event => {
   }
 });
 
-function updateNetworkState() {
-  if (app.querySelector('#command-dialog')?.open) renderCommandResults();
-}
-
-window.addEventListener('online', updateNetworkState);
-window.addEventListener('offline', updateNetworkState);
 toast.querySelector('#dismiss-toast').addEventListener('click', hideToast);
 subscribeAudio(syncFocusRadio);
 render();
