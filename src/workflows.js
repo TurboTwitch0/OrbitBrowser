@@ -3,7 +3,7 @@ import { addressIntent, publicAddress } from './state.js';
 import { dispatchOrbitPrompt, routeOrbitPrompt } from './router.js';
 import { activeTabText, keySentences, scanWorkspace, workspaceAnswer, workspaceRequest } from './workspace-answers.js';
 import { answerTurboCalculation, detectTurboToolCommand, runTurboTool } from './turbo-tools.js';
-import { comparisonTopics, digest, referenceAnswer } from './evidence.js';
+import { comparisonSource, comparisonTopics, digest, referenceAnswer } from './evidence.js';
 import { instantPreview, refreshInstant } from './instant.js';
 import { agentById } from './intent.js';
 
@@ -41,13 +41,12 @@ async function searchPublic(query, { signal, agent, onSources, onStep }) {
   const parts = comparisonTopics(query);
   if (!parts.length) return streamSources(query, { signal, onSources, onStep });
   onStep('Looking up both topics');
-  const evidence = [[], []];
-  const combined = () => {
-    const ordered = [0, 1, 2].flatMap(i => evidence.map(items => items[i]).filter(Boolean));
-    return ordered.filter((item, i) => ordered.findIndex(entry => entry.url === item.url) === i).slice(0, 5);
-  };
+  const evidence = [];
+  const combined = () => evidence.filter(Boolean);
   const tasks = parts.map((part, i) => streamSources(part, { signal, onSources: items => {
-    evidence[i] = items;
+    const article = comparisonSource(part, items);
+    if (!article || evidence[i]?.url === article.url) return;
+    evidence[i] = article;
     onSources(combined());
   } }));
   const completed = await Promise.allSettled(tasks);
@@ -205,10 +204,13 @@ export async function runWorkflow(question, {
     const answer = await answerLocal(question, { signal, agent: route.agent });
     return { ...localResult(answer), label: name, private: true };
   }
-  onStep(route.agent === 'stocks' ? 'Checking daily market data' : 'Looking up the topic');
+  const cited = route.agent === 'study' && /^quiz me (?:on|about) /i.test(question)
+    && prior?.references?.find(item => publicAddress(item.url)?.hostname === 'en.wikipedia.org'
+      && item.title?.toLowerCase() === route.query.toLowerCase() && item.excerpt);
+  onStep(cited ? 'Reviewing the cited article' : route.agent === 'stocks' ? 'Checking daily market data' : 'Looking up the topic');
   const result = await dispatchOrbitPrompt(question, {
     workflow, browse, signal, context: prior, fetchMarket,
-    search: (query, options) => searchPublic(query, { ...options, onStep, onSources }),
+    search: (query, options) => cited ? [cited] : searchPublic(query, { ...options, onStep, onSources }),
     answerLocal: localReady ? answerLocal : undefined,
   });
   signal.throwIfAborted();
@@ -259,7 +261,9 @@ export function followUps(result) {
     const choices = [{ question: 'Summarize these sources', workflow: 'summarize' }];
     if (topic && topic.length < 70) {
       choices.push({ question: 'Quiz me on ' + topic, workflow: 'study' });
-      if (related && topic.length + related.length < 90) {
+      if (result.pointTitles?.length === 2 && related) {
+        choices.push({ question: 'Quiz me on ' + related, workflow: 'study' });
+      } else if (related && topic.length + related.length < 90) {
         choices.push({ question: 'Compare ' + topic + ' and ' + related, workflow: 'research' });
       } else choices.push({ question: 'Find ' + topic + ' in my notes', workflow: 'tabs' });
     }

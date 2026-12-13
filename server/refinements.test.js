@@ -130,6 +130,52 @@ test('comparison facts keep their own source URL and matching follow-ups', () =>
   assert.equal(new Set(result.points).size, result.points.length);
 });
 
+test('comparisons discard unrelated matches and never use an index or the other topic for a missing side', () => {
+  const article = (index, title, excerpt) => ({ title, url: 'https://en.wikipedia.org/?curid=' + index, excerpt });
+  const earth = article(1, 'Earth', 'Earth is the third planet from the Sun. Mars is also in the solar system.');
+  const mars = article(2, 'Mars', 'Mars is the fourth planet from the Sun. It is also known as the Red Planet.');
+  const others = [
+    article(3, 'Mars (disambiguation)', 'Mars may refer to a number of subjects in art and science.'),
+    article(4, 'Google Earth', 'Google Earth is a computer program that renders a 3D representation of Earth.'),
+    article(5, 'Moon', 'The Moon is the natural satellite of Earth.'),
+  ];
+  const question = 'Could you compare the Earth with Mars?';
+  const result = referenceAnswer([...others, mars, earth], question, question, 'Research');
+  assert.deepEqual(result.sources, [earth, mars]);
+  assert.deepEqual(result.points, [earth.excerpt, mars.excerpt]);
+  assert.doesNotMatch(result.text, /disambiguation|Google Earth/);
+  assert.deepEqual(followUps(result).filter(item => item.workflow === 'study').map(item => item.question),
+    ['Quiz me on Earth', 'Quiz me on Mars']);
+  const partial = referenceAnswer([earth, ...others], question, question, 'Research');
+  assert.deepEqual(partial.points, [earth.excerpt]);
+  assert.match(partial.caveat, /Mars/);
+  assert.ok(partial.text.includes(partial.caveat));
+  assert.deepEqual(partial.sources, [earth]);
+  assert.equal(referenceAnswer(others, question, question, 'Research').sources.length, 0);
+});
+
+test('the quiz for a comparison reuses only the chosen source and hides a fact from each passage', async t => {
+  const network = t.mock.method(globalThis, 'fetch', () => { throw new Error('unexpected request'); });
+  const sources = ['Earth', 'Mars'].map((title, i) => ({
+    id: 'wikipedia:' + i, title, url: 'https://en.wikipedia.org/?curid=' + (i + 1),
+    excerpt: title + ' is the ' + (i ? 'fourth' : 'third') + ' planet from the Sun. ' +
+      (i ? 'Mars is often called the Red Planet.' : 'Earth has one natural satellite.'),
+  }));
+  const query = 'Earth vs Mars';
+  const result = referenceAnswer(sources, query, query, 'Research');
+  const quiz = await runWorkflow('Quiz me on Mars', { workflow: 'study', context,
+    previous: { result }, signal: new AbortController().signal });
+  assert.equal(network.mock.callCount(), 0);
+  assert.deepEqual(quiz.sources, [sources[1]]);
+  assert.equal(quiz.study.questions.length, 2);
+  for (const item of quiz.study.questions) {
+    assert.match(item.question, /____/);
+    assert.ok(sources[1].excerpt.includes(item.answer));
+    assert.equal(item.sourceId, sources[1].id);
+  }
+  assert.doesNotMatch(quiz.study.questions[0].question, /fourth/);
+});
+
 test('Quick access is recency ordered and isolated, including live web tabs', () => {
   markRecent('study', 'chemistry');
   markRecent('study', 'biology');

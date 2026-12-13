@@ -303,7 +303,7 @@ function Answer({ result, sources, onOpenSource }) {
     <section className="or-formatted">
       {result.heading && <h2>{result.heading}</h2>}
       {result.points?.length > 1 ? <ul>{result.points.map((text, i) => <li key={i}>{point(text, i)}</li>)}</ul>
-        : result.points?.length ? <p>{point(result.points[0], 0)}</p> : <FormattedText text={result.text} />}
+        : result.points?.length ? <p>{point(result.points[0], 0)}</p> : !result.caveat && <FormattedText text={result.text} />}
       {result.caveat && <p className="or-credit">{result.caveat}</p>}
     </section>
     <Sources sources={sources} onOpenSource={onOpenSource} />

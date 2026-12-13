@@ -1,5 +1,6 @@
 import { bestReferencePassage, searchReferences } from './turbo-search.js';
 import { addressIntent, publicAddress } from './state.js';
+import { keySentences } from './workspace-answers.js';
 
 const LABELS = { stocks: 'TurboStocks', study: 'OrbitStudy', browser: 'TurboBrowser' };
 const KNOWN_SYMBOLS = new Set('AAPL MSFT GOOGL GOOG AMZN META NVDA TSLA AMD INTC NFLX AVGO ORCL IBM ADBE CRM UBER PLTR SHOP SPOT COIN PYPL DIS NKE KO PEP JPM BAC V MA SPY QQQ DIA IWM VOO VTI ARKK BRK.B BRK-B'.split(' '));
@@ -99,12 +100,32 @@ function relevant(input, topic) {
   });
 }
 
+function recallQuestion(note, title) {
+  const words = [...note.matchAll(/[\p{L}\p{N}]+(?:[.-][\p{L}\p{N}]+)*/gu)];
+  const subject = new Set(title.toLowerCase().match(/[\p{L}\p{N}]+/gu));
+  const candidates = words.filter(([word]) => !subject.has(word.toLowerCase()) &&
+    !/^(?:there|through|these|their|those|including|known|between|called|which|often|usually|because|about|where|whose)$/i.test(word));
+  const fact = candidates.find(([word]) => /^(?:\d[\d.]*|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)$/i.test(word))
+    || candidates.filter(([word]) => word.length >= 5).sort((a, b) => b[0].length - a[0].length)[0];
+  if (!fact || note.length > 280 || !/[.!?]$/.test(note)) return 'How would you describe ' + title + ' in your own words?';
+  return 'Fill in the blank · ' + note.slice(0, fact.index) + '____' + note.slice(fact.index + fact[0].length);
+}
+
 function studyResult(route, sources) {
   const notes = sources.slice(0, 3).map(source => {
     const selected = bestReferencePassage(`What is ${source.title}?`, source.title, [source]);
     return { text: selected?.quote || source.excerpt, sourceId: source.id };
   });
-  const questions = notes.map(note => ({ question: `Without looking, explain what this source says about ${sources.find(source => source.id === note.sourceId).title}.`, answer: note.text, sourceId: note.sourceId }));
+  if (sources.length === 1 && notes[0].text !== sources[0].excerpt) {
+    for (const text of keySentences(sources[0].excerpt, 3)) {
+      if (notes.length < 3 && text !== notes[0].text && text.length <= 280 && /[.!?]$/.test(text)
+        && sources[0].excerpt.includes(text)) notes.push({ text, sourceId: sources[0].id });
+    }
+  }
+  const questions = notes.map(note => ({
+    question: recallQuestion(note.text, sources.find(source => source.id === note.sourceId).title),
+    answer: note.text, sourceId: note.sourceId,
+  }));
   const subject = sources[0].title;
   return { ...route, kind: 'study', address: null, sources, study: { subject, notes, questions },
     text: `Study notes from cited Wikipedia excerpts\n\n${notes.map((note, index) => `${index + 1}. ${note.text}`).join('\n\n')}\n\nActive recall: hide the notes, explain each point in your own words, then check the cited excerpt.` };

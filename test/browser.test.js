@@ -640,18 +640,29 @@ test('numbered citations open the exact page and comparison requests cover both 
     const number = query === 'Earth' ? 3 : 4;
     const source = { id: 'wikipedia:' + number, url: 'https://en.wikipedia.org/?curid=' + number, title: query,
       excerpt: query + ' is planet number ' + number + ' in order of distance from the Sun.' };
+    const other = { id: 'wikipedia:5', url: 'https://en.wikipedia.org/?curid=5', title: query + ' (disambiguation)',
+      excerpt: query + ' may refer to a range of different topics.' };
     return route.fulfill({ contentType: 'application/x-ndjson',
-      body: JSON.stringify({ type: 'source', source }) + '\n' + JSON.stringify({ type: 'done' }) + '\n' });
+      body: [{ type: 'source', source: other }, { type: 'source', source }, { type: 'done' }]
+        .map(event => JSON.stringify(event) + '\n').join('') });
   });
   await enter('#hero-search-input', '@Research Compare Earth and Mars');
   await page.locator('.or-answer-actions').waitFor();
   assert.deepEqual(queries.sort(), ['Earth', 'Mars']);
   assert.equal(await page.locator('.or-footnote').count(), 2);
+  assert.equal(await page.locator('.or-source-card').count(), 2);
   await button('Open citation 2 · Mars').click();
   assert.equal(await page.locator('.orbit-source-tab [aria-current]').innerText(), 'Mars');
   assert.equal(await page.locator('.orbit-remote-address input').inputValue(), 'https://en.wikipedia.org/?curid=4');
   assert.equal(await page.locator('.orbit-source-tab').count(), 2);
   await button('Quiz me on Earth').waitFor();
+  await button('Quiz me on Mars').click();
+  await page.locator('.or-kind-study').waitFor();
+  assert.equal(await page.locator('.or-kind-study .or-source-card').count(), 1);
+  assert.match(await page.locator('.or-recall-question').innerText(), /Mars is planet number ____/);
+  await button('Reveal source answer').click();
+  assert.match(await page.locator('.or-recall-card').innerText(), /Mars is planet number 4/);
+  assert.equal(queries.length, 2);
 });
 
 
