@@ -15,27 +15,58 @@ function root(token) {
 const quantity = /^(?:\d+(?:\.\d+)?|no|none|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|hundred|thousand|million|billion)$/;
 const measurements = [
   [/\bhow far\b/i, /\b(?:km|mi|miles?|kilomet(?:er|re)s?|au|light[ -]years?|distance|as far|astronomical units?)\b/i],
-  [/\bhow (?:tall|high|wide|deep)\b/i, /\b(?:km|cm|m|ft|inches|feet|foot|met(?:er|re)s?|height|depth|diameter)\b/i],
-  [/\bhow old\b/i, /\b(?:years? old|age|years? ago|dated|born|formed)\b/i],
-  [/\bhow long\b/i, /\b(?:years?|months?|weeks?|days?|hours?|minutes?|seconds?|centur(?:y|ies)|km|mi|miles?|met(?:er|re)s?)\b/i],
-  [/\b(?:how fast|speed)\b/i, /\b(?:mph|kph|km\/h|m\/s|speed|per (?:second|hour))\b/i],
+  [/\bhow (?:tall|high)\b/i, /\b(?:height|elevation|altitude)\b[^;.]{0,100}§|§ (?:tall|high|in height|above (?:mean )?sea level)\b/i, true],
+  [/\bhow wide\b/i, /\b(?:diameter|width|breadth)\b[^;.]{0,70}§|§ (?:wide|across|in (?:diameter|width)|on (?:each|a) side)\b/i, true],
+  [/\bhow deep\b/i, /\bdepth\b[^;.]{0,70}§|§ (?:deep|in depth|below (?:the )?(?:surface|sea level))\b/i, true],
+  [/\bhow old\b/i, /\b(?:years? old|age of (?:about )?\d|(?:born|formed|built|constructed|founded|established|completed)\b[^;]{0,100}\b(?:\d{4}|years? ago))\b/i],
+  [/\bhow long\b/i, /\blength\b[^;.]{0,70}§|§ (?:long|in length)\b|\b(?:lasts?|takes?|duration|runs? for)\b[^;]{0,70}\b(?:years?|months?|weeks?|days?|hours?|minutes?|seconds?|centuries)\b/i, true],
+  [/\bhow fast\b/i, /\b(?:mph|kph|km\/h|k?m\/s|per (?:second|hour))\b/i],
   [/\b(?:how much|cost|price)\b/i, /[$€£¥₹]|\b(?:dollars?|euros?|pounds?|USD|EUR|GBP|costs?|price)\b/i],
   [/\b(?:when|what (?:year|date))\b/i, /\b(?:\d{4}|century|january|february|march|april|may|june|july|august|september|october|november|december)\b/i],
 ];
 
 export const asksMeasurement = text => /\bhow many\b/i.test(text) || measurements.some(([pattern]) => pattern.test(text) && /^\s*(?:how|when|what (?:year|date))\b/i.test(text));
 
+// Match the dimension next to a length, ignoring parenthesized conversions.
+// An unrelated year or an adjective like "wide" by itself is not a length.
+function lengths(quote) {
+  return quote.replaceAll('§', '').replace(/\s*\(\d[^()]{0,60}\)/g, '')
+    .replace(/\b\d[\d,.]*(?:\s+(?:million|billion|thousand))?[\s-]*(?:km|cm|mm|m|ft|mi|inches|feet|foot|miles?|(?:kilo|centi|milli)?met(?:er|re)s?)\b/gi, '§')
+    .replace(/§ (?:longer|shorter|higher|taller|wider|narrower|deeper|lower|less|more)\b/gi, '');
+}
+
+// Questions like “How wide is it?” have no remaining topic words to score.
+// Prefer the subject of the article or an introductory pronoun. Otherwise an
+// unrelated feature or object mentioned much later can win on unit alone.
+function subjectStrength(doc, quote, index, speed) {
+  const name = fold(doc.title).replace(/^the /, '').replace(/ - wikipedia$/, '').replace(/ \([^()]+\)$/, '');
+  const line = fold(quote).replace(/^the /, '');
+  if (!name) return 0;
+  const begins = phrase => line.startsWith(phrase) && !/[\p{L}\p{N}]/u.test(line.charAt(phrase.length));
+  const attribute = /^(?:\w+ ){0,2}(diameter|width|height|depth|speed|velocity|elevation|length|age|altitude) of (?:the )?/.exec(line);
+  if (attribute && begins(attribute[0] + name)) return speed && !/speed|velocity/.test(attribute[1]) ? 0 : 5;
+  if (speed && !/\b(?:speed|velocity|moves?|orbits?|travels?|flies|runs?|rotates?|revolves?)\b/.test(line.slice(0, 80))) return 0;
+  if (begins(name)) return 6;
+  if (index >= 24) return 0;
+  if (/^(?:it|its|he|she|his|her|they|their) /.test(line)) return 4;
+  const noun = name.split(' ').at(-1);
+  return noun.length >= 4 && begins(noun) ? 3 : 0;
+}
+
+const countedNouns = text => text.replace(/\bnatural satellite(s?)\b/gi, 'moon$1');
+
 function countTargets(question) {
   const part = /\bhow many (.+?)(?=\s+(?:are|were|does|do|did|is|has|have|in|on|of)\b|[?.!]|$)/i.exec(question)?.[1];
-  return part ? keywords(part) : [];
+  return part ? keywords(countedNouns(part)) : [];
 }
 
 // "Three stores opened in 2010" contains two numbers. Look for a quantity
 // modifying the requested noun, ignoring parenthetical asides and footnotes.
 function countsSubject(quote, targets) {
-  const line = words(quote.replace(/\([^()]{1,120}\)|\[\d+\]/g, ' '));
+  const line = words(countedNouns(quote).replace(/\([^()]{1,120}\)|\[\d+\]/g, ' '));
   return line.some((word, index) => targets.includes(root(word)) &&
     line.slice(Math.max(0, index - 5), index).some((token, i, before) => quantity.test(token) &&
+      !/^(?:first|last|next|top|bottom|additional|another)$/.test(before[i - 1]) &&
       !before.slice(i + 1).some(part => /^(of|in|at|on|for|from|than|as|to|by|with|and|or|the)$/.test(part))));
 }
 
@@ -84,7 +115,10 @@ export function rankPassages(documents, question, { limit = 4, seen = [], overvi
   const rows = [];
   const numeric = /\b(?:how (?:much|many|old|tall|long|far|fast|high|deep|wide)|what (?:year|date|time)|when)\b/i.test(question);
   const targets = countTargets(question);
-  const unit = numeric && measurements.find(([pattern]) => pattern.test(question))?.[1];
+  const measurement = numeric && measurements.find(([pattern]) => pattern.test(question));
+  const [, evidence, spatial] = measurement || [];
+  const subjectOnly = !query.length && documents.length === 1 && /\bhow (?:tall|high|wide|deep|old|long|fast)\b/i.test(question);
+  const speed = subjectOnly && /\bhow fast\b/i.test(question);
   const why = /\b(?:why|causes?|reason)\b/i.test(question);
   let totalLength = 0;
   for (const doc of documents.slice(0, 100)) {
@@ -123,8 +157,11 @@ export function rankPassages(documents, question, { limit = 4, seen = [], overvi
     const reason = /\b(?:because|causes?|due to|as a result|results? (?:from|in)|occurs? when|if|since|leads? to|allows?|by)\b/i.test(quote);
     const aboutTitle = shared.length > 0 && shared.length === query.length;
     const cueOnly = !query.length && (numeric && amount || why && reason);
-    if (!overview && !literal && !hits.length && !approximate && !aboutTitle && !cueOnly) continue;
-    const direct = !overview && (targets.length ? countsSubject(quote, targets) : unit && amount && unit.test(quote));
+    const counted = !overview && targets.length > 0 && countsSubject(quote, targets);
+    if (!overview && !literal && !hits.length && !approximate && !aboutTitle && !cueOnly && !counted) continue;
+    const measurementAt = !overview && amount && evidence ? (spatial ? lengths(quote) : quote).search(evidence) : -1;
+    const subject = counted || measurementAt >= 0 ? subjectStrength(doc, quote, index, speed) : 0;
+    const direct = counted || measurementAt >= 0 && (!subjectOnly || subject > 0);
     let score = overview ? 0 : hits.reduce((sum, word) => {
       const idf = Math.log(1 + (rows.length - terms.get(word) + .5) / (terms.get(word) + .5));
       const count = counts.get(word);
@@ -136,7 +173,8 @@ export function rankPassages(documents, question, { limit = 4, seen = [], overvi
       if (numeric) score += amount ? 2.8 : -1.6;
       if (direct) {
         score += 5 + 10 / (1 + index / 5);
-        if (/^(?:it |its |there (?:are|is) )/i.test(quote) || fold(quote).startsWith(fold(doc.title))) score += 1.6;
+        score += subject;
+        if (spatial && measurementAt >= 100) score -= 3;
         if (targets.length && /\b(?:has|have|contains?|comprises?|consist(?:s|ing) of|includes?|there are)\b/i.test(quote)) score += 4;
         if (/\bhow far\b/i.test(question) && /\b(?:distance|as far|away|separat(?:ed|ion))\b/i.test(quote)) score += 5;
         if (/\bhow far\b/i.test(question) && /\b(?:average|mean) distance\b/i.test(quote)) score += 4;
@@ -151,13 +189,12 @@ export function rankPassages(documents, question, { limit = 4, seen = [], overvi
     score += 1.15 / (1 + index) + (length >= 5 && length <= 42 ? .35 : 0);
     result.push({ doc, quote, index, score, direct, matched: hits.length });
   }
-  const ordered = result.sort((a, b) => b.score - a.score);
+  const requireDirect = result.some(row => row.direct);
+  const ordered = (requireDirect ? result.filter(row => row.direct) : result).sort((a, b) => b.score - a.score);
   const winners = [];
   const covered = new Set();
   const titles = new Set();
-  const requireDirect = !overview && result.some(row => row.direct);
   const collect = (row, unique) => {
-    if (requireDirect && !row.direct) return;
     const key = fold(row.quote);
     if (covered.has(key) || unique && titles.has(row.doc)) return;
     if (!overview && row.score < ordered[0].score * (requireDirect ? .74 : .42)) return;

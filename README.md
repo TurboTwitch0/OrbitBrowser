@@ -54,7 +54,9 @@ Select **Browse Web → Off** to use only the on-device model for general questi
 
 Try **What do my Study notes say about catalysts?** followed by **What about temperature?** or **Make that shorter**. Open a result to check its source. In Reader View, select a paragraph and choose **Ask** to limit answers to the selection. Choosing **Ask** without a selection attaches the page. If the passage lacks an answer, **Check the full page** can use more text. In Auto mode this can send the public page URL to Reader. Your question and selection stay on your device. Remove the attachment with **×** to return to your previous draft. On phones, **Resume browser** brings back the Reader pane.
 
-After a public reference search, try **Summarize the second source** or **Compare it with Mars**. Orbit reuses cited Wikipedia excerpts. In Auto mode it can retrieve more of the article for a missing detail or search the other topic in a comparison. For a question like **How tall is the Eiffel Tower?**, it looks for the requested measurement in the relevant article. Selecting a numbered citation opens its source. Reader uses bounded excerpts, so a long article may contain information outside the available text. A changed page or a removed tab may no longer have the original passage.
+After a public reference search, try **Summarize the second source** or **Compare it with Mars**. Orbit reuses cited Wikipedia excerpts. In Auto mode it can retrieve more of the article for a missing detail or search the other topic in a comparison.
+
+Try **How tall is the Eiffel Tower?** followed by **How wide is it?**. Orbit looks for evidence of the requested dimension and can show the width of the base separately from the tower's height. Choose the numbered citation to check the passage in context. These answers use text matching and can miss relevant passages. Reader uses bounded excerpts, so details in long articles may fall outside the available text. A changed page or a removed tab may no longer have the original passage.
 
 ### Practice and plan
 

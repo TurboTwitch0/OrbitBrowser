@@ -268,7 +268,7 @@ export async function answerInContext(question, { context, previous, pageScope, 
   onStep(quiz ? 'Picking recall prompts' : overview ? 'Selecting key passages' : 'Matching the question to passages');
   const skip = expand ? last?.seen || quotes.map(row => row.quote) : [];
   const limit = quiz ? 24 : short ? 1 : 4;
-  const measurement = !overview && docs.length === 1 && Boolean(docs[0].source) && asksMeasurement(topic);
+  const measurement = !overview && docs.length === 1 && (docs[0].source || docs[0].category === 'web') && asksMeasurement(topic);
   const match = documents => {
     const ranked = rankPassages(documents, topic, { overview, seen: skip, limit });
     return measurement ? ranked.filter(row => row.direct).slice(0, 1) : ranked;

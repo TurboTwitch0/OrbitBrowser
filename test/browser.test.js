@@ -724,6 +724,13 @@ test('journal title and contents are searchable without sending private metadata
   await button('Orbit home').click();
   await enter('#hero-search-input', 'paepr noteobok');
   await page.locator('.page-journal').waitFor();
+  await button('Orbit home').click();
+  await page.reload();
+  await enter('#command-input', 'in:home is:note bluebell');
+  await page.waitForFunction(() => {
+    const input = document.activeElement;
+    return input.id === 'journal-body' && input.value.slice(input.selectionStart, input.selectionEnd) === 'Bluebell';
+  });
   await enter('#command-input', 'Find bluebell in my notes');
   await page.locator('.or-tab-list button').waitFor();
   assert.match(await page.locator('.or-workspace').innerText(), /Bluebell bookmarks/);
@@ -922,4 +929,33 @@ test('expanding a public source excerpt looks up only the verified page URL and 
   await answer.locator('.or-tab-list button').click();
   await page.waitForFunction(() => CSS.highlights.get('orbit-reader-hit')?.values().next().value.toString().includes('atmosphere'));
   assert.deepEqual(calls, [{ query: 'Photosynthesis', kind: 'reference' }, { url: references[0].url }]);
+});
+
+test('a follow-up switches dimensions within a cited article, highlights the evidence and declines an unsupported one', async t => {
+  const { page, enter } = await launch(t);
+  const requests = [];
+  const source = { id: 'wikipedia:35', title: 'Radio tower', url: 'https://en.wikipedia.org/?curid=35',
+    excerpt: 'The radio tower is a prominent coastal landmark.' };
+  const width = 'Its square base measures 48 metres (157 ft) on each side.';
+  await page.route('**/api/orbit-sources', route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ contentType: 'application/x-ndjson',
+      body: [{ type: 'source', source }, { type: 'done' }].map(item => JSON.stringify(item) + '\n').join('') });
+  });
+  await page.route('**/api/orbit-reader', route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { title: source.title, url: source.url,
+      paragraphs: [source.excerpt, 'The tower is 160 metres tall.', width, 'The adjacent bay is 82 metres deep.'] } });
+  });
+  const turns = page.locator('.orbit-agent-turn[data-turn]');
+  await enter('#hero-search-input', 'How tall is the radio tower?');
+  await turns.first().locator('.or-answer-actions').waitFor();
+  assert.match(await turns.first().innerText(), /160 metres tall/);
+  await enter('#orbit-dashboard-query', 'How wide is it?');
+  await turns.nth(1).locator('.or-footnote').click();
+  await page.waitForFunction(quote => CSS.highlights.get('orbit-reader-hit')?.values().next().value.toString() === quote, width);
+  await enter('#orbit-dashboard-query', 'How deep is it?');
+  await turns.nth(2).locator('.or-answer-actions').waitFor();
+  assert.match(await turns.nth(2).innerText(), /couldn’t find a supporting passage/);
+  assert.deepEqual(requests, [{ query: 'the radio tower', kind: 'reference' }, { url: source.url }]);
 });

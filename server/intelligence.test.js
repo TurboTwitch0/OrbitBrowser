@@ -423,6 +423,51 @@ test('count questions match the requested noun even deep in an article with othe
   assert.equal(rankPassages([doc], 'How deep is the lake?')[0].quote, 'The nearest lake is 50 metres deep.');
 });
 
+test('a dimension must match its quantity, even when the article gives other measurements in the same units', async t => {
+  denyRequests(t);
+  const excerpt = [
+    'The tower is 340 metres (1,115 ft) tall.',
+    'Its base is square, measuring 120 metres (394 ft) on each side.',
+    'The pump has a 2.5 m diameter wheel.',
+    'The lifts serve the first two floors of the tower.',
+    'The tower is 17 kilometres from the city centre.',
+  ].join(' ');
+  const source = { ...mars, title: 'Radio tower', excerpt };
+  const intro = referenceAnswer([source], source.title, source.title, 'Research');
+  const options = { browse: 'off' };
+  assert.match((await ask('How wide is it?', intro, options)).points[0], /120 metres/);
+  assert.match((await ask('How tall is it?', intro, options)).points[0], /340 metres/);
+  assert.equal((await ask('How deep is it?', intro, options)).kind, 'unavailable');
+  assert.equal((await ask('How long is it?', intro, options)).kind, 'unavailable');
+  assert.equal((await ask('How many floors does it have?', intro, options)).kind, 'unavailable');
+  const pageScope = { tabId: page.id, spaceId: page.spaceId, url: page.url, selection: 'The reef is 230 kilometres long.' };
+  const narrow = await ask('How deep is it?', null, { ...options, pageScope });
+  assert.equal(narrow.kind, 'unavailable');
+  assert.match(narrow.text, /selected text/);
+});
+
+test('age, diameter and orbit questions distinguish the subject from unrelated numbers', () => {
+  const doc = { title: 'Planet', text: [
+    'The mean height of land is about 797 m above sea level.',
+    'The oldest dated rock is 4,100 million years old.',
+    'The planet has storms reaching speeds of 160 km/h.',
+    'Its diameter is 43 km longer here than at the poles.',
+    'A nearby crater is 1,800 kilometres in diameter.',
+    'The planet is orbited by one permanent natural satellite, the Moon.',
+    'The planet formed about 4.5 billion years ago from gas and dust.',
+    'The planet has an equatorial diameter of 12,756 km.',
+  ].join(' ') };
+  const fact = query => rankPassages([doc], query).filter(row => row.direct)[0]?.quote;
+  assert.match(fact('How old is it?'), /4.5 billion/);
+  assert.match(fact('How wide is it?'), /12,756 km/);
+  assert.match(fact('How many moons does it have?'), /one permanent natural satellite/);
+  assert.equal(fact('How deep is it?'), undefined);
+  assert.equal(fact('How fast is it?'), undefined);
+  assert.equal(fact('How high is it?'), undefined);
+  doc.text += ' The orbital speed of the planet is 29.8 km/s.';
+  assert.match(fact('How fast is it?'), /29.8 km/);
+});
+
 test('measurement questions separate the subject from the requested fact and skip private and ambiguous subjects', () => {
   assert.deepEqual(factTopic('How many moons does Mars have?'), { subject: 'Mars', focus: 'How many moons does it have' });
   assert.equal(factTopic('How far is Earth from the Sun?').subject, 'Earth');
