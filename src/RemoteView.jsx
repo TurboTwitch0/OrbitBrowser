@@ -4,6 +4,7 @@ import { publicAddress } from './state.js';
 import { currentSource } from './browser-tabs.js';
 import { getReaderPage } from './online.js';
 import { restorePosition } from './workspace-session.js';
+import { highlightText } from './highlight.js';
 import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
 import './orbit-remote.css';
 
@@ -74,10 +75,18 @@ function AddressBar({ source, onNavigate, onBack, onForward, canBack, canForward
   );
 }
 
-function Reader({ source, title, paragraphs, excerpt, truncated, offset, onScroll }) {
+function Reader({ source, title, paragraphs, excerpt, truncated, offset, onScroll, passage, onLocated }) {
   const wikipedia = source.hostname === 'wikipedia.org' || source.hostname.endsWith('.wikipedia.org');
   const reader = useRef(null);
-  useLayoutEffect(() => restorePosition(reader.current, offset), [offset]);
+  const initial = useRef(true);
+  useLayoutEffect(() => {
+    const restore = initial.current;
+    initial.current = false;
+    if (passage) {
+      highlightText(reader.current, passage.quote);
+      onLocated();
+    } else if (restore) return restorePosition(reader.current, offset);
+  }, [passage]);
   return (
     <article ref={reader} className="orbit-remote-reader" aria-labelledby="orbit-remote-reader-title"
       onScroll={event => onScroll(event.currentTarget.scrollTop)}>
@@ -132,7 +141,7 @@ export class BrowserBoundary extends Component {
   }
 }
 
-function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restore }) {
+function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restore, passage, onLocated, onAskPage }) {
   const excerpt = entry.excerpt;
   const [previous] = useState(() => {
     const record = restore();
@@ -153,6 +162,24 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
     target === 'reader' && page && !hasText ? 'This page has no readable public text. It may require JavaScript or sign-in.' : '');
   const frame = !reader && page && !message;
   const summarySource = hasText ? { ...entry, title, paragraphs: page.paragraphs } : entry;
+  const article = useRef(null);
+  const selected = useRef('');
+  const canAsk = reader && (target === 'excerpt' || hasText);
+  function captureSelection() {
+    const selection = window.getSelection();
+    const inside = node => node && article.current?.contains(node) &&
+      (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest('.orbit-remote-excerpt');
+    selected.current = inside(selection?.anchorNode) && inside(selection?.focusNode)
+      ? selection.toString().trim().slice(0, 6000) : '';
+  }
+
+  useEffect(() => {
+    if (!passage) return;
+    if (target === 'excerpt' && !excerpt?.includes(passage.quote)) return changeView('reader');
+    if (reader) return;
+    if (hasText) changeView('reader');
+    else if (excerpt) changeView('excerpt');
+  }, [passage, hasText, target]);
 
   useEffect(() => {
     if (target === 'excerpt' || page) return;
@@ -207,16 +234,26 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
       <button type="button" aria-pressed={!reader} onClick={() => changeView('web', Boolean(message))}>
         <Icon name="globe" size={14} /> Web page
       </button>
+      {!message && canAsk && <button type="button" className="orbit-ask-reader" aria-label="Ask about this page"
+        title="Ask about this page or selected text" onPointerDown={captureSelection}
+        onClick={event => {
+          if (!event.detail) captureSelection();
+          onAskPage(selected.current);
+          selected.current = '';
+        }}>
+        <Icon name="sparkles" size={14} /> Ask
+      </button>}
       {!message && <button type="button" className="orbit-summarize" onClick={() => onSummarize(summarySource)}>
         <Icon name="sparkles" size={14} /> Summarize
       </button>}
     </div>
-    <div className="orbit-remote-document">
+    <div ref={article} className="orbit-remote-document">
       {message && <Recovery entry={summarySource} message={message} onSummarize={onSummarize}
         onRetry={() => changeView('web', true)} onReader={read} />}
       {waiting && <div className="orbit-remote-loading" role="status"><Icon name="orbit" size={28} />
         {reader ? 'Preparing Reader View…' : 'Opening ' + source.hostname + '…'}</div>}
       {!message && reader && !waiting && <Reader source={source} title={title}
+        passage={target === 'excerpt' && passage && !excerpt.includes(passage.quote) ? null : passage} onLocated={onLocated}
         excerpt={target === 'excerpt'} paragraphs={target === 'excerpt' ? [excerpt] : page.paragraphs}
         offset={!attempt && previous?.mode === target ? previous.scrollTop : 0}
         onScroll={top => onPage(page, target, top)}
@@ -256,7 +293,8 @@ function SourceTabs({ tabs, activeId, onSelect, onRemove }) {
 }
 
 export function RemoteView({
-  dock, onSelect, onRemove, onNavigate, onBack, onForward, onSwap, onExpand, onClose, onSummarize, onPage, restorePage
+  dock, onSelect, onRemove, onNavigate, onBack, onForward, onSwap, onExpand, onClose, onSummarize, onPage, restorePage,
+  passage, onLocated, onAskPage
 }) {
   const tab = dock.tabs.find(tab => tab.id === dock.activeId);
   const entry = currentSource(tab);
@@ -285,6 +323,7 @@ export function RemoteView({
       canBack={tab?.index > 0} canForward={tab?.index < tab?.entries.length - 1} />
     {source && <BrowserBoundary key={key + ':' + reload} entry={entry} onSummarize={onSummarize} onClose={onClose}>
       {(readerOnly, attempt) => <RemoteDocument key={attempt} entry={entry} source={source} readerOnly={readerOnly}
+        passage={passage?.id === tab.id && passage.url === source.href ? passage : null} onLocated={onLocated} onAskPage={onAskPage}
         onSummarize={onSummarize} restore={() => attempt ? null : restorePage(tab.id, entry)}
         onPage={(page, mode, offset) => onPage(tab.id, entry.url, page, mode, offset)} />}
     </BrowserBoundary>}

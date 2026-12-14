@@ -15,7 +15,7 @@ const descriptions = {
   palette: 'Saved colors and their hex codes.',
   studio: 'The Workshop idea board and sticky notes.',
 };
-const noteTypes = new Set(['notes', 'journal', 'answer-note', 'studio', 'document']);
+export const noteTypes = new Set(['notes', 'journal', 'answer-note', 'studio', 'document']);
 const spaceWords = /\b(home|study|workshop)\b/i;
 const tidy = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
 const preview = text => text.length > 185 ? text.slice(0, 182).trimEnd() + '…' : text;
@@ -24,16 +24,18 @@ const planRequest = /\b(?:plan|checklist|action\s+items?|to[- ]?do(?:\s+list)?|r
 const canvasRequest = /\b(?:my |our |the |this |on |in |a )canvas\b|\bcanvas (?:cards?|items?|plan|board|in|for)\b/i;
 const filler = new Set(('a an the about all and are at by can could current have show give find for from go group i in into is list locate me my of on open orbit organize organise our please search space spaces summarize summarise tab tabs these this to what which where am do you s active across home study workshop notes note ideas journal notebook with titled called saved containing related there been help summary review get look name now everything any how many count number turn make build create plan canvas card cards items item board checklist to-do todo roadmap action next steps use using bookmarks bookmark workspace explain tell read through sort write wrote did set up put seen today highlights include including quick brief currently have got still left them that and projects project has want would like').split(' '));
 
-function namedTab(text, context) {
-  if (!context?.spaces || !/\b(?:my|read|show|from|in|summari[sz]e|about|find|open|notes?|explain|recap|review|using|what|where|which)\b/i.test(text)) return;
+export function namedTab(text, context) {
+  if (!context?.spaces || !/\b(?:my|read|show|from|in|summari[sz]e|about|find|open|notes?|explain|recap|review|using|what|where|which|quiz|flashcards?|practice|plan for)\b/i.test(text)) return;
   if (/\b(?:my |these |all |open )tabs\b|\bwhat i have open\b/i.test(text)) return;
   const value = fold(text);
   return context.spaces.flatMap(space => space.tabs).filter(tab => !['dashboard','agents'].includes(tab.category))
-    .find(tab => [tab.title, tab.alias].some(title => title?.length >= 5 && value.includes(fold(title))));
+    .find(tab => [tab.title, tab.alias].some(title => title?.trim().length >= 5 && value.includes(fold(title))));
 }
 
 export function workspaceRequest(text, context) {
-  return /\b(?:my |our |these |open |current |active |all |this )+(?:tabs?|spaces?|notes?|workspace|journal|bookmarks?|idea board)\b/i.test(text) ||
+  return /\b(?:my |our |these |open |current |active |all |this )+(?:(?:home|study|workshop) )?(?:tabs?|spaces?|notes?|workspace|journal|bookmarks?|idea board|tasks?|checklist|schedule|planner)\b/i.test(text) ||
+    /\b(?:(?:how much|when|where|what) (?:did i|have i|do i|was my|were my) (?:pay|paid|spend|spent|buy|bought|book|booked|leave|left|put|save|saved|keep|kept|plan|planned)|how much (?:is|was|are|were) my |when is my )/i.test(text) ||
+    /\b(?:(?:what|where|when) (?:did|have) i (?:write|written|save|saved|put|note|noted|mention|mentioned|jot|jotted|say|said)|what(?:'s|’s| is) (?:left|next|unfinished)|what should i (?:do|work on) next|(?:study|workshop|home) (?:tabs|notes|tasks|planner|checklist))\b/i.test(text) ||
     /\b(?:find|locate|summari[sz]e|list|search|show|open|organize|group|which|what)\b.*\b(?:open tabs?|tabs?|my notes|notes (?:in|from)|spaces?)\b/i.test(text) ||
     /\b(?:in|from|across)\s+(?:my\s+)?(?:home|study|workshop)(?: space)?\b/i.test(text) ||
     /^(?:where am i|what do i have open|what(?:’s|'s| is) open|canvas|open bookmarks|find notes|(?:which|what) space am i in)[?.!]*$/i.test(text) ||
@@ -77,9 +79,11 @@ export function scanWorkspace(context) {
     const remote = webTabs.filter(tab => tab.spaceId === space.id);
     for (const tab of [...remote, ...space.tabs]) {
       if (tab.virtual) continue;
-      const live = content(tab, pageState) || tidy(context.readTab?.(tab));
+      const text = tab.category === 'web' ? tab.paragraphs?.join('\n') || tab.excerpt || '' :
+        tab.text || context.readTab?.(tab) || tab.searchText || content(tab, pageState);
+      const live = content(tab, pageState) || tidy(text);
       const description = live || descriptions[tab.category] || 'Open this tab to see its contents.';
-      cards.push({ tab, space, description, moved: Boolean(context.canvas?.positions?.['all/' + space.id + '/' + tab.id]
+      cards.push({ tab, space, description, text, moved: Boolean(context.canvas?.positions?.['all/' + space.id + '/' + tab.id]
         || context.canvas?.positions?.['current/' + space.id + '/' + tab.id]) });
     }
   }

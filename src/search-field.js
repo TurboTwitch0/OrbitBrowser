@@ -3,12 +3,20 @@ import { copyAnswer } from './copy-answer.js';
 import { refreshInstant, resetInstantWords } from './instant.js';
 import { read } from './state.js';
 import { clearSourceCache } from './online.js';
-import { AGENT_MENU, agentById, agentChoice, deleteSearch, mentionAt, recentSearches, suggestions, takeMention } from './intent.js';
+import { AGENT_MENU, agentById, agentChoice, deleteSearch, mentionAt, recentSearches, relatedTabs, suggestions, takeMention } from './intent.js';
+import { meaningKey } from './meaning.js';
 import './search-field.css';
 
 const escape = value => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[char]);
+
+function snippet(choice) {
+  const text = choice.description;
+  const index = choice.quote ? text.indexOf(choice.quote) : -1;
+  if (index < 0) return escape(text);
+  return escape(text.slice(0, index)) + '<mark>' + escape(choice.quote) + '</mark>' + escape(text.slice(index + choice.quote.length));
+}
 
 export function agentControls() {
   return '<button type="button" class="orbit-mention" aria-label="Choose a TurboAgent" title="Choose a TurboAgent (@)" data-mention>@</button>';
@@ -29,7 +37,7 @@ export function searchBox({ hero, placeholder }) {
 // Both the DOM workspace and React dashboard use this controller. Mount the list outside
 // scrolling panes so the hero clip, split view and mobile keyboard never cut it off.
 export function bindSearchField(form, {
-  spaces, choose, engine, onValue, onAgent, available = () => true, notify = () => {},
+  spaces, choose, engine, related, onValue, onAgent, available = () => true, notify = () => {},
 } = {}) {
   const input = form.querySelector('input, textarea');
   const mention = form.querySelector('[data-mention]');
@@ -64,16 +72,33 @@ export function bindSearchField(form, {
   }
 
   function refresh(request) {
-    if (!request || read('orbit.agent-workspace.v1', {})?.browse === 'off') return;
+    if (!request) return;
+    const semantic = request.kind === 'meaning';
+    if (semantic ? (!related || read(meaningKey, false) !== true) : read('orbit.agent-workspace.v1', {})?.browse === 'off') return;
     const query = input.value;
     const job = new AbortController();
     lookup = job;
+    if (semantic) {
+      const status = popup.querySelector('.orbit-field-error');
+      status.setAttribute('role', 'status');
+      status.textContent = 'Looking for related passages on this device…';
+    }
     timer = setTimeout(async () => {
       try {
+        if (semantic) {
+          const items = await relatedTabs(request, spaces(), related, job.signal);
+          if (lookup !== job || popup.hidden || query !== input.value) return;
+          const submit = job.submit;
+          render(0, false, items);
+          if (submit && items.length) pick(items[0]);
+          return;
+        }
         await refreshInstant(request, job.signal);
         if (lookup === job && !popup.hidden && !index && !popup.scrollTop && query === input.value) render(0, false);
-      } catch { /* Superseded by an edit, a selection, or a closed dropdown. */ }
-    }, request.kind === 'rates' ? 60 : 320);
+      } catch {
+        if (semantic && lookup === job && !popup.hidden && query === input.value) render(0, false);
+      }
+    }, request.kind === 'rates' ? 60 : semantic ? 420 : 320);
   }
 
   function position() {
@@ -142,13 +167,14 @@ export function bindSearchField(form, {
     if (scroll) choice.scrollIntoView({ block: 'nearest' });
   }
 
-  function render(start = 0, allowRefresh = true) {
+  function render(start = 0, allowRefresh = true, relatedItems) {
     cancelLookup();
     if (input.disabled || input.readOnly || !available()) return close();
     if ((!spaces || selected) && !picking) return close();
     const matches = picking ? AGENT_MENU.filter(item => item.name.toLowerCase().startsWith(token?.filter || '')) : [];
     const { groups, error, request } = picking
       ? { groups: [{ title: 'TurboAgents', items: matches.map(agentChoice) }], error: matches.length ? '' : 'No matching agent. Press Esc to keep typing.' }
+      : relatedItems?.length ? { groups: [{ title: 'Related passages · On device', items: relatedItems }] }
       : suggestions(input.value, spaces(), recentSearches(), selected, engine);
     rows = [];
     popup.dataset.picker = String(picking);
@@ -163,7 +189,7 @@ export function bindSearchField(form, {
         const action = group.title === 'Search & AI' && i > 0;
         return '<div class="orbit-choice-row"' + (instant ? ' data-instant="' + choice.answer.kind + '"' : '') + '><button type="button" class="orbit-choice" id="' + id + '" role="option" tabindex="-1" data-choice="' + i + '">' +
           '<span class="orbit-choice-icon">' + icon(choice.icon, 16) + '</span><span class="orbit-choice-copy"><strong>' + escape(action ? choice.subtitle : choice.title) + '</strong>' +
-          (choice.description ? '<span>' + escape(choice.description) + '</span>' : '') +
+          (choice.description ? '<span>' + snippet(choice) + '</span>' : '') +
           (choice.answer?.attribution ? '<small>' + escape(choice.answer.attribution) + '</small>' : '') + '</span>' +
           (!instant && !action && choice.subtitle ? '<small>' + escape(choice.subtitle) + '</small>' : '') + '</button>' +
           (instant ? '<button type="button" class="orbit-copy-instant" data-copy-answer="' + i + '" aria-label="Copy instant answer" title="Copy ' + escape(choice.subtitle.toLowerCase()) + '">' + icon('copy', 15) + '</button>' : '') +
@@ -201,6 +227,7 @@ export function bindSearchField(form, {
     if (spaces && !input.value.trim() && popup.hidden) { focus(); render(); return; }
     if (selected && !picking) return pick({ type: 'ask', workflow: selected.id });
     if (popup.hidden) render();
+    if (lookup && !rows.length) lookup.submit = true;
     pick(rows[index]);
   }
 

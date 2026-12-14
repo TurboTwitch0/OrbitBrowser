@@ -14,6 +14,10 @@ Results stay attached to the input. Orbit matches names and domains across Space
 
 Math, units, common programming examples and the built-in glossary run locally. In Auto mode a currency query can refresh the European Central Bank reference table. The amount stays on the device. The displayed date identifies the rate used, including cached rates when offline. An explicit single-word definition request outside the glossary can send that word to the Free Dictionary API after a short typing pause. Turn **Browse Web** off in Ask Turbo AI to disable these online lookups.
 
+Use **20% off $85**, **percent change from 75 to 90**, **days until July 4**, **time in London** or **3 pm in Tokyo to Chicago** for an immediate offline answer. Include a date such as **on 2027-01-15** for future time conversions. Orbit uses the device’s calendar and time zone database. It flags times skipped at a clock change and shows both interpretations of an ambiguous time.
+
+Combine **in:study**, **is:note** and a phrase to search note text in Study. Other filters include **in:home**, **in:workshop**, **is:bookmark**, **is:canvas**, **is:web** and **site:example.org**. These filters search your local workspace, including Reader text already available to Orbit. A matching passage can open at the highlighted text. Remove the filters for a public web search.
+
 Choose **Search with sources** for a reference answer, **Ask Turbo AI** for a question, or the Google or DuckDuckGo option for a wider search in an Orbit tab. You can change that provider in Workspace settings.
 
 Recent public queries are kept locally, up to 20. Hover over a recent item and choose **×**, use **Shift Delete** on the selected item, or tap the delete control on a touchscreen. **Clear all** removes recent suggestions from both fields. Dashboard conversations, saved notes and browser tabs are separate.
@@ -45,6 +49,24 @@ Try **Summarize what I have open in Study** or **Turn my open tabs into a Canvas
 With **Browse Web** set to **Auto**, public topics go to the appropriate source. Wikipedia supplies reference passages, MDN supplies developer documentation, Hacker News supplies recent technology stories and Crossref supplies scholarly results. TurboStocks shows daily closes and historical data from Yahoo Finance. Reference answers show excerpts as the sources arrive. Comparisons such as **Compare Earth and Mars** search both subjects and retain the source for each passage. Choose **Quiz me on Mars** to practice recall using the Mars passage you just read. Short, repeated lookups can reuse results for one minute.
 
 Select **Browse Web → Off** to use only the on-device model for general questions. Initial setup requires choosing **Load local model** and downloading about 162 MB. Later loads can use the saved files. Replies stream from the local worker. Calculations, tab lookups and summaries of available text work without downloading the model. No hosted model key is needed for these features.
+
+### Ask about a passage
+
+Try **What do my Study notes say about catalysts?** followed by **What about temperature?** or **Make that shorter**. Open a result to check its source. In Reader View, select a paragraph and choose **Ask** to limit answers to the selection. Choosing **Ask** without a selection attaches the page. Remove the attachment with **×** to return to your previous draft. On phones, **Resume browser** brings back the Reader pane.
+
+After a public reference search, try **Summarize the second source** or **Compare it with Mars**. Orbit reuses cited Wikipedia excerpts. In Auto mode it can retrieve the cited article for a missing detail or search the other topic in a comparison. Selecting a numbered citation opens its source. A changed page or a removed tab may no longer have the original passage.
+
+### Practice and plan
+
+- Choose **Quiz me on those passages** or **Start quiz**. Type a missing word or number and press Enter to check it. Use **Hint**, reveal an answer, or review only the questions you missed.
+- Ask **What’s left in Workshop?** to see unfinished tasks, then **Fit those into 25 minutes**. Try **Fit that into 15 minutes** to change the budget. **Send to Canvas** saves the steps, links and time estimates. The card updates the minutes left as you complete steps.
+- Local answers about your workspace, Reader attachments and quiz scores stay in the current session. Explicitly saved notes, cards and tabs use this browser’s local storage.
+
+### Optional semantic search
+
+Choose **Semantic search** in Ask Turbo AI and enable it while online. The first setup downloads up to 46 MB, including the shared runtime and a quantized [MiniLM model](https://huggingface.co/Xenova/all-MiniLM-L6-v2) at a pinned revision. This is separate from loading the general chat model.
+
+Try **What do my notes say about travel costs?** or **is:note travel costs** to find a note about train fares. Matches are suggestions, so check the highlighted passage. The model compares up to 48 candidate snippets per query. The lookup runs in a worker on the device. Model files can be cached for offline use. The worker discards its in-memory vectors after three minutes of inactivity. **Turn off and remove model** clears the search model cache and leaves the shared runtime available for local chat.
 
 ## TurboAgents
 
@@ -95,7 +117,9 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The browser suite starts an isolated local Vite server and uses deterministic web responses. If Chromium is already installed, set `CHROMIUM_EXECUTABLE_PATH` to its executable instead of downloading another copy. The tests exercise blocked pages, an injected rendering exception, timeouts, late responses, agent selection, cancellation, saving notes, history deletion and reduced motion.
+The browser suite starts an isolated local Vite server and uses deterministic web responses. If Chromium is already installed, set `CHROMIUM_EXECUTABLE_PATH` to its executable instead of downloading another copy. Tests cover blocked pages, renderer recovery, timeouts, agent selection, cancellation, note search, scoped Reader questions, quiz scoring, Canvas plans after reload, citation reuse, history deletion and reduced motion. The automated suite requires no model downloads.
+
+Run **npm run test:semantic** for the optional integration check. This builds the app, downloads MiniLM in a disposable Chromium profile and checks online and offline matches, both search fields, passage highlighting and model removal. To try it manually, add a sentence about train fares to Little observations and enable Semantic search. Reload with the network disconnected, search for **is:note travel costs** and check the highlighted match.
 
 ## Build and host
 

@@ -1,11 +1,11 @@
 import React, { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { OrbitResults } from './OrbitResults.jsx';
-import { agentById, rememberSearch } from './intent.js';
+import { MeaningControl, useMeaning } from './MeaningControl.jsx';
+import { agentById, chooseWorkflow, rememberSearch } from './intent.js';
 import { bindSearchField } from './search-field.js';
 import { createTurboLite, getTurboLiteOfflineStatus, TURBO_LITE_MODEL_DOWNLOAD_MB } from './turbo-lite.js';
 import { agentSystemPrompt } from './turbo-agents.js';
 import { buildLocalContext } from './turbo-context.js';
-import { chooseWorkflow, runWorkflow } from './workflows.js';
 import { localInventory } from './workspace-answers.js';
 import { read, save } from './state.js';
 import { icon } from './icons.js';
@@ -14,10 +14,11 @@ const DASHBOARD_STORAGE = 'orbit.agent-workspace.v1';
 const TRANSCRIPT_VIEW = 'orbit.agent-position.v1';
 const MAX_PROMPT = 1200;
 const MAX_TURNS = 16;
+const pagePrompts = ['Key points', 'Quiz me', 'Make a 15-minute plan'];
 const examples = [
   { agent: 'TabManager', prompt: 'Summarize my open tabs', workflow: 'tabs' },
-  { agent: 'Study', prompt: 'Help me study lunar eclipses for an exam', workflow: 'study' },
-  { agent: 'Research', prompt: 'What is the James Webb Space Telescope?', workflow: 'research' },
+  { agent: 'Study', prompt: 'Quiz me on my Study notes', workflow: 'study' },
+  { agent: 'Research', prompt: 'Compare Earth and Mars', workflow: 'research' },
 ];
 
 function readDashboard() {
@@ -64,6 +65,8 @@ export function AgentDashboard({
   const [progress, setProgress] = useState('');
   const [modelCached, setModelCached] = useState(false);
   const [spaceLabel, setSpaceLabel] = useState('');
+  const [pageScope, setPageScope] = useState(null);
+  const savedDraft = useRef(null);
   const form = useRef(null);
   const field = useRef(null);
   const input = useRef(null);
@@ -75,10 +78,12 @@ export function AgentDashboard({
   const model = useRef(null);
   const loading = useRef(null);
   const selectedAgent = agentById(workflow);
+  const meaning = useMeaning();
 
   useEffect(() => {
-    save(DASHBOARD_STORAGE, { browse, draft, workflow, turns: turns.filter(turn => !turn.result.private) });
-  }, [browse, draft, workflow, turns]);
+    const composer = pageScope ? savedDraft.current : { draft, workflow };
+    save(DASHBOARD_STORAGE, { browse, ...composer, turns: turns.filter(turn => !turn.result.private) });
+  }, [browse, draft, workflow, turns, pageScope]);
   useEffect(() => {
     if (!active) {
       pending.current?.abort();
@@ -86,6 +91,9 @@ export function AgentDashboard({
       return;
     }
     const context = snapshot();
+    // Prepare the question engine only when the user opens the dashboard.
+    // A later submit can retry if the connection drops during this preload.
+    void import('./workflows.js').catch(() => {});
     setSpaceLabel(context.spaces.find(space => space.id === context.spaceId)?.label || '');
     let live = true;
     getTurboLiteOfflineStatus().then(status => { if (live) setModelCached(status.ready); });
@@ -162,7 +170,9 @@ export function AgentDashboard({
     }
     panel.addEventListener('wheel', release, options);
     panel.addEventListener('touchmove', release, options);
-    panel.addEventListener('pointerdown', event => { if (event.target === panel) release(); }, options);
+    panel.addEventListener('pointerdown', event => {
+      if (event.target === panel || event.target.closest('button, input, a, summary')) release();
+    }, options);
     panel.addEventListener('keydown', event => {
       if (['ArrowDown', 'ArrowUp', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) release();
     }, options);
@@ -219,7 +229,23 @@ export function AgentDashboard({
     requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
   }
 
-  async function submit({ question: value, workflow: requested = workflow, source, previous, fromComposer = false }) {
+  function attachPage(tab, selection) {
+    pending.current?.abort();
+    if (!pageScope) savedDraft.current = { draft, workflow };
+    setDraft('');
+    setPageScope({ title: tab.title, spaceId: tab.spaceId, tabId: tab.id, url: tab.url, selection });
+    focus('auto');
+  }
+
+  function detachPage() {
+    if (!pageScope) return;
+    setPageScope(null);
+    setDraft(savedDraft.current?.draft || '');
+    setWorkflow(savedDraft.current?.workflow || 'auto');
+    savedDraft.current = null;
+  }
+
+  async function submit({ question: value, workflow: requested = workflow, source, previous, fromComposer = false, scope }) {
     const question = typeof value === 'string' ? value.trim() : '';
     if (!question) return focus();
     if (question.length > MAX_PROMPT) { setNotice('Keep your question under 1,201 characters.'); return; }
@@ -228,12 +254,16 @@ export function AgentDashboard({
     pending.current = job;
     const { signal } = job;
     const context = snapshot();
+    const target = scope || (fromComposer ? pageScope : null);
+    if (!target && !previous && pageScope) detachPage();
+    const prior = previous === undefined ? turns.at(-1) : previous;
     const next = source ? 'summarize' : chooseWorkflow(question, requested, context);
     const label = agentById(next)?.name || 'Turbo AI';
     const id = crypto.randomUUID();
     anchor.current = null;
     setRequest({ id, question, label, steps: ['Preparing your question'] });
-    if (fromComposer || !draft) setWorkflow(requested);
+    if (fromComposer) setWorkflow(requested);
+    else if (!previous && !draft && !pageScope) setWorkflow(requested);
     setPartial(null);
     setNotice('');
     if (fromComposer) setDraft('');
@@ -246,8 +276,11 @@ export function AgentDashboard({
         ? { ...current, steps: [...current.steps, step].slice(-3) } : current);
     };
     try {
+      const { runWorkflow } = await import('./workflows.js');
+      signal.throwIfAborted();
       const result = await runWorkflow(question, {
-        workflow: next, context, source, previous: previous ?? turns.at(-1), browse, signal,
+        workflow: next, context, source, previous: prior, browse, signal, pageScope: target,
+        semantic: meaning.ranker(signal, onStep),
         answerLocal: (prompt, options) => answerLocal(prompt, options, context, label),
         localReady: Boolean(model.current?.modelId || modelCached), onStep,
         onPartial: value => { if (!signal.aborted) setPartial(value); },
@@ -255,7 +288,9 @@ export function AgentDashboard({
       if (signal.aborted) return;
       if (!result.private && browse === 'auto' && result.kind !== 'address' && !source) rememberSearch(question, next);
       const turn = { id, question, workflow: next, spaceId: context.spaceId, result, activity,
-        retrySource: source && result.kind === 'unavailable' ? source : undefined };
+        retryFrom: result.kind === 'unavailable' ? prior?.id : undefined,
+        retrySource: source && result.kind === 'unavailable' ? source : undefined,
+        retryScope: target && result.kind === 'unavailable' ? target : undefined };
       anchor.current = null;
       setTurns(items => [...items, turn].slice(-MAX_TURNS));
       if (browse === 'auto' && result.kind !== 'unavailable' && !result.private && !result.quiet) {
@@ -279,7 +314,10 @@ export function AgentDashboard({
   }
 
   useImperativeHandle(controller, () => ({
-    focus, ask: submit, position,
+    focus, ask: submit, position, attachPage,
+    related(docs, query, signal) {
+      return meaning.ranker(signal, () => {})?.(docs, query, []);
+    },
     restore(saved) {
       anchor.current = saved;
       firstLayout.current = false;
@@ -289,6 +327,7 @@ export function AgentDashboard({
   function changeBrowse(next) {
     if (next === browse) return;
     pending.current?.abort();
+    if (next === 'off') meaning.cancel();
     setBrowse(next);
     setNotice('');
   }
@@ -298,13 +337,14 @@ export function AgentDashboard({
       <div className="orbit-agent-brand"><span aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon('orbit', 19) }} />
         <strong>Orbit</strong><small>{spaceLabel}</small></div>
       <div className="orbit-agent-navigation">
+        <MeaningControl state={meaning} browse={browse} active={active} />
         {hasSession && <button type="button" onClick={onReopen}>Resume browser</button>}
         <button type="button" onClick={() => { anchor.current = position(); onWorkspace(); }}>Workspaces</button>
       </div>
     </header>
     <div ref={transcript} className="orbit-agent-scroll" aria-label="Agent conversation">
       <div className="orbit-agent-content">
-        {!turns.length && !request && <div className="orbit-agent-welcome">
+        {!turns.length && !request && !pageScope && <div className="orbit-agent-welcome">
           <h1>{workflow === 'research' ? 'Search with sources' : 'Ask Turbo AI'}</h1>
           <div className="orbit-agent-examples">{examples.map(example => <button key={example.agent} type="button"
             onClick={() => { setDraft(example.prompt); focus(example.workflow); }}>
@@ -327,7 +367,8 @@ export function AgentDashboard({
                 return saved;
               }}
               notify={notify} onFollowUp={choice => submit({ ...choice, previous: turn })}
-              onRetry={() => submit({ question: turn.question, workflow: turn.workflow, source: turn.retrySource })} />
+              onRetry={() => submit({ question: turn.question, workflow: turn.workflow, source: turn.retrySource,
+                scope: turn.retryScope, previous: turns.find(item => item.id === turn.retryFrom) || null })} />
           </AnswerBoundary>
         </article>)}
         {request && <article className="orbit-agent-turn" aria-busy="true">
@@ -338,6 +379,13 @@ export function AgentDashboard({
           </div>
           {partial && <OrbitResults result={partial} onOpenSource={onOpenSource} streaming />}
         </article>}
+        {pageScope && !request && !turns.length && <div className="orbit-agent-welcome or-read-welcome">
+          <span>Reading on this device</span>
+          <h1>{pageScope.title}</h1>
+          {pageScope.selection && <blockquote>{pageScope.selection}</blockquote>}
+          <div className="or-followups">{pagePrompts.map(question =>
+            <button type="button" key={question} onClick={() => submit({ question, scope: pageScope })}>{question}</button>)}</div>
+        </div>}
       </div>
     </div>
     <div className="orbit-agent-footer">
@@ -348,11 +396,19 @@ export function AgentDashboard({
         {modelStatus === 'loading' && <button type="button" onClick={() => loading.current?.abort()}>Cancel loading</button>}
       </div>}
       <form ref={form} className="orbit-agent-form" aria-label="Ask Orbit" onSubmit={event => { event.preventDefault(); if (!request) void submit({ question: draft, fromComposer: true }); }}>
+        {pageScope && <div className="or-read-scope">
+          <span>{pageScope.selection ? 'Selected text' : 'Reader'}</span>
+          <strong title={pageScope.title}>{pageScope.selection || pageScope.title}</strong>
+          <button type="button" aria-label="Stop asking about this page" title="Remove page" onClick={() => { detachPage(); focus(); }}>×</button>
+        </div>}
+        {pageScope && turns.length > 0 && <div className="or-read-prompts">
+          {pagePrompts.map(question => <button type="button" key={question} onClick={() => submit({ question, scope: pageScope })}>{question}</button>)}
+        </div>}
         <label htmlFor="orbit-dashboard-query" className="orbit-visually-hidden">Ask or enter a website</label>
         <div className="orbit-agent-input">
           <span data-agent-pill="" hidden />
           <textarea ref={input} id="orbit-dashboard-query" rows="2" maxLength={MAX_PROMPT}
-            placeholder={selectedAgent?.detail || 'Ask a question or enter a website'} value={draft} onChange={event => setDraft(event.target.value)}
+            placeholder={pageScope ? 'Ask about ' + (pageScope.selection ? 'the selected text' : 'this page') : selectedAgent?.detail || 'Ask a question or enter a website'} value={draft} onChange={event => setDraft(event.target.value)}
             onKeyDown={event => {
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
@@ -374,7 +430,7 @@ export function AgentDashboard({
             <button key="ask" type="submit" className="orbit-send" disabled={!draft.trim()}>Ask Orbit <span aria-hidden="true">↑</span></button>}
         </div>
       </form>
-      <p className="orbit-agent-privacy">{browse === 'auto' ? 'Auto looks up public topics online. Tab and note searches stay on this device.' : 'Off uses only this device.'}</p>
+      <p className="orbit-agent-privacy">{pageScope ? 'Page questions stay on this device. Remove the page to ask about other topics.' : browse === 'auto' ? 'Auto looks up public topics online. Tab and note searches stay on this device.' : 'Off uses only this device.'}</p>
     </div>
   </section>;
 }

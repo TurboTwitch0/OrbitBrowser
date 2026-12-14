@@ -100,18 +100,20 @@ function relevant(input, topic) {
   });
 }
 
-function recallQuestion(note, title) {
+export function recallQuestion(note, title) {
   const words = [...note.matchAll(/[\p{L}\p{N}]+(?:[.-][\p{L}\p{N}]+)*/gu)];
   const subject = new Set(title.toLowerCase().match(/[\p{L}\p{N}]+/gu));
-  const candidates = words.filter(([word]) => !subject.has(word.toLowerCase()) &&
-    !/^(?:there|through|these|their|those|including|known|between|called|which|often|usually|because|about|where|whose)$/i.test(word));
+  const counts = new Map();
+  for (const [word] of words) counts.set(word.toLowerCase(), 1 + (counts.get(word.toLowerCase()) || 0));
+  const candidates = words.filter(([word]) => !subject.has(word.toLowerCase()) && counts.get(word.toLowerCase()) === 1 &&
+    !/^(?:there|through|these|their|those|including|known|between|called|which|often|usually|because|about|where|whose|while|could|would|should|being|without|during|using|before|after|another|other|something|sometimes|always|might|going|still|every|around|really)$/i.test(word));
   const fact = candidates.find(([word]) => /^(?:\d[\d.]*|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)$/i.test(word))
     || candidates.filter(([word]) => word.length >= 5).sort((a, b) => b[0].length - a[0].length)[0];
-  if (!fact || note.length > 280 || !/[.!?]$/.test(note)) return 'How would you describe ' + title + ' in your own words?';
+  if (!fact || note.length > 280 || /(?:…|\.\.\.)$/.test(note)) return 'How would you describe ' + title + ' in your own words?';
   return 'Fill in the blank · ' + note.slice(0, fact.index) + '____' + note.slice(fact.index + fact[0].length);
 }
 
-function studyResult(route, sources) {
+export function studyResult(route, sources) {
   const notes = sources.slice(0, 3).map(source => {
     const selected = bestReferencePassage(`What is ${source.title}?`, source.title, [source]);
     return { text: selected?.quote || source.excerpt, sourceId: source.id };

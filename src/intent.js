@@ -1,6 +1,7 @@
 import { instantPreview } from './instant.js';
 import { fold, matchScore } from './match.js';
 import { workspaceRequest } from './workspace-answers.js';
+import { textMatch } from './passages.js';
 import { addressIntent, read, save } from './state.js';
 
 export const AGENT_MENU = [
@@ -54,28 +55,75 @@ export function deleteSearch(query) {
 
 const notes = new Set(['notes', 'answer-note', 'journal', 'studio', 'document']);
 const ranked = (a, b) => b.match - a.match;
+const bodyText = tab => tab.searchText || tab.text || tab.paragraphs?.join('\n') || tab.excerpt;
 
-function matchingTabs(spaces, filter) {
+function matchingTabs(spaces, filter, scope = {}) {
   const tokens = filter.split(' ');
-  return spaces.flatMap(space => space.tabs.map(tab => {
+  return spaces.filter(space => !scope.space || scope.space === space.id).flatMap(space => space.tabs.map(tab => {
     const uri = fold(tab.url);
     const saved = tab.category === 'bookmark';
     const note = notes.has(tab.category);
+    if (scope.kind === 'note' && !note || scope.kind === 'bookmark' && !saved ||
+      scope.kind === 'web' && !tab.sourceId || scope.kind === 'canvas' && tab.category !== 'canvas-card') return null;
     const kind = saved ? 'Bookmark' : note ? 'Note' : tab.category === 'canvas-card' ? 'Canvas' : '';
     const name = matchScore(tab.title, filter);
     const alias = tab.alias ? matchScore(tab.alias, filter) : 0;
     const address = uri.replace(/^https?:\/\/(?:www\.)?/, '').split(/[/?#]/)[0];
+    if (scope.site && (!/^https?:/.test(uri) || address !== scope.site && !address.endsWith('.' + scope.site))) return null;
     const domain = saved || tab.sourceId ? matchScore(address, filter) : 0;
     let match = filter && (uri === filter || tab.id === filter) ? 100 : Math.max(name, alias, domain);
+    let hit;
     if (!match && !filter.startsWith('orbit://')) {
       const terms = fold([tab.title, tab.category, kind, uri, space.label, tab.alias].join(' '));
       if (tokens.every(word => terms.includes(word))) match = 38;
-      else if (filter.length >= 3 && note && fold(tab.searchText || tab.text?.slice(0, 5000)).includes(filter)) match = 54;
+      else if (filter.length >= 3) {
+        hit = textMatch(bodyText(tab), filter);
+        if (hit) match = hit.exact && filter.length > 4 ? 54 : 45;
+      }
     }
     return match ? { type: 'tab', title: tab.title, icon: tab.sourceId || saved ? 'globe' : note ? 'note' : 'tabs',
       subtitle: [kind, space.label].filter(Boolean).join(' · '), tabId: tab.id, spaceId: space.id,
-      sourceId: tab.sourceId, match, saved, note } : null;
+      sourceId: tab.sourceId, match, saved, note, description: hit?.snippet, quote: hit?.match, url: tab.url } : null;
   })).filter(Boolean).sort(ranked);
+}
+
+function scopedTabs(term, spaces) {
+  const scope = {};
+  const filter = term.replace(/(?:^|\s)(in|is|site):(\S*)/g, (_, field, value) => {
+    if (field === 'in') scope.space = value;
+    if (field === 'is') scope.kind = value === 'canvas' ? value : value.replace(/s$/, '');
+    if (field === 'site') scope.site = value.replace(/^www\./, '');
+    return ' ';
+  }).trim().replace(/\s+/g, ' ');
+  if (!Object.keys(scope).length) return;
+  if ('space' in scope && !spaces.some(space => scope.space === space.id)) return { groups: [], error: 'Try in:home, in:study or in:workshop.' };
+  if ('kind' in scope && !['note', 'bookmark', 'web', 'canvas', 'tab'].includes(scope.kind)) return { groups: [], error: 'Try is:note, is:bookmark, is:web or is:canvas.' };
+  if ('site' in scope && !scope.site) return { groups: [], error: 'Enter a site, like site:example.com.' };
+  const items = matchingTabs(spaces, filter, scope).slice(0, 20);
+  if (items.length) return { groups: [{ title: 'In your workspace', items }] };
+  const request = filter.length >= 4 && filter.length <= 160 && !/["“”]/.test(filter)
+    ? { kind: 'meaning', scope, filter } : undefined;
+  return { groups: [], request, error: 'No matching tabs. Try a shorter phrase or remove a filter.' };
+}
+
+// Reuse the same space, site and item-type restrictions as lexical matching.
+// Only run this after an explicit local filter returned no ordinary matches.
+export async function relatedTabs({ scope, filter }, spaces, rank, signal) {
+  const records = new Map(spaces.map(space => [space.id, new Map(space.tabs.map(tab => [tab.id, tab]))]));
+  const docs = matchingTabs(spaces, '', scope).flatMap(choice => {
+    const tab = records.get(choice.spaceId).get(choice.tabId);
+    const text = bodyText(tab);
+    return text ? [{ choice, text }] : [];
+  });
+  if (!docs.length) return [];
+  const rows = await rank(docs, filter, signal);
+  signal.throwIfAborted();
+  const used = new Set();
+  return (rows || []).flatMap(({ doc, quote }) => {
+    if (used.has(doc)) return [];
+    used.add(doc);
+    return [{ ...doc.choice, description: quote, quote }];
+  });
 }
 
 export function suggestions(value, spaces, history, selectedAgent, engine = 'duckduckgo') {
@@ -88,6 +136,8 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
       title: query || selectedAgent.detail, subtitle: '@' + selectedAgent.name }]);
     return { groups };
   }
+  const scoped = scopedTabs(term, spaces);
+  if (scoped) return scoped;
   const internal = /^orbit:\/\//.test(term);
   const { answer, request } = instantPreview(query);
   const { url, invalid } = addressIntent(query);
@@ -118,11 +168,13 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
   } else if (invalid && !internal) {
     return { groups, error: 'Enter a valid public HTTPS address without a password or custom port.' };
   } else if (url) {
+    const live = tabs.filter(tab => tab.sourceId && tab.url === url.href);
+    add('Switch to tab', live);
     add('Website', [
       { type: 'website', title: url.href, url: url.href, icon: 'globe', subtitle: 'Open in Orbit' },
       { type: 'save', title: 'Save link in this space', url: url.href, icon: 'plus' },
     ]);
-    add('Open tabs', tabs.slice(0, 4));
+    add('Open tabs', tabs.filter(tab => !live.includes(tab)).slice(0, 4));
     return { groups };
   }
 
@@ -145,4 +197,14 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
 
 export function agentChoice(agent) {
   return { type: 'agent', agent, title: '@' + agent.name, icon: agent.icon, description: agent.detail };
+}
+
+export const summaryCommand = /^(?:please\s+)?(?:summari[sz]e|give me (?:a )?summary (?:of )?|tl;?dr)\b[:\s]*/i;
+
+export function chooseWorkflow(question, selected = 'auto', context) {
+  if (/^(?:(?:please )?summari[sz]e )?(?:this|the active|my active|the current|my current) (?:tab|page|article|website)[.!?]*$/i.test(question)) return 'summarize';
+  if (selected === 'tabs' || workspaceRequest(question, context)) return 'tabs';
+  if (selected === 'summarize' || summaryCommand.test(question)) return 'summarize';
+  if (selected === 'auto' && /\b(?:code example|javascript|html|css|web api|debug)\b/i.test(question)) return 'code';
+  return selected;
 }

@@ -88,12 +88,16 @@ export function trackWorkspace(app) {
   }, { capture: true, passive: true });
   window.addEventListener('pagehide', flush);
   document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  function release() {
+    for (const stop of active) stop();
+    active = [];
+  }
   return {
     capture,
+    release,
     leave() {
       if (currentKey) flush();
-      for (const stop of active) stop();
-      active = [];
+      release();
     },
     enter(key, snapshot) {
       currentKey = key;

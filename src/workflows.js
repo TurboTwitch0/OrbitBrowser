@@ -1,16 +1,58 @@
 import { getReaderPage, streamSources } from './online.js';
 import { addressIntent, publicAddress } from './state.js';
-import { dispatchOrbitPrompt, routeOrbitPrompt } from './router.js';
+import { dispatchOrbitPrompt, routeOrbitPrompt, studyResult } from './router.js';
 import { activeTabText, keySentences, scanWorkspace, workspaceAnswer, workspaceRequest } from './workspace-answers.js';
 import { answerTurboCalculation, detectTurboToolCommand, runTurboTool } from './turbo-tools.js';
 import { comparisonSource, comparisonTopics, digest, referenceAnswer } from './evidence.js';
 import { instantPreview, refreshInstant } from './instant.js';
-import { agentById } from './intent.js';
+import { agentById, summaryCommand } from './intent.js';
+export { chooseWorkflow } from './intent.js';
+export { followUps } from './follow-ups.js';
+import { answerInContext } from './conversation.js';
 
 const localResult = (text, heading = 'Answer') => ({ kind: 'local', agent: 'general', label: 'Turbo AI', heading, text, sources: [] });
 const failure = (text, label) => ({ kind: 'unavailable', label, text, sources: [] });
-const summaryCommand = /^(?:please\s+)?(?:summari[sz]e|give me (?:a )?summary (?:of )?|tl;?dr)\b[:\s]*/i;
 const privateMaterial = /[\n\r]|[{}]|(?:\w+@[\w.-]+\.\w+)|\b(?:my|our|private|password|token|secret)\b/i;
+const wikiArticle = item => /^wikipedia:\d+$/.test(item?.id) && item.excerpt && publicAddress(item.url)?.hostname === 'en.wikipedia.org';
+
+// Never use a workspace title, Reader selection or assistant-generated text
+// to construct an online query. Look up only a missing, user-entered topic.
+async function continueComparison(question, articles, { signal, browse, onStep }) {
+  if (!articles.length || privateMaterial.test(question)) return;
+  const pair = comparisonTopics(question);
+  if (!pair.length && articles.length >= 2 && /^(?:compare (?:those|them|both|these)(?: two)?|how do they (?:differ|compare))[?!. ]*$/i.test(question)) {
+    pair.push(articles[0].title, articles[1].title);
+  }
+  if (!pair.length) return;
+  const matches = pair.map(part => {
+    if (/^(?:it|that|this|the first (?:one|source))$/i.test(part)) return articles[0];
+    if (/^the second (?:one|source)$/i.test(part)) return articles[1];
+    return comparisonSource(part, articles);
+  });
+  const missing = matches.findIndex(item => !item);
+  if (!matches.some(Boolean)) return;
+  onStep('Reusing cited sources');
+  if (missing !== -1 && browse === 'auto' && !/^(?:it|that|this|the (?:first|second) (?:one|source))$/i.test(pair[missing])) {
+    onStep('Looking up the other topic');
+    try {
+      const sources = await streamSources(pair[missing], { signal, onStep });
+      matches[missing] = comparisonSource(pair[missing], sources);
+    } catch { signal.throwIfAborted(); }
+  }
+  if (matches[0] && matches[0].url === matches[1]?.url) return failure('Choose two different topics to compare.', 'Research');
+  const topic = matches.map((source, i) => source?.title || pair[i]).join(' vs. ');
+  const answer = referenceAnswer(matches.filter(Boolean), topic, topic, 'Research');
+  return { ...answer, quiet: true, private: true, publicEvidence: true };
+}
+
+async function readCitedArticle(source, signal, onStep) {
+  onStep('Reading the full cited article');
+  try {
+    const page = await getReaderPage(source.url, signal);
+    if (publicAddress(page.url)?.hostname !== 'en.wikipedia.org' || !page.paragraphs.length) return;
+    return { ...source, expanded: true, excerpt: [source.excerpt, ...page.paragraphs].join('\n').slice(0, 48000) };
+  } catch { signal.throwIfAborted(); }
+}
 
 async function fetchMarket(ticker, { signal }) {
   const response = await fetch('/api/orbit-market?' + new URLSearchParams({ symbol: ticker }),
@@ -141,20 +183,32 @@ async function codeAnswer(question, { signal, onStep, onSources, answerLocal, br
   return failure('No matching MDN documentation was found. Try a web API or JavaScript method name, or load the local model.', 'Code');
 }
 
-export function chooseWorkflow(question, selected = 'auto', context) {
-  if (/^(?:(?:please )?summari[sz]e )?(?:this|the active|my active|the current|my current) (?:tab|page|article|website)[.!?]*$/i.test(question)) return 'summarize';
-  if (selected === 'tabs' || workspaceRequest(question, context)) return 'tabs';
-  if (selected === 'summarize' || summaryCommand.test(question)) return 'summarize';
-  if (selected === 'auto' && /\b(?:code example|javascript|html|css|web api|debug)\b/i.test(question)) return 'code';
-  return selected;
-}
-
 export async function runWorkflow(question, {
   workflow = 'auto', context, previous, source, browse = 'auto', signal,
-  localReady, answerLocal, onStep = () => {}, onPartial = () => {},
+  localReady, answerLocal, pageScope, semantic, onStep = () => {}, onPartial = () => {},
 }) {
   signal.throwIfAborted();
   const name = agentById(workflow)?.name || 'Turbo AI';
+  const preview = !source && !pageScope && !['tabs', 'code', 'study', 'summarize'].includes(workflow) ? instantPreview(question) : {};
+  if (['clock', 'calendar', 'percent'].includes(preview.answer?.kind)) {
+    onStep(preview.answer.label + ' on this device');
+    return { ...instantResult(preview.answer), private: browse === 'off' };
+  }
+  const last = previous?.result;
+  const publicSources = !pageScope && (!last?.private || last.publicEvidence) ? last?.sources?.filter(wikiArticle) || [] : [];
+  if (!source) {
+    if (publicSources.length && !['tabs', 'code'].includes(workflow) && !workspaceRequest(question, context)) {
+      const lead = publicSources.find(item => item.url === last.citations?.[0]);
+      const articles = lead ? [lead, ...publicSources.filter(item => item !== lead)] : publicSources;
+      const comparison = await continueComparison(question, articles, { signal, browse, onStep });
+      if (comparison) return comparison;
+    }
+    const readMore = browse === 'auto' && !privateMaterial.test(question) && publicSources.length
+      ? item => publicSources.some(source => source.url === item.url) && readCitedArticle(item, signal, onStep) : undefined;
+    const answer = await answerInContext(question, { context, previous, pageScope, signal, onStep, semantic, readMore });
+    signal.throwIfAborted();
+    if (answer) return answer;
+  }
   if (workflow === 'tabs') {
     onStep('Scanning open tabs');
     await yieldWork(signal);
@@ -167,7 +221,7 @@ export async function runWorkflow(question, {
   }
   if (workflow === 'summarize') return summarize(question, { source, context, previous, browse, signal, onStep });
   if (workflow !== 'study' && workflow !== 'code') {
-    let { answer, request } = instantPreview(question);
+    let { answer, request } = preview;
     if (browse === 'auto' && request && (request.kind === 'rates' || workflow !== 'research' && !answer)) {
       if (answer) onPartial(instantResult(answer));
       onStep(request.kind === 'rates' ? 'Checking the ECB reference date' : 'Checking the dictionary');
@@ -186,7 +240,6 @@ export async function runWorkflow(question, {
     return { ...localResult(calculation || runTurboTool(tool.id, tool.input).text, tool ? 'Quick tool' : 'Calculation'),
       private: Boolean(tool) || browse === 'off' };
   }
-  const last = previous?.result;
   const prior = last && !last.private ? { agent: last.agent, ticker: last.market?.symbol, query: last.query, references: last.sources } : undefined;
   const route = routeOrbitPrompt(question, { context: prior, workflow, browse });
   const onSources = sources => {
@@ -199,18 +252,22 @@ export async function runWorkflow(question, {
     onStep(answer.sources.length ? 'Linking documentation' : 'Formatting the answer');
     return answer;
   }
+  const cited = route.agent === 'study' && /^quiz me (?:on|about) /i.test(question)
+    && publicSources.find(item => item.title?.toLowerCase() === route.query.toLowerCase());
+  if (cited) {
+    onStep('Reviewing the cited article');
+    onStep('Building active recall questions');
+    return { ...studyResult(route, [cited]), label: 'Study', private: browse === 'off' || Boolean(last.private), quiet: browse === 'off' };
+  }
   if (browse === 'off' || !route.address && (workflow === 'ask' && localReady || privateMaterial.test(question))) {
     onStep('Answering on this device');
     const answer = await answerLocal(question, { signal, agent: route.agent });
     return { ...localResult(answer), label: name, private: true };
   }
-  const cited = route.agent === 'study' && /^quiz me (?:on|about) /i.test(question)
-    && prior?.references?.find(item => publicAddress(item.url)?.hostname === 'en.wikipedia.org'
-      && item.title?.toLowerCase() === route.query.toLowerCase() && item.excerpt);
-  onStep(cited ? 'Reviewing the cited article' : route.agent === 'stocks' ? 'Checking daily market data' : 'Looking up the topic');
+  onStep(route.agent === 'stocks' ? 'Checking daily market data' : 'Looking up the topic');
   const result = await dispatchOrbitPrompt(question, {
     workflow, browse, signal, context: prior, fetchMarket,
-    search: (query, options) => cited ? [cited] : searchPublic(query, { ...options, onStep, onSources }),
+    search: (query, options) => searchPublic(query, { ...options, onStep, onSources }),
     answerLocal: localReady ? answerLocal : undefined,
   });
   signal.throwIfAborted();
@@ -229,47 +286,4 @@ export async function runWorkflow(question, {
     return { ...result, label: workflow === 'study' ? 'Study' : result.label };
   }
   return result;
-}
-
-export function followUps(result) {
-  if (result.kind === 'workspace') {
-    const space = result.items?.[0]?.space || 'Study';
-    const scope = result.scope === 'all spaces' ? 'Study' : space;
-    const primary = result.items?.find(item => !['dashboard', 'agents', 'radio'].includes(item.category))?.title;
-    const choices = [
-      'Find notes in ' + scope,
-      result.plan ? 'Show Canvas items in ' + space :
-        'Turn my open tabs' + (result.scope === 'all spaces' ? '' : ' in ' + scope) + ' into a Canvas plan',
-      primary && primary.length <= 72 ? 'Summarize ' + primary : 'Summarize my open tabs',
-      'Show my ' + (space === 'Workshop' ? 'Study' : 'Workshop') + ' tabs',
-    ];
-    return choices.map(question => ({ question, workflow: 'tabs' }));
-  }
-  if (result.instant) {
-    if (result.reverse) return [{ question: result.reverse, workflow: 'ask' }];
-    if (result.instant === 'definition') return [
-      { question: 'Research ' + result.heading, workflow: 'research' },
-      { question: 'Quiz me on ' + result.heading, workflow: 'study' },
-    ];
-    return [];
-  }
-  if (result.sources?.length) {
-    const isWiki = source => publicAddress(source.url)?.hostname === 'en.wikipedia.org';
-    const articles = result.sources.filter(isWiki);
-    const topic = articles.find(article => article.url === result.citations?.[0])?.title || articles[0]?.title;
-    const related = articles.find(article => article.title !== topic && article.title.length < 64)?.title;
-    const choices = [{ question: 'Summarize these sources', workflow: 'summarize' }];
-    if (topic && topic.length < 70) {
-      choices.push({ question: 'Quiz me on ' + topic, workflow: 'study' });
-      if (result.pointTitles?.length === 2 && related) {
-        choices.push({ question: 'Quiz me on ' + related, workflow: 'study' });
-      } else if (related && topic.length + related.length < 90) {
-        choices.push({ question: 'Compare ' + topic + ' and ' + related, workflow: 'research' });
-      } else choices.push({ question: 'Find ' + topic + ' in my notes', workflow: 'tabs' });
-    }
-    if (result.label === 'Code') choices.push({ question: 'Summarize the last answer', workflow: 'summarize' });
-    return choices;
-  }
-  if (result.kind === 'unavailable' || result.kind === 'address') return [];
-  return [{ question: 'Summarize the last answer', workflow: 'summarize' }];
 }

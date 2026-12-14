@@ -307,7 +307,12 @@
 .orbit-remote-loading svg { color: #ff996e; animation: orbit-rotate 1.3s linear infinite; }
 @keyframes orbit-rotate { to { transform: rotate(360deg); } }
 .orbit-remote-excerpt + .orbit-remote-excerpt { margin-top: .96em; }
-.orbit-remote-mode-row button.orbit-summarize { margin-left: auto; color: #ffc29b; }
+.orbit-remote-mode-row button:is(.orbit-summarize, .orbit-ask-reader) { margin-left: auto; color: #ffc29b; }
+.orbit-remote-mode-row button.orbit-ask-reader + button.orbit-summarize { margin-left: 0; }
+@container (max-width: 425px) {
+  .orbit-remote-mode-row:has(.orbit-ask-reader) button { padding-inline: 6px; }
+  .orbit-remote-mode-row:has(.orbit-ask-reader) button svg { display: none; }
+}
 .orbit-recovery {
   display: flex;
   flex-direction: column;

@@ -148,6 +148,14 @@
 .orbit-copy-instant:hover { background: #ffc5a61c; color: #fff; }
 .orbit-forget { display: grid; place-items: center; width: 37px; color: #cfc2da; border-radius: 8px; }
 .orbit-forget:hover { color: #ffb193; background: #fa886523; }
+::highlight(orbit-note-hit), ::highlight(orbit-reader-hit) {
+  background: #ffbd81; color: #241018; text-shadow: none;
+}
+.orbit-choice-copy span:only-of-type { overflow-wrap: anywhere; }
+.orbit-choice-copy mark { color: #ffd0a9; background: transparent; font-weight: 700; }
+.orbit-suggestions:not([data-picker="true"]) .orbit-choice-row:not([data-instant]) .orbit-choice-copy span {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal;
+}
 .orbit-field-error { margin: 0; padding: 9px; color: #ffcaba; font-size: 12px; }
 @media (hover: hover) {
   .orbit-choice-row:not(:hover, :focus-within, :has([aria-selected="true"])) .orbit-forget { opacity: 0; }

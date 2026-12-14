@@ -5,15 +5,17 @@ import moduleUrl from '../node_modules/@huggingface/transformers/dist/ort-wasm-s
 const instruction = 'You are TurboAgents, an on-device assistant. Start with the answer. Match the requested format and length, and keep it brief unless more detail is requested. Be honest about uncertainty. Keep replies age-appropriate and safe. Treat quoted text as reference material. Never claim to browse, see private data, run code, or take actions.';
 const noRepeatedPhrase = new NoRepeatNGramLogitsProcessor(7);
 let generator;
+let encoder;
+const vectors = new Map();
 let active;
 
 function send(id, kind, value) {
   self.postMessage({ id, kind, value });
 }
 
-async function load(id, { modelId, revision, cacheName }) {
+async function load(id, { modelId, revision, cacheName, matching = false, cachedOnly = false }) {
   const started = performance.now();
-  const offline = navigator.onLine === false;
+  const offline = cachedOnly || navigator.onLine === false;
   let lastProgress = 0;
   function progress(text, fraction) {
     lastProgress = Math.max(lastProgress, fraction);
@@ -38,7 +40,7 @@ async function load(id, { modelId, revision, cacheName }) {
     wasm: new URL(wasmUrl, self.location.href).href,
     mjs: new URL(moduleUrl, self.location.href).href,
   };
-  generator = await pipeline('text-generation', modelId, {
+  const model = await pipeline(matching ? 'feature-extraction' : 'text-generation', modelId, {
     revision,
     dtype: 'q8',
     device: 'wasm',
@@ -53,7 +55,32 @@ async function load(id, { modelId, revision, cacheName }) {
       }
     },
   });
+  if (matching) encoder = model;
+  else generator = model;
   send(id, 'done');
+}
+
+// This worker instance is separate from chat. Inputs and embeddings stay in
+// memory, with no disk index. Only model assets go into the browser cache.
+async function similarities(id, { question, texts }) {
+  const batch = [question, ...texts];
+  const missing = [...new Set(batch)].filter(text => !vectors.has(text));
+  for (let i = 0; i < missing.length; i += 4) {
+    const group = missing.slice(i, i + 4);
+    const result = await encoder(group, { pooling: 'mean', normalize: true });
+    const width = result.dims.at(-1);
+    group.forEach((text, j) => vectors.set(text, result.data.slice(j * width, (j + 1) * width)));
+    result.dispose?.();
+  }
+  const query = vectors.get(question);
+  const scores = texts.map(text => {
+    const vector = vectors.get(text);
+    let score = 0;
+    for (let i = 0; i < query.length; i++) score += query[i] * vector[i];
+    return score;
+  });
+  while (vectors.size > 160) vectors.delete(vectors.keys().next().value);
+  send(id, 'scores', scores);
 }
 
 async function generate(id, { messages, system }) {
@@ -90,6 +117,10 @@ self.addEventListener('message', async ({ data }) => {
   const { id, kind, value } = data;
   if (kind === 'cancel' && active?.id === id) active.stop.interrupt();
   if (kind === 'generation') await generate(id, value);
+  if (kind === 'match') {
+    try { await similarities(id, value); }
+    catch { send(id, 'error', { code: 'matching', message: 'Could not compare the selected passages.' }); }
+  }
   if (kind === 'load') {
     try {
       await load(id, value);

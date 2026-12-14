@@ -16,6 +16,7 @@ export function App({ workspace, bridge }) {
   const checkpoint = useRef(read(RESUME_STORAGE, null));
   const writeTimer = useRef(null);
   const [retained, keepFrame] = useState(false);
+  const [passage, setPassage] = useState(null);
   const [resuming, setResuming] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [stacked, setStacked] = useState(() => matchMedia('(max-width: 740px)').matches);
@@ -79,14 +80,24 @@ export function App({ workspace, bridge }) {
 
   function openSource(value) {
     if (!sourceEntry(value)) return false;
-    return openMany([value]);
+    if (!openMany([value])) return false;
+    const { activeId, tabs } = dockRef.current;
+    const entry = currentSource(tabs.find(tab => tab.id === activeId));
+    if (value.quote && entry) setPassage({ id: activeId, quote: value.quote, url: entry.url });
+    return true;
   }
 
-  function selectSource(activeId) {
-    if (!dockRef.current.tabs.some(tab => tab.id === activeId)) {
+  function selectSource(activeId, quote, url) {
+    const tab = dockRef.current.tabs.find(tab => tab.id === activeId);
+    if (!tab) {
       workspace.notify('That source tab has been closed.', 'error');
       return false;
     }
+    if (url && currentSource(tab).url !== url) {
+      workspace.notify('This tab has navigated to a different page.', 'error');
+      return false;
+    }
+    setPassage(quote ? { id: activeId, quote, url: currentSource(tab).url } : null);
     setDock(current => ({ ...current, activeId, visible: true }));
     return true;
   }
@@ -136,11 +147,13 @@ export function App({ workspace, bridge }) {
     if (location.hash.toLowerCase() === '#orbit-dashboard') history.replaceState(null, '', location.pathname + location.search);
   }
 
-  function openWorkspaceTab(spaceId, tabId) {
-    if (workspace.openTab(spaceId, tabId)) showWorkspace();
+  function openWorkspaceTab(spaceId, tabId, quote) {
+    if (workspace.openTab(spaceId, tabId, quote)) showWorkspace();
   }
 
-  useImperativeHandle(bridge, () => ({ show: showDashboard, ask, open: openSource, openMany, sources, selectSource }));
+  useImperativeHandle(bridge, () => ({ show: showDashboard, ask, open: openSource, openMany, sources, selectSource,
+    related: (docs, query, signal) => dashboardRef.current?.related(docs, query, signal),
+  }));
   useEffect(flush, [dock, flush]);
   useEffect(() => {
     let live = true;
@@ -242,6 +255,20 @@ export function App({ workspace, bridge }) {
       onKeyDown={dividerKey} onPointerDown={event => { if (event.button !== 0) return; pointer.current = event.pointerId; event.currentTarget.setPointerCapture(event.pointerId); setDragging(true); }} onPointerMove={moveDivider} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} />
     <div className="orbit-split-remote" aria-hidden={!dock.visible} inert={!dock.visible}>
       {(dock.visible || retained && dock.tabs.length > 0) && <RemoteView dock={dock} onSelect={selectSource} restorePage={restorePage}
+        passage={passage} onLocated={() => setPassage(null)}
+        onAskPage={selection => {
+          const current = snapshot().page;
+          if (!current) return;
+          showDashboard('auto');
+          dashboardRef.current?.attachPage(current, selection);
+          if (stacked) {
+            // Keep the tab and its scroll position. Give the question and
+            // keyboard the whole phone screen until the user resumes reading.
+            checkpoint.current = null;
+            save(RESUME_STORAGE, null);
+            setDock(state => ({ ...state, visible: false }));
+          }
+        }}
         onRemove={id => { pages.current.delete(id); setDock(current => closeSourceTab(current, id)); }}
         onNavigate={navigate} onBack={() => move(-1)} onForward={() => move(1)} onPage={rememberPage}
         onSummarize={source => ask({ question: 'Summarize ' + source.title, workflow: 'summarize', source })}

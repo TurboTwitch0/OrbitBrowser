@@ -12,6 +12,10 @@ export function planTasks(items) {
     const title = item?.task || item?.title;
     if (typeof title !== 'string' || typeof item.tabId !== 'string' || typeof item.spaceId !== 'string') return [];
     return [{ title: title.slice(0, 260), detail: String(item.detail || '').slice(0, 220), tabId: item.tabId,
+      ...(typeof item.url === 'string' && item.sourceId ? { url: sourceEntry(item.url)?.url } : {}),
+      ...(typeof item.quote === 'string' && item.quote ? { quote: item.quote.slice(0, 420) } : {}),
+      ...(item.source ? { source: sourceEntry(item.source) } : {}),
+      ...(Number.isSafeInteger(item.minutes) && item.minutes > 0 && item.minutes <= 1440 ? { minutes: item.minutes } : {}),
       spaceId: item.spaceId, sourceId: typeof item.sourceId === 'string' ? item.sourceId : undefined, done: item.done === true }];
   });
 }
@@ -56,7 +60,9 @@ export function noteEditor(workspace, note, { onChange, onRemove, onOpen, onJump
   if (canvas && note.tasks?.length) {
     const summary = document.createElement('p');
     function updateCount() {
-      summary.textContent = note.tasks.filter(task => task.done).length + ' of ' + note.tasks.length + ' steps complete';
+      const minutes = note.tasks.reduce((total, item) => total + (item.done ? 0 : item.minutes || 0), 0);
+      summary.textContent = note.tasks.filter(task => task.done).length + ' of ' + note.tasks.length + ' steps complete'
+        + (minutes ? ' · ' + minutes + ' min left' : '');
     }
     updateCount();
     body.append(summary);
@@ -77,7 +83,7 @@ export function noteEditor(workspace, note, { onChange, onRemove, onOpen, onJump
       jump.innerHTML = '<strong></strong><span></span>' + icon('diagonal', 15);
       jump.querySelector('strong').textContent = task.title;
       jump.querySelector('span').textContent = task.detail;
-      jump.addEventListener('click', () => onJump(task), options);
+      jump.addEventListener('click', () => task.source ? onOpen(task.source) : onJump(task), options);
       row.append(checkbox, jump);
       body.append(row);
     }

@@ -1,9 +1,11 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import { publicAddress } from './state.js';
-import { followUps } from './workflows.js';
+import { followUps } from './follow-ups.js';
 import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
 import { copyAnswer } from './copy-answer.js';
+import { Practice, practiceCards } from './Practice.jsx';
 import './orbit-results.css';
+import './intelligence.css';
 
 const AGENT_LABELS = { stocks: 'TurboStocks', study: 'OrbitStudy', browser: 'TurboBrowser' };
 const RANGE_OPTIONS = [['1M', 31], ['3M', 93], ['ALL', Infinity]];
@@ -64,7 +66,7 @@ function Sources({ sources, onOpenSource }) {
         <span className="or-source-copy">
           <span className="or-source-domain">{new URL(source.url).hostname.replace(/^www\./, '')}</span>
           <strong>{source.title}</strong>
-          {source.excerpt && <span className="or-source-excerpt">{source.excerpt}</span>}
+          {source.excerpt && <span className="or-source-excerpt">{source.excerpt.slice(0, 600)}</span>}
         </span>
         <Icon name="external" size={14} />
       </SourceLink>)}
@@ -182,22 +184,37 @@ function MarketResult({ result, sources, onOpenSource }) {
   </>;
 }
 
-function StudyResult({ result, sources, onOpenSource }) {
+function StudyResult({ result, sources, ...actions }) {
+  const { onOpenSource } = actions;
   const study = result.study || {};
+  const [practice, setPractice] = useState(Boolean(study.practice));
   const [revealed, setRevealed] = useState({});
   const recallPrefix = `orbit-recall-${useId().replace(/:/g, '')}`;
   useEffect(() => { setRevealed({}); }, [result]);
   const notes = Array.isArray(study.notes) ? study.notes.filter(note => typeof note?.text === 'string' && note.text.trim()) : [];
   const questions = Array.isArray(study.questions) ? study.questions.filter(item => typeof item?.question === 'string' && typeof item?.answer === 'string') : [];
   const sourceFor = id => sources.find(source => source.id === id);
+  const cards = practiceCards(questions);
+  function read(item) {
+    const source = sourceFor(item.sourceId);
+    if (source) onOpenSource({ ...source, quote: item.answer || item.text });
+    else if (item.target) jumpTo({ ...item.target, quote: item.answer || item.text }, actions);
+  }
+  if (practice && cards.length) return <Practice cards={cards} onRead={read} onExit={() => setPractice(false)} />;
   return <>
-    <section className="or-study-intro"><h2>{study.subject || result.query || 'Study notes'}</h2></section>
+    <section className="or-study-intro"><h2>{study.subject || result.query || 'Study notes'}</h2>
+      {cards.length > 0 && <button type="button" className="or-practice-start" onClick={() => setPractice(true)}>
+        <Icon name="book" size={16} /> Start quiz · {cards.length} {cards.length === 1 ? 'question' : 'questions'}
+      </button>}
+    </section>
     {notes.length ? <section className="or-study-notes" aria-label="Sourced study notes">
       <div className="or-section-label"><span>Study notes</span></div>
       {notes.map((note, index) => {
         const source = sourceFor(note.sourceId);
         return <article className="or-study-note" key={`${note.sourceId || 'note'}-${index}`}>
           <p>{note.text}</p>
+          {!source && note.target && <button type="button" className="or-inline-citation" onClick={() => read(note)}>
+            {note.target.title}<Icon name="arrow" size={11} /></button>}
           {source && <SourceLink source={source} onOpenSource={onOpenSource} className="or-inline-citation">{source.title}<Icon name="external" size={11} /></SourceLink>}
         </article>;
       })}
@@ -230,15 +247,26 @@ function AddressResult({ result, onOpenSource }) {
   return <section className="or-address-card"><h2>{url ? new URL(url).hostname : 'Website address'}</h2>{url && <><div className="or-address-url">{url}</div><SourceLink source={{ id: url, title: new URL(url).hostname, url }} onOpenSource={onOpenSource} className="or-open-address">Open in browser<Icon name="external" size={14} /></SourceLink></>}</section>;
 }
 
-function WorkspaceResult({ result, onTab, onSelectSource }) {
+function jumpTo(item, { onTab, onSelectSource, onOpenSource }) {
+  if (item.source) return onOpenSource({ ...item.source, quote: item.quote });
+  if (item.sourceId) return onSelectSource(item.sourceId, item.quote, item.url);
+  return onTab(item.spaceId, item.tabId, item.quote);
+}
+
+function WorkspaceResult({ result, ...actions }) {
   return <section className="or-workspace">
     <h2>{result.heading}</h2>
     <p>{result.intro}</p>
-    <div className="or-tab-list">
-      {result.items.map((item, index) => <button type="button" key={item.spaceId + ':' + item.tabId}
-        onClick={() => item.sourceId ? onSelectSource(item.sourceId) : onTab(item.spaceId, item.tabId)}>
-        <span><small>{result.plan && (index + 1) + ' · '}{item.space}{item.moved && result.subject === 'Canvas items' ? ' · Moved' : ''}</small><strong>{item.task || item.title}</strong></span>
+    <div className="or-tab-list" data-schedule={Boolean(result.minutes)} data-passages={Boolean(result.passages)}>
+      {result.items.map((item, index) => <button type="button" key={item.spaceId + ':' + item.tabId + ':' + index}
+        onClick={() => jumpTo(item, actions)}>
+        <span>
+          <small>{item.minutes ? item.startMinute + '–' + (item.startMinute + item.minutes) + ' min' :
+            <>{result.plan && (index + 1) + ' · '}{item.space}{item.moved && result.subject === 'Canvas items' ? ' · Moved' : ''}</>}</small>
+          <strong>{item.action || item.task || item.title}</strong>
+        </span>
         <span>{item.detail}</span>
+        {!!item.minutes && <time dateTime={'PT' + item.minutes + 'M'}>{item.minutes} min</time>}
         <Icon name="arrow" size={15} />
       </button>)}
     </div>
@@ -294,7 +322,7 @@ function Answer({ result, sources, onOpenSource }) {
     return <>
       {result.pointTitles?.[index] && <strong className="or-point-title">{result.pointTitles[index]}</strong>}
       {result.instant === 'snippet' ? <code>{text.split('\n')[0]}</code> : text}
-      {source && <> <SourceLink className="or-footnote" source={source} onOpenSource={onOpenSource}
+      {source && <> <SourceLink className="or-footnote" source={{ ...source, quote: source.excerpt.includes(text) ? text : undefined }} onOpenSource={onOpenSource}
         aria-label={'Open citation ' + (number + 1) + ' · ' + source.title} title={source.title}>{number + 1}</SourceLink></>}
       {result.instant === 'snippet' && <span className="or-snippet-label">{text.split('\n').slice(1).join(' ')}</span>}
     </>;

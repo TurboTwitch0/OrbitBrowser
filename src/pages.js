@@ -175,11 +175,25 @@ function studio(context) {
   return `<div class="orbit-page page-studio">${pageHead('in the making <span>↗</span>', 'Every good thing starts somewhere.')}<div class="studio-intro"><div class="page-eyebrow">THE IDEA BOARD</div><h1>A little messy.<br><em>Full of possibility.</em></h1><p>Catch an idea. Let it become something.</p><div class="studio-tools"><button class="page-action-button" data-page-action="add-note">+ Add an idea</button><button class="page-text-button" data-page-action="navigate" data-space="workshop" data-tab="palette">Find a color palette ↗</button></div></div><div class="studio-board">${state.studioNotes.map((note,index)=>`<div class="studio-note studio-note-${['yellow','mint','paper','lilac'].includes(note.color)?note.color:'yellow'}"><div class="studio-note-heading"><span class="page-eyebrow">${html(note.label)}</span><button class="studio-delete page-text-button" data-page-action="delete-note" data-note="${html(note.id)}" aria-label="Delete idea ${index+1}">×</button></div>${note.color==='mint'?'<div class="studio-circles" aria-hidden="true"><i></i><i></i><i></i></div>':''}<label class="page-sr-only" for="studio-note-${html(note.id)}">Idea ${index+1}</label><textarea id="studio-note-${html(note.id)}" class="studio-note-input" data-studio-note="${html(note.id)}" maxlength="2000" rows="${note.color==='mint'?2:4}" placeholder="A little thought goes here…">${html(note.text)}</textarea><span class="studio-note-hint">EDIT THIS THOUGHT, MAKE IT YOURS.</span></div>`).join('')}</div>${!state.studioNotes.length?'<div class="page-empty-state"><h2>A fresh little page.</h2><p>Add an idea to get started.</p></div>':''}<footer class="page-footer"><span>${state.studioNotes.length} ${state.studioNotes.length===1?'idea':'ideas'} in this browser.</span><span>${state.deletedStudioNotes?.length?'<button class="page-text-button" data-page-action="restore-note">Undo last deletion ↶</button>':'Changes are kept as you type.'}</span></footer></div>`;
 }
 
+export function taskRecords(tab, state) {
+  if (tab.category === 'canvas-card') return tab.tasks || [];
+  if (tab.category === 'checklist') {
+    const done = state.tasks || { gather: true, moodboard: true };
+    return tasks.map(task => ({ ...task, done: Boolean(done[task.id]) }));
+  }
+  if (tab.category !== 'schedule') return [];
+  const copy = { planDays: state.planDays };
+  preparePlans(copy);
+  return Object.entries(copy.planDays).filter(([, plan]) => plan?.title).sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, plan]) => ({ date, title: plan.title, done: Boolean(plan.done),
+      detail: [date, plan.start, plan.subject, plan.note].filter(Boolean).join(' · ') }));
+}
+
 // Use the underlying records for workspace answers. Labels and navigation
 // controls from the page should never become the summary of a document.
 export function pageReference(category, state) {
-  if (category === 'journal') return [state.journalTitle ?? 'The long way home.', state.journalBody ?? DEFAULT_JOURNAL].join(' ');
-  if (category === 'studio') return (state.studioNotes || INITIAL_NOTES).map(note => note.text).filter(Boolean).join(' · ');
+  if (category === 'journal') return [state.journalTitle ?? 'The long way home.', state.journalBody ?? DEFAULT_JOURNAL].join('\n');
+  if (category === 'studio') return (state.studioNotes || INITIAL_NOTES).map(note => note.text).filter(Boolean).join('\n');
   if (category === 'checklist') {
     const done = state.tasks || { gather: true, moodboard: true };
     const remaining = tasks.filter(task => !done[task.id]);

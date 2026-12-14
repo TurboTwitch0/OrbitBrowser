@@ -2,6 +2,7 @@ import { calculate } from './turbo-tools.js';
 import { glossary, snippetFor } from './instant-library.js';
 import { getInstantData } from './online.js';
 import { read, save } from './state.js';
+import { timeAnswer } from './time-answers.js';
 import snapshot from './ecb-rates.json' with { type: 'json' };
 
 // Multipliers convert to a common base within each dimension. Temperatures
@@ -102,11 +103,33 @@ function math(term) {
   } catch { return null; }
 }
 
+function percentage(text) {
+  if (!/%|\bpercent(?:age)?\b/.test(text)) return;
+  const discount = /^(\d{1,3}(?:\.\d+)?)\s*(?:%|percent) (?:off|discount on) ([$£€]?)(\d+(?:\.\d+)?)$/.exec(text);
+  if (discount && Number(discount[1]) <= 100) {
+    const [, rate, symbol, amount] = discount;
+    const cost = Number(amount);
+    if (!Number.isFinite(cost)) return;
+    const value = cost * (1 - Number(rate) / 100);
+    const show = n => symbol ? symbol + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : format(n);
+    return { kind: 'percent', label: 'Discount', value: show(value), detail: 'Save ' + show(cost - value) + ' · ' + rate + '% off ' + show(cost) };
+  }
+  const ratio = /^(?:what (?:percent(?:age)?|%) (?:is )?)?(\d+(?:\.\d+)?) (?:as (?:a )?percent(?:age)? of|out of|is what percent(?:age)? of|of) (\d+(?:\.\d+)?)$/.exec(text);
+  if (ratio && Number(ratio[2])) return { kind: 'percent', label: 'Percentage',
+    value: format(Number(ratio[1]) / Number(ratio[2]) * 100) + '%', detail: format(Number(ratio[1])) + ' out of ' + format(Number(ratio[2])) };
+  const delta = /^(?:%|percent(?:age)?) change (?:from )?(\d+(?:\.\d+)?) to (\d+(?:\.\d+)?)$/.exec(text);
+  if (delta && Number(delta[1])) {
+    const difference = Number(delta[2]) - Number(delta[1]);
+    return { kind: 'percent', label: 'Percentage change', value: (difference > 0 ? '+' : '') + format(100 * difference / Number(delta[1])) + '%',
+      detail: format(Number(delta[1])) + ' → ' + format(Number(delta[2])) };
+  }
+}
+
 export function instantPreview(input) {
   const query = input.trim().replace(/\s+/g, ' ').toLowerCase();
   if (query.length < 2 || query.length > 256 || /[\r\n]/.test(input)) return {};
   const term = query.replace(/^(?:what(?:'s| is)|how much is)\s+/, '').replace(/[?？]$/, '').trim();
-  const answer = math(term) || snippetFor(term);
+  const answer = timeAnswer(term) || percentage(term) || math(term) || snippetFor(term);
   if (answer) return { answer };
   const converted = convert(term);
   if (converted) return converted;

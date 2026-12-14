@@ -1,0 +1,87 @@
+import React, { useRef, useState } from 'react';
+import { fold } from './match.js';
+
+export function practiceCards(questions) {
+  return questions.flatMap(item => {
+    const phrase = item.question.replace(/^Fill in the blank · /, '');
+    const [before, after, extra] = phrase.split('____');
+    if (after === undefined || extra !== undefined || !item.answer.startsWith(before) || !item.answer.endsWith(after)) return [];
+    const missing = item.answer.slice(before.length, item.answer.length - after.length);
+    if (!missing.trim() || missing.length > 50) return [];
+    return [{ ...item, before, after, missing }];
+  });
+}
+
+function normalize(value) {
+  return fold(value).replace(/[.?!]$/, '').replace(/[‐‑–—]/g, '-').trim();
+}
+
+export function Practice({ cards, onRead, onExit }) {
+  const [round, setRound] = useState(cards);
+  const [index, setIndex] = useState(0);
+  const [missed, setMissed] = useState([]);
+  const [answer, setAnswer] = useState('');
+  const [hint, setHint] = useState(false);
+  const [checked, setChecked] = useState(null);
+  const [reviewing, setReviewing] = useState(false);
+  const input = useRef(null);
+  const card = round[index];
+  function check(value) {
+    if (checked !== null) return;
+    const correct = normalize(value) === normalize(card.missing);
+    setChecked(correct);
+    if (!correct) setMissed(items => [...items, card]);
+  }
+  function advance() {
+    setChecked(null);
+    setAnswer('');
+    setHint(false);
+    if (index + 1 < round.length) requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+    setIndex(i => i + 1);
+  }
+  function restart() {
+    setReviewing(Boolean(missed.length));
+    setRound(missed.length ? missed : cards);
+    setIndex(0);
+    setMissed([]);
+    requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+  }
+  if (!card) return <section className="or-drill or-drill-complete" aria-label="Quiz results">
+    <small>{reviewing ? 'Review complete' : 'Round complete'}</small>
+    <h3>{round.length - missed.length} of {round.length} correct</h3>
+    <p>{missed.length ? 'Practice just the blanks you missed in this round.' : 'You recalled every missing answer in this round.'}</p>
+    <div className="or-drill-actions">
+      <button type="button" className="or-primary" onClick={restart}>{missed.length ? 'Review missed questions' : 'Practice again'}</button>
+      <button type="button" onClick={onExit}>Study notes</button>
+    </div>
+  </section>;
+  return <section className="or-drill" aria-label="Practice quiz">
+    <header><small>{reviewing ? 'Review' : 'Recall'} · {index + 1} of {round.length}</small>
+      <button type="button" onClick={onExit}>Study notes</button></header>
+    <progress aria-label="Quiz progress" max={round.length} value={index + Number(checked !== null)} />
+    <p className="or-drill-question" aria-live="polite">{card.before}
+      <strong>{checked === null ? '____' : card.missing}</strong>{card.after}</p>
+    <form onSubmit={event => {
+      event.preventDefault();
+      if (checked !== null) advance();
+      else if (answer.trim()) check(answer);
+    }}>
+      <div className="or-drill-row">
+        <input ref={input} aria-label="Missing word or number" placeholder="Missing word or number" value={answer}
+          maxLength={72} readOnly={checked !== null} autoCapitalize="off" autoComplete="off" spellCheck="false"
+          onChange={event => setAnswer(event.target.value)} />
+        <button className="or-primary" type="submit" disabled={checked === null && !answer.trim()}>
+          {checked === null ? 'Check' : index + 1 === round.length ? 'See score' : 'Next'}
+        </button>
+      </div>
+      {checked === null ? <div className="or-drill-actions">
+        {hint ? <span role="status">Starts with {card.missing[0]} · {card.missing.length} characters</span> :
+          <button type="button" onClick={() => setHint(true)}>Hint</button>}
+        <button type="button" onClick={() => check('')}>Show answer</button>
+      </div> : <div className="or-drill-actions">
+        <span role="status" data-correct={checked}>{checked ? 'Correct' : 'Added to review'} · {card.missing}</span>
+        {(card.sourceId || card.target) && <button type="button" onClick={() => onRead(card)}>Read passage ↗</button>}
+      </div>}
+    </form>
+  </section>;
+}

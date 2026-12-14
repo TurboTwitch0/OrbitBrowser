@@ -18,6 +18,7 @@ import { rememberSearch } from './intent.js';
 import { isAnswer, loadAnswerNotes, noteEditor, planTasks, saveAnswerNotes } from './notes.js';
 import { fold, matchScore } from './match.js';
 import { markRecent, quickAccess, trackWorkspace } from './workspace-session.js';
+import { highlightText } from './highlight.js';
 
 const escape = (value = '') => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -30,6 +31,7 @@ const settings = {
   motion: storedSettings.motion === 'off' ? 'off' : 'system'
 };
 const pageState = objectFromStorage('orbit.pages');
+const readings = new Map();
 const lastTabs = objectFromStorage('orbit.tabs');
 const notes = loadAnswerNotes();
 const storedLinks = read('orbit.links', []);
@@ -109,13 +111,14 @@ const orbitWorkspace = mountOrbitApp(document.querySelector('#orbit-root'), {
     if (active) markRecent(active.spaceId, active.id);
     refreshToday();
   },
-  openTab(spaceId, tabId) {
+  openTab(spaceId, tabId, quote) {
     if (!spaces().some(space => space.id === spaceId && space.tabs.some(tab => tab.id === tabId))) {
       showToast('That tab is no longer available.', 'error');
       return false;
     }
     tabFilter = '';
     selectTab(spaceId, tabId);
+    if (quote) revealQuote(quote);
     return true;
   },
   saveNote: saveAnswer,
@@ -400,9 +403,12 @@ function renderWorkspace(tab) {
       onChange: () => saveAnswerNotes(notes),
       onRemove: () => removeSavedTab(tab),
       onOpen: source => orbitWorkspace.open(source),
-      onJump: ({ sourceId, spaceId, tabId }) => {
-        if (sourceId) return orbitWorkspace.selectSource(sourceId);
-        if (spaces().some(space => space.id === spaceId && space.tabs.some(tab => tab.id === tabId))) selectTab(spaceId, tabId);
+      onJump: ({ sourceId, spaceId, tabId, quote, url }) => {
+        if (sourceId) return orbitWorkspace.selectSource(sourceId, quote, url);
+        if (spaces().some(space => space.id === spaceId && space.tabs.some(tab => tab.id === tabId))) {
+          selectTab(spaceId, tabId);
+          if (quote) revealQuote(quote);
+        }
         else showToast('That tab has been removed.', 'error');
       },
       notify: showToast,
@@ -492,7 +498,7 @@ function render(resume) {
     focusCard = undefined;
   }
   else renderWorkspace(tab);
-  const searchOptions = { spaces: searchableSpaces, choose: chooseIntent, engine: settings.engine, notify: showToast };
+  const searchOptions = { spaces: searchableSpaces, choose: chooseIntent, related: orbitWorkspace.related, engine: settings.engine, notify: showToast };
   headerSearch = bindSearchField(app.querySelector('#command'), searchOptions);
   const hero = app.querySelector('#open-orbit-dashboard');
   heroSearch = hero ? bindSearchField(hero, searchOptions) : undefined;
@@ -573,6 +579,34 @@ function closeDialog(dialog) {
   restoreFocus?.focus({ preventScroll: true });
 }
 
+// Built-in readings are fixed. Extract their text once without touching the
+// visible workspace. User-written text and Reader pages always come from state.
+function readTab(tab) {
+  if (!['article', 'notes'].includes(tab.category)) return pageReference(tab.category, pageState);
+  if (readings.has(tab.category)) return readings.get(tab.category);
+  const template = document.createElement('template');
+  template.innerHTML = renderPage(tab, { pageState: {} });
+  const content = template.content.querySelector('article') || template.content;
+  for (const br of content.querySelectorAll('br')) br.replaceWith('\n');
+  const parts = Array.from(content.querySelectorAll(tab.category === 'notes' ? 'section p' : 'p, li'), node => {
+    const label = node.previousElementSibling?.matches('h3') ? node.previousElementSibling.textContent + ' · ' : '';
+    return label + node.textContent.trim();
+  });
+  const text = parts.filter(Boolean).join('\n');
+  readings.set(tab.category, text);
+  return text;
+}
+
+function revealQuote(quote) {
+  const root = app.querySelector('#workspace');
+  requestAnimationFrame(() => {
+    if (!root?.isConnected) return;
+    const panel = root.querySelector('.orbit-page') || root;
+    tracker.release();
+    highlightText(panel, quote);
+  });
+}
+
 function workspaceSnapshot() {
   return {
     spaceId: current().spaceId,
@@ -580,25 +614,13 @@ function workspaceSnapshot() {
     spaces: spaces().map(space => ({ ...space, tabs: space.tabs.map(searchDetails) })),
     canvas: { positions: objectFromStorage('orbit-canvas-positions-v1'), scope: objectFromStorage('orbit-canvas-view-v1').scope },
     pageState,
-    readTab(tab) {
-      if (!['article', 'notes'].includes(tab.category)) return pageReference(tab.category, pageState);
-      // Render only Orbit's built-in pages into an inert template. Browser sources and
-      // private TurboAgents chats never supply markup to the workspace index.
-      const template = document.createElement('template');
-      template.innerHTML = renderPage(tab, { pageState: structuredClone(pageState) });
-      const content = template.content.querySelector('article') || template.content;
-      return Array.from(content.querySelectorAll(tab.category === 'notes' ? 'section p' : 'p, li'),
-        node => node.textContent.trim()).filter(Boolean).join(' ');
-    },
+    readTab,
   };
 }
 
 function searchDetails(tab) {
-  if (tab.category === 'journal') return { ...tab, alias: pageState.journalTitle, searchText: pageState.journalBody };
-  if (tab.category === 'studio' && Array.isArray(pageState.studioNotes)) {
-    return { ...tab, searchText: pageState.studioNotes.map(note => note.text).join(' ').slice(0, 5000) };
-  }
-  return tab;
+  if (tab.category === 'journal') return { ...tab, alias: pageState.journalTitle, searchText: pageState.journalBody ?? readTab(tab) };
+  return tab.text || tab.virtual ? tab : { ...tab, searchText: readTab(tab) };
 }
 
 function searchableSpaces(onCanvas = false) {
@@ -615,8 +637,10 @@ function searchableSpaces(onCanvas = false) {
 function chooseIntent(choice, query) {
   if (choice.type === 'space') return selectSpace(choice.spaceId);
   if (choice.type === 'tab') {
-    if (choice.sourceId) return orbitWorkspace.selectSource(choice.sourceId);
-    return selectTab(choice.spaceId, choice.tabId);
+    if (choice.sourceId) return orbitWorkspace.selectSource(choice.sourceId, choice.quote, choice.url);
+    selectTab(choice.spaceId, choice.tabId);
+    if (choice.quote) revealQuote(choice.quote);
+    return;
   }
   if (choice.type === 'website') {
     const address = new URL(choice.url);

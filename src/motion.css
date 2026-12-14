@@ -38,6 +38,7 @@
   pointer-events: none;
 }
 .hero h1 { text-shadow: 0 2px 28px rgb(12 7 24 / .54); }
+.hero-date { line-height: 14px; }
 .hero-date > span { box-shadow: 0 0 0 4px #ff85562b, 0 0 16px #ff855699; }
 .hero-search {
   background: rgb(31 22 39 / .69);
@@ -111,7 +112,7 @@ button:not(:disabled):active { scale: .97; }
 .shell[data-shell-transition] .workspace > .page-container {
   animation: orbit-content-in 335ms var(--orbit-spring) both;
 }
-.shell[data-shell-transition] .hero-copy { animation: orbit-content-in 430ms var(--orbit-spring) both; }
+.shell[data-shell-transition] .hero-copy { animation: orbit-fade-in 260ms ease-out both; }
 .shell[data-shell-transition] .quick-card {
   animation: orbit-content-in 380ms var(--orbit-spring) both;
   animation-delay: calc(var(--entry-index, 0) * 38ms);
@@ -156,7 +157,7 @@ button:not(:disabled):active { scale: .97; }
 }
 
 :root[data-orbit-motion="off"] #app :is(*, *::before, *::after) {
-  animation-duration: .01ms !important;
+  animation: none !important;
   transition: none !important;
   transition-delay: 0s !important;
   scroll-behavior: auto !important;
@@ -166,7 +167,7 @@ button:not(:disabled):active { scale: .97; }
 :root[data-orbit-motion="off"] #app dialog::backdrop { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   #app :is(*, *::before, *::after) {
-    animation-delay: 0s !important;
+    animation: none !important;
     transition-delay: 0s !important;
   }
   #app button:active { scale: 1; }

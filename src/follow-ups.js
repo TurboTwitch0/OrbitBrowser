@@ -1,0 +1,67 @@
+import { publicAddress } from './state.js';
+
+export function followUps(result) {
+  if (result.minutes) {
+    const choices = [result.minutes <= 15 ? 25 : 15, result.minutes >= 45 ? 30 : 45]
+      .map(minutes => ({ question: 'Fit that into ' + minutes + ' minutes', workflow: 'tabs' }));
+    if (result.items.some(item => ['notes', 'journal', 'web', 'reference', 'answer-note'].includes(item.category))) {
+      choices.push({ question: 'Quiz me on those sources', workflow: 'study' });
+    } else choices.push({ question: 'Show my remaining tasks' + (result.scope === 'all spaces' ? '' : ' in ' + result.scope), workflow: 'tabs' });
+    return choices;
+  }
+  if (result.agenda) return result.items.length && !result.checked ? [
+    { question: 'Fit those into 25 minutes', workflow: 'tabs' },
+    { question: 'What have I finished' + (result.scope === 'all spaces' ? '' : ' in ' + result.scope) + '?', workflow: 'tabs' },
+  ] : [{ question: 'Show my remaining tasks', workflow: 'tabs' }];
+  if (result.passages) return [
+    { question: 'Make that shorter', workflow: 'summarize' },
+    { question: 'Quiz me on those passages', workflow: 'study' },
+    { question: 'Make a 20-minute plan from those', workflow: 'tabs' },
+    { question: 'Tell me more', workflow: 'ask' },
+  ];
+  if (result.study?.practice) return [
+    { question: 'Summarize those notes', workflow: 'summarize' },
+    { question: 'Make a 20-minute plan from those', workflow: 'tabs' },
+  ];
+  if (result.kind === 'workspace') {
+    const space = result.items?.[0]?.space || 'Study';
+    const scope = result.scope === 'all spaces' ? 'Study' : space;
+    const primary = result.items?.find(item => !['dashboard', 'agents', 'radio'].includes(item.category))?.title;
+    const choices = [
+      'Find notes in ' + scope,
+      result.plan ? 'Show Canvas items in ' + space :
+        'Turn my open tabs' + (result.scope === 'all spaces' ? '' : ' in ' + scope) + ' into a Canvas plan',
+      primary && primary.length <= 72 ? 'Summarize ' + primary : 'Summarize my open tabs',
+      'Show my ' + (space === 'Workshop' ? 'Study' : 'Workshop') + ' tabs',
+    ];
+    if (result.items?.length && !result.plan) choices.splice(2, 0, 'Quiz me on those tabs');
+    return choices.map(question => ({ question, workflow: question.startsWith('Quiz me') ? 'study' : 'tabs' }));
+  }
+  if (result.instant) {
+    if (result.reverse) return [{ question: result.reverse, workflow: 'ask' }];
+    if (result.instant === 'definition') return [
+      { question: 'Research ' + result.heading, workflow: 'research' },
+      { question: 'Quiz me on ' + result.heading, workflow: 'study' },
+    ];
+    return [];
+  }
+  if (result.sources?.length) {
+    const isWiki = source => publicAddress(source.url)?.hostname === 'en.wikipedia.org';
+    const articles = result.sources.filter(isWiki);
+    const topic = articles.find(article => article.url === result.citations?.[0])?.title || articles[0]?.title;
+    const related = articles.find(article => article.title !== topic && article.title.length < 64)?.title;
+    const choices = [{ question: 'Summarize these sources', workflow: 'summarize' }];
+    if (topic && topic.length < 70) {
+      choices.push({ question: 'Quiz me on ' + topic, workflow: 'study' });
+      if (result.pointTitles?.length === 2 && related) {
+        choices.push({ question: 'Quiz me on ' + related, workflow: 'study' });
+      } else if (related && topic.length + related.length < 90) {
+        choices.push({ question: 'Compare ' + topic + ' and ' + related, workflow: 'research' });
+      } else choices.push({ question: 'Find ' + topic + ' in my notes', workflow: 'tabs' });
+    }
+    if (result.label === 'Code') choices.push({ question: 'Summarize the last answer', workflow: 'summarize' });
+    return choices;
+  }
+  if (result.kind === 'unavailable' || result.kind === 'address') return [];
+  return [{ question: 'Summarize the last answer', workflow: 'summarize' }];
+}

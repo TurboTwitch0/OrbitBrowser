@@ -44,7 +44,7 @@ export async function getTurboLiteOfflineStatus() {
   return status;
 }
 
-function prepareRuntime() {
+export function prepareRuntime() {
   if (!import.meta.env?.PROD || navigator.onLine === false || !navigator.serviceWorker) return Promise.resolve();
   return new Promise((resolve) => {
     const channel = new MessageChannel();
