@@ -338,10 +338,12 @@ function Answer({ result, sources, onOpenSource }) {
   </>;
 }
 
-function Actions({ result, question, sources, onSave, notify, onTab, onOpenAll, onFollowUp, onRetry }) {
+function Actions({ result, question, sources, onSave, notify, onTab, onOpenAll, onFollowUp, onRetry, onExpandPage }) {
   const [note, setNote] = useState(null);
   const choices = followUps(result).filter(choice => choice.question.toLowerCase() !== question?.toLowerCase());
   if (result.kind === 'unavailable') return <div className="or-answer-actions">
+    {onExpandPage && <button type="button" onClick={onExpandPage} title="Use all the available Reader text for this question">
+      <Icon name="book" size={15} />Check the full page</button>}
     <button type="button" onClick={onRetry}>Try again</button>
   </div>;
   return <>

@@ -94,3 +94,20 @@ test('source tabs migrate earlier histories, retain per-tab navigation, switch a
   assert.equal(closed.activeId, moved.tabs[2].id);
   assert.deepEqual(restoreDock(closed), closed);
 });
+
+test('Reader prioritizes article prose over long site menus, reference lists, and MediaWiki infoboxes', () => {
+  const longMenu = Array.from({ length: 120 }, (_, i) => '<li>Language option ' + i + '</li>').join('');
+  const article = '<main id="content" class="mw-body"><header><ul>' + longMenu + '</ul></header>' +
+    '<div id="mw-content-text"><table class="infobox example"><tr><td>' + longMenu + '</td></tr></table>' +
+    '<div class="hatnote">This article is about something else.</div>' +
+    '<p>The river forms a delta when sediment is deposited near the mouth.<sup class="reference">[21]</sup></p>' +
+    '<h2>Habitats and wildlife<span class="mw-editsection">[edit source]</span></h2>' +
+    '<p>Birds feed on the mudflats during their annual migration.</p>' +
+    '<div class="reflist">A long list of printed citations and links.</div></div></main>';
+  assert.deepEqual(extractReaderText(article).paragraphs, [
+    'The river forms a delta when sediment is deposited near the mouth.',
+    'Habitats and wildlife', 'Birds feed on the mudflats during their annual migration.',
+  ]);
+  const general = '<main><div>' + longMenu + '</div><article itemprop="articleBody"><p>A long and informative paragraph about baking bread.</p></article></main>';
+  assert.deepEqual(extractReaderText(general).paragraphs, ['A long and informative paragraph about baking bread.']);
+});

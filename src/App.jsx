@@ -5,6 +5,7 @@ import { RemoteView } from './RemoteView.jsx';
 import { AgentDashboard } from './AgentDashboard.jsx';
 import { DOCK_STORAGE, RESUME_STORAGE, addSourceTabs, closeSourceTab, currentSource, navigateSource, restoreDock, sourceEntry } from './browser-tabs.js';
 import { read, save } from './state.js';
+import { getReaderPage } from './online.js';
 import './orbit-workspace.css';
 
 export function App({ workspace, bridge }) {
@@ -97,7 +98,9 @@ export function App({ workspace, bridge }) {
       workspace.notify('This tab has navigated to a different page.', 'error');
       return false;
     }
-    setPassage(quote ? { id: activeId, quote, url: currentSource(tab).url } : null);
+    const cached = pages.current.get(activeId);
+    const page = cached?.url === currentSource(tab).url ? cached.page : null;
+    setPassage(quote ? { id: activeId, quote, url: currentSource(tab).url, page } : null);
     setDock(current => ({ ...current, activeId, visible: true }));
     return true;
   }
@@ -115,6 +118,19 @@ export function App({ workspace, bridge }) {
     setDock(current => ({ ...current, tabs: current.tabs.map(item => item.id === tabId ? {
       ...item, entries: item.entries.map((entry, i) => i === item.index ? { ...entry, title: page.title, view } : entry),
     } : item) }));
+  }
+
+  // Expanding a Reader attachment is an explicit user action. Only the
+  // public URL goes to Reader. Recheck the tab after the request as well.
+  async function preparePage({ tabId, spaceId, url }, signal) {
+    const current = () => sources().find(tab => tab.id === tabId && tab.spaceId === spaceId && tab.url === url);
+    const source = current();
+    if (!source || source.paragraphs?.length) return;
+    const page = await getReaderPage(url, signal, { citation: true });
+    signal.throwIfAborted();
+    if (!current()) return;
+    if (!page.paragraphs.length) throw new Error('Reader could not find more public text on that page.');
+    rememberPage(tabId, url, page, 'reader');
   }
 
   function move(delta) {
@@ -247,7 +263,7 @@ export function App({ workspace, bridge }) {
     <div className="orbit-split-primary">
       <div className="orbit-legacy" id="app" hidden={dashboard} />
       {!dashboard && hasSession && <button type="button" className="orbit-return-source" onClick={reopen}>Resume browser</button>}
-      <AgentDashboard controller={dashboardRef} active={dashboard} onOpenSource={openSource} openMany={openMany}
+      <AgentDashboard controller={dashboardRef} active={dashboard} onOpenSource={openSource} openMany={openMany} preparePage={preparePage}
         onWorkspace={showWorkspace} hasSession={hasSession} onReopen={reopen} snapshot={snapshot}
         onTab={openWorkspaceTab} onSelectSource={selectSource} saveNote={workspace.saveNote} notify={workspace.notify} />
     </div>

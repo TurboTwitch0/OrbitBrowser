@@ -51,7 +51,7 @@ class AnswerBoundary extends React.Component {
 
 export function AgentDashboard({
   active, controller, snapshot, onOpenSource, openMany, onTab, onSelectSource, saveNote, notify,
-  onWorkspace, onReopen, hasSession,
+  onWorkspace, onReopen, hasSession, preparePage,
 }) {
   const [saved] = useState(readDashboard);
   const [browse, setBrowse] = useState(saved.browse);
@@ -245,7 +245,7 @@ export function AgentDashboard({
     savedDraft.current = null;
   }
 
-  async function submit({ question: value, workflow: requested = workflow, source, previous, fromComposer = false, scope }) {
+  async function submit({ question: value, workflow: requested = workflow, source, previous, fromComposer = false, scope, expandPage = false }) {
     const question = typeof value === 'string' ? value.trim() : '';
     if (!question) return focus();
     if (question.length > MAX_PROMPT) { setNotice('Keep your question under 1,201 characters.'); return; }
@@ -253,7 +253,7 @@ export function AgentDashboard({
     const job = new AbortController();
     pending.current = job;
     const { signal } = job;
-    const context = snapshot();
+    let context = snapshot();
     const target = scope || (fromComposer ? pageScope : null);
     if (!target && !previous && pageScope) detachPage();
     const prior = previous === undefined ? turns.at(-1) : previous;
@@ -278,6 +278,15 @@ export function AgentDashboard({
     try {
       const { runWorkflow } = await import('./workflows.js');
       signal.throwIfAborted();
+      if (expandPage && target) {
+        if (browse === 'auto') {
+          onStep('Opening the public Reader page');
+          await preparePage(target, signal);
+          signal.throwIfAborted();
+          context = snapshot();
+        }
+        if (pageScope?.tabId === target.tabId && pageScope.url === target.url) setPageScope(target);
+      }
       const result = await runWorkflow(question, {
         workflow: next, context, source, previous: prior, browse, signal, pageScope: target,
         semantic: meaning.ranker(signal, onStep),
@@ -287,7 +296,10 @@ export function AgentDashboard({
       });
       if (signal.aborted) return;
       if (!result.private && browse === 'auto' && result.kind !== 'address' && !source) rememberSearch(question, next);
+      const attached = target && context.webTabs.find(tab => tab.id === target.tabId && tab.url === target.url);
       const turn = { id, question, workflow: next, spaceId: context.spaceId, result, activity,
+        expand: result.kind === 'unavailable' && !expandPage && attached &&
+          (target.selection || !attached.paragraphs?.length) ? (attached.paragraphs?.length ? 'local' : 'public') : undefined,
         retryFrom: result.kind === 'unavailable' ? prior?.id : undefined,
         retrySource: source && result.kind === 'unavailable' ? source : undefined,
         retryScope: target && result.kind === 'unavailable' ? target : undefined };
@@ -367,6 +379,10 @@ export function AgentDashboard({
                 return saved;
               }}
               notify={notify} onFollowUp={choice => submit({ ...choice, previous: turn })}
+              onExpandPage={turn.expand && (turn.expand === 'local' || browse === 'auto') ? () => submit({
+                question: turn.question, workflow: turn.workflow, scope: { ...turn.retryScope, selection: '' },
+                previous: null, expandPage: true,
+              }) : undefined}
               onRetry={() => submit({ question: turn.question, workflow: turn.workflow, source: turn.retrySource,
                 scope: turn.retryScope, previous: turns.find(item => item.id === turn.retryFrom) || null })} />
           </AnswerBoundary>

@@ -9,6 +9,7 @@ import { agentById, summaryCommand } from './intent.js';
 export { chooseWorkflow } from './intent.js';
 export { followUps } from './follow-ups.js';
 import { answerInContext } from './conversation.js';
+import { rankPassages } from './passages.js';
 
 const localResult = (text, heading = 'Answer') => ({ kind: 'local', agent: 'general', label: 'Turbo AI', heading, text, sources: [] });
 const failure = (text, label) => ({ kind: 'unavailable', label, text, sources: [] });
@@ -48,10 +49,59 @@ async function continueComparison(question, articles, { signal, browse, onStep }
 async function readCitedArticle(source, signal, onStep) {
   onStep('Reading the full cited article');
   try {
-    const page = await getReaderPage(source.url, signal);
+    const page = await getReaderPage(source.url, signal, { citation: true });
     if (publicAddress(page.url)?.hostname !== 'en.wikipedia.org' || !page.paragraphs.length) return;
-    return { ...source, expanded: true, excerpt: [source.excerpt, ...page.paragraphs].join('\n').slice(0, 48000) };
+    return { ...source, expanded: true, excerpt: page.paragraphs.join('\n').slice(0, 48000) };
   } catch { signal.throwIfAborted(); }
+}
+
+// Search for the subject, then test its text against the actual measurement.
+// The first full-text search hit for the entire question can be unrelated.
+export function factTopic(question) {
+  const text = question.trim().replace(/[?!.]+$/, '');
+  if (text.length > 175 || privateMaterial.test(text)) return;
+  const patterns = [
+    /^how many .{1,36}? (?:does|do|did) (.{2,80}?) (?:have|contain|include|hold|support)$/i,
+    /^how many .{1,36}? are (?:there )?(?:in|on) (.{2,80})$/i,
+    /^how far is (.{2,80}?) from .+$/i,
+    /^how (?:tall|high|deep|wide|old|long|fast) is (.{2,80})$/i,
+    /^when was (.{2,80}?) (?:born|built|founded|released|established|invented|created|completed|discovered|formed)$/i,
+  ];
+  for (const pattern of patterns) {
+    const subject = pattern.exec(text)?.[1];
+    if (!subject || !/^[\p{L}\p{N}][\p{L}\p{N} ’'()-]*$/u.test(subject) ||
+        /\b(?:i|you|we|me|yours?|our|my|mine|them|they|it|its|his|her|she|he|that|this|these|there|those|today|now|here)\b/i.test(subject)) continue;
+    return { subject, focus: text.replace(subject, 'it') };
+  }
+}
+
+async function measurementAnswer(fact, { signal, onStep, previous, label }) {
+  let source = comparisonSource(fact.subject, previous);
+  if (!source) {
+    onStep('Finding the source article');
+    try {
+      const articles = await streamSources(fact.subject, { signal, onStep });
+      source = comparisonSource(fact.subject, articles);
+    } catch { signal.throwIfAborted(); }
+  }
+  if (!source) return;
+  onStep('Checking the requested quantity');
+  const matches = article => rankPassages([{ title: article.title, text: article.excerpt }], fact.focus)
+    .filter(row => row.direct && /[.!?][”’"')\]]*$/.test(row.quote));
+  let rows = matches(source);
+  if (!rows.length && !source.expanded) {
+    const expanded = await readCitedArticle(source, signal, onStep);
+    if (expanded) rows = matches(expanded);
+  }
+  // A measurement question asks for a single fact. Avoid appending a
+  // runner-up about a different time period or a neighboring landmark.
+  const points = rows.slice(0, 1).map(row => row.quote);
+  const citation = points.length ? { ...source, excerpt: points.join(' '), expanded: false } : source;
+  onStep('Linking evidence');
+  return digest(label, source.title, points, [citation], {
+    agent: 'browser', query: source.title, citations: points.map(() => source.url),
+    ...(!points.length ? { caveat: 'I couldn’t verify that measurement from this article. Open the source to check it directly.' } : {}),
+  });
 }
 
 async function fetchMarket(ticker, { signal }) {
@@ -263,6 +313,12 @@ export async function runWorkflow(question, {
     onStep('Answering on this device');
     const answer = await answerLocal(question, { signal, agent: route.agent });
     return { ...localResult(answer), label: name, private: true };
+  }
+  const fact = workflow !== 'study' && !route.address && !route.addressBlocked && factTopic(question);
+  if (fact) {
+    const answer = await measurementAnswer(fact, { signal, onStep, previous: publicSources, label: name });
+    signal.throwIfAborted();
+    if (answer) return answer;
   }
   onStep(route.agent === 'stocks' ? 'Checking daily market data' : 'Looking up the topic');
   const result = await dispatchOrbitPrompt(question, {

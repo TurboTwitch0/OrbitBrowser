@@ -12,6 +12,33 @@ function root(token) {
     .replace(/^(.{4,})ing$/, '$1').replace(/([bdgmnprt])\1$/, '$1').replace(/^(.{4,})e$/, '$1');
 }
 
+const quantity = /^(?:\d+(?:\.\d+)?|no|none|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|hundred|thousand|million|billion)$/;
+const measurements = [
+  [/\bhow far\b/i, /\b(?:km|mi|miles?|kilomet(?:er|re)s?|au|light[ -]years?|distance|as far|astronomical units?)\b/i],
+  [/\bhow (?:tall|high|wide|deep)\b/i, /\b(?:km|cm|m|ft|inches|feet|foot|met(?:er|re)s?|height|depth|diameter)\b/i],
+  [/\bhow old\b/i, /\b(?:years? old|age|years? ago|dated|born|formed)\b/i],
+  [/\bhow long\b/i, /\b(?:years?|months?|weeks?|days?|hours?|minutes?|seconds?|centur(?:y|ies)|km|mi|miles?|met(?:er|re)s?)\b/i],
+  [/\b(?:how fast|speed)\b/i, /\b(?:mph|kph|km\/h|m\/s|speed|per (?:second|hour))\b/i],
+  [/\b(?:how much|cost|price)\b/i, /[$€£¥₹]|\b(?:dollars?|euros?|pounds?|USD|EUR|GBP|costs?|price)\b/i],
+  [/\b(?:when|what (?:year|date))\b/i, /\b(?:\d{4}|century|january|february|march|april|may|june|july|august|september|october|november|december)\b/i],
+];
+
+export const asksMeasurement = text => /\bhow many\b/i.test(text) || measurements.some(([pattern]) => pattern.test(text) && /^\s*(?:how|when|what (?:year|date))\b/i.test(text));
+
+function countTargets(question) {
+  const part = /\bhow many (.+?)(?=\s+(?:are|were|does|do|did|is|has|have|in|on|of)\b|[?.!]|$)/i.exec(question)?.[1];
+  return part ? keywords(part) : [];
+}
+
+// "Three stores opened in 2010" contains two numbers. Look for a quantity
+// modifying the requested noun, ignoring parenthetical asides and footnotes.
+function countsSubject(quote, targets) {
+  const line = words(quote.replace(/\([^()]{1,120}\)|\[\d+\]/g, ' '));
+  return line.some((word, index) => targets.includes(root(word)) &&
+    line.slice(Math.max(0, index - 5), index).some((token, i, before) => quantity.test(token) &&
+      !before.slice(i + 1).some(part => /^(of|in|at|on|for|from|than|as|to|by|with|and|or|the)$/.test(part))));
+}
+
 export function keywords(text) {
   return [...new Set(words(text).filter(term => !stop.has(term) && (term.length > 1 || /\d/.test(term))).map(root))].slice(0, 18);
 }
@@ -50,18 +77,20 @@ export function passages(value, limit = 150) {
 // Score the passages in the selected documents, never the rest of the user's
 // workspace. Terms repeated by almost every passage carry less information.
 export function rankPassages(documents, question, { limit = 4, seen = [], overview = false } = {}) {
-  const query = keywords(question);
+  const query = keywords(question.replace(/\bhow (?:high|fast|deep|wide)\b/i, ' '));
   const quoted = /["“]([^"”]{2,140})["”]/.exec(question)?.[1];
   const previous = new Set(seen.map(fold));
   const terms = new Map(query.map(word => [word, 0]));
   const rows = [];
-  const numeric = /\b(?:how (?:much|many|old|tall|long|far|fast|high)|what (?:year|date|time)|when)\b/i.test(question);
+  const numeric = /\b(?:how (?:much|many|old|tall|long|far|fast|high|deep|wide)|what (?:year|date|time)|when)\b/i.test(question);
+  const targets = countTargets(question);
+  const unit = numeric && measurements.find(([pattern]) => pattern.test(question))?.[1];
   const why = /\b(?:why|causes?|reason)\b/i.test(question);
   let totalLength = 0;
   for (const doc of documents.slice(0, 100)) {
     const title = keywords(doc.title);
     const shared = query.filter(term => title.includes(term));
-    const text = passages(doc.text);
+    const text = passages(doc.text, documents.length === 1 ? 650 : 150);
     for (const [index, quote] of text.entries()) {
       if (previous.has(fold(quote)) || !quote || /^(?:https?:\/\/|\[\d+\] )/.test(quote)) continue;
       const counts = new Map();
@@ -95,6 +124,7 @@ export function rankPassages(documents, question, { limit = 4, seen = [], overvi
     const aboutTitle = shared.length > 0 && shared.length === query.length;
     const cueOnly = !query.length && (numeric && amount || why && reason);
     if (!overview && !literal && !hits.length && !approximate && !aboutTitle && !cueOnly) continue;
+    const direct = !overview && (targets.length ? countsSubject(quote, targets) : unit && amount && unit.test(quote));
     let score = overview ? 0 : hits.reduce((sum, word) => {
       const idf = Math.log(1 + (rows.length - terms.get(word) + .5) / (terms.get(word) + .5));
       const count = counts.get(word);
@@ -104,19 +134,33 @@ export function rankPassages(documents, question, { limit = 4, seen = [], overvi
       const matched = new Set([...hits, ...shared]);
       score += (literal ? 12 : 0) + (approximate ? 1.6 : 0) + 2 * matched.size / Math.max(1, query.length);
       if (numeric) score += amount ? 2.8 : -1.6;
+      if (direct) {
+        score += 5 + 10 / (1 + index / 5);
+        if (/^(?:it |its |there (?:are|is) )/i.test(quote) || fold(quote).startsWith(fold(doc.title))) score += 1.6;
+        if (targets.length && /\b(?:has|have|contains?|comprises?|consist(?:s|ing) of|includes?|there are)\b/i.test(quote)) score += 4;
+        if (/\bhow far\b/i.test(question) && /\b(?:distance|as far|away|separat(?:ed|ion))\b/i.test(quote)) score += 5;
+        if (/\bhow far\b/i.test(question) && /\b(?:average|mean) distance\b/i.test(quote)) score += 4;
+        if (/\bhow (?:tall|high)\b/i.test(question) && /\b(?:tall|height|elevation)\b/i.test(quote)) score += 5;
+        if (/\b(?:is|are|measures?|spans?|extends?|reaches?) (?:about |roughly |around |approximately |an average of )?\d/i.test(quote)) score += 5;
+        if (/\b(?:height|distance|width|length|speed|age|depth)\b/i.test(quote) && /\d[\d,.]*\s+(?:km|mi|m|ft|metres?|meters?|miles?|feet|years?)\b/i.test(quote)) score += 2;
+        if (!/\b(?:will|would|could|may|might|predicted)\b/i.test(question) &&
+          /\b(?:will|would|could|may|might|predicted|projected|formerly|previously)\b/i.test(quote)) score -= 5;
+      }
       if (why) score += reason ? 1 : 0;
     }
     score += 1.15 / (1 + index) + (length >= 5 && length <= 42 ? .35 : 0);
-    result.push({ doc, quote, index, score, matched: hits.length });
+    result.push({ doc, quote, index, score, direct, matched: hits.length });
   }
   const ordered = result.sort((a, b) => b.score - a.score);
   const winners = [];
   const covered = new Set();
   const titles = new Set();
+  const requireDirect = !overview && result.some(row => row.direct);
   const collect = (row, unique) => {
+    if (requireDirect && !row.direct) return;
     const key = fold(row.quote);
     if (covered.has(key) || unique && titles.has(row.doc)) return;
-    if (!overview && row.score < ordered[0].score * .42) return;
+    if (!overview && row.score < ordered[0].score * (requireDirect ? .74 : .42)) return;
     covered.add(key);
     titles.add(row.doc);
     winners.push(row);

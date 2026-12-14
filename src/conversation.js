@@ -1,6 +1,6 @@
 import { agendaRequest, durationInMinutes, namedSpace, pendingWork, timePlan } from './focus-plan.js';
 import { fold } from './match.js';
-import { keywords, passages, rankPassages } from './passages.js';
+import { asksMeasurement, keywords, passages, rankPassages } from './passages.js';
 import { namedTab, noteTypes, scanWorkspace, workspaceRequest } from './workspace-answers.js';
 import { recallQuestion } from './router.js';
 import { publicAddress } from './state.js';
@@ -225,7 +225,7 @@ function planFor(question, context, all, docs, intent, last, scoped, onStep) {
 function isOverview(question, topic, intent) {
   if (intent.short || intent.expand || synopsis.test(question)) return true;
   if (intent.quiz && !/\b(?:about|on|covering)\b/i.test(question)) return true;
-  if (!keywords(topic).length && !/\b(?:why|how (?:many|far|old|much|long)|when)\b/i.test(topic)) return true;
+  if (!keywords(topic).length && !asksMeasurement(topic) && !/\bwhy\b/i.test(topic)) return true;
   return /^(?:explain|read|show|review) (?:this|that|it|the (?:first|second|third|last) (?:one|source))[.!?]*$/i.test(question);
 }
 
@@ -268,20 +268,28 @@ export async function answerInContext(question, { context, previous, pageScope, 
   onStep(quiz ? 'Picking recall prompts' : overview ? 'Selecting key passages' : 'Matching the question to passages');
   const skip = expand ? last?.seen || quotes.map(row => row.quote) : [];
   const limit = quiz ? 24 : short ? 1 : 4;
-  let rows = rankPassages(docs, topic, { overview, seen: skip, limit });
+  const measurement = !overview && docs.length === 1 && Boolean(docs[0].source) && asksMeasurement(topic);
+  const match = documents => {
+    const ranked = rankPassages(documents, topic, { overview, seen: skip, limit });
+    return measurement ? ranked.filter(row => row.direct).slice(0, 1) : ranked;
+  };
+  let rows = match(docs);
   if (!rows.length && readMore && !pageScope && !quiz && !short && docs.length === 1 && docs[0].source && !docs[0].source.expanded) {
     const source = await readMore(docs[0].source);
     signal.throwIfAborted();
     if (source) {
       docs = [fromSource(source, context)];
-      rows = rankPassages(docs, topic, { overview, seen: skip, limit });
+      rows = match(docs);
     }
   }
-  if (semantic && !overview && !quiz && !/["“][^"”]+["”]/.test(topic)) {
+  if (semantic && !measurement && !overview && !quiz && !rows.some(row => row.direct) && !/["“][^"”]+["”]/.test(topic)) {
     rows = await semantic(docs, topic, rows);
     signal.throwIfAborted();
   }
   if (!rows.length) {
+    if (pageScope && (pageScope.selection || !docs[0].tab?.paragraphs?.length)) {
+      return unavailable('I couldn’t find a supporting passage in ' + (pageScope.selection ? 'the selected text.' : 'this excerpt.'), docs);
+    }
     if (expand) return unavailable('That covers the available passages. Open a full article for more detail.', docs);
     return unavailable('I couldn’t find a supporting passage in ' + (docs.length === 1 ? docs[0].title : 'those tabs') +
       '. Try another keyword or choose a different source.', docs);

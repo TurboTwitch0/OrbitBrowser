@@ -83,12 +83,33 @@ function comparisonAnswer(pair, articles, topic, label) {
   });
 }
 
+const common = new Set('about after again against along also among around because before being between called could first found known named often other these their there those through under which while where would world'.split(' '));
+
+// A person's name, a company and a planet may all contain the search term.
+// An exact article takes precedence for a topic lookup. Keep additional
+// reference cards only if they share substantive language with that article.
+function topicReferences(topic, articles) {
+  const name = subject(topic).replace(/^(?:what (?:is|are)|who (?:is|was)|tell me about|define) (?:the |an? )?/, '').replace(/[?!.]+$/, '');
+  const exact = articles.find(article => subject(article.title) === name && /^wikipedia:/.test(article.id));
+  if (!exact) return articles;
+  const omitted = terms(name);
+  const concepts = text => [...terms(text)].filter(term => term.length >= 5 && !omitted.has(term) && !common.has(term));
+  const context = new Set(concepts(exact.excerpt));
+  const related = articles.filter(article => {
+    if (article === exact || /\bdisambiguation\b/i.test(article.title) || /\bmay (?:also )?refer to\b/i.test(article.excerpt)) return false;
+    const overlap = concepts(article.excerpt).filter(term => context.has(term));
+    return overlap.length >= 2 || concepts(article.title).some(term => context.has(term));
+  });
+  return [exact, ...related];
+}
+
 // Rank evidence for each part of a question, then add distinct supporting
 // sentences. A point always retains the URL of its original passage.
 export function referenceAnswer(sources, topic, question, label) {
   const requested = comparisonTopics(question);
   const pair = requested.length ? requested : comparisonTopics(topic);
   if (pair.length) return comparisonAnswer(pair, sources, topic, label);
+  sources = topicReferences(topic, sources);
   const best = bestReferencePassage(question, topic, sources);
   const lead = best?.source || sources[0];
   const points = [];
@@ -102,6 +123,7 @@ export function referenceAnswer(sources, topic, question, label) {
   const sentences = keySentences(lead.excerpt, 4);
   if (!points.length) add(lead, sentences[0]);
   for (const source of sources) {
+    if (subject(lead.title) === subject(topic)) break;
     if (source === lead || points.length >= 3) continue;
     const support = bestReferencePassage(question, topic, [source]);
     if (support) add(source, support.quote);

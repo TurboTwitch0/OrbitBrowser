@@ -53,6 +53,7 @@ function connect(url, peer, signal) {
 
 const omitTags = new Set('nav footer aside form button select textarea dialog canvas video audio script style template iframe noscript svg object'.split(' '));
 const blocks = new Set('h1 h2 h3 h4 h5 h6 p div br section li pre blockquote main article tr header figure figcaption dd dt hr'.split(' '));
+const wikiFurniture = /(?:^|\s)(?:vector-menu|mw-portlet|mw-indicators|mw-editsection|mw-references-wrap|mw-collapsible-toggle|infobox|navbox|sidebar|shortdescription|hatnote|reference|reflist|metadata|thumb|toc|ambox)(?=\s|$)/i;
 const clean = text => text.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
 
 export function extractReaderText(html) {
@@ -63,6 +64,8 @@ export function extractReaderText(html) {
   let depth = 0;
   let hiddenAt = 0;
   let mainAt = 0;
+  let bodyAt = 0;
+  let mediaWiki = false;
   let inTitle = false;
   let total = 0;
   function flush() {
@@ -70,18 +73,21 @@ export function extractReaderText(html) {
     text = '';
     if (paragraph.length < 2 || total > 120000 || paragraphs.length >= 2400) return;
     total += paragraph.length;
-    paragraphs.push({ paragraph, main: Boolean(mainAt) });
+    paragraphs.push({ paragraph, main: Boolean(mainAt), article: Boolean(bodyAt) });
   }
   const parser = new Parser({
     onopentag(name, attrs) {
       depth++;
       if (hiddenAt) return;
+      if (attrs.id === 'mw-content-text' || attrs.id === 'content' && /\bmw-body\b/.test(attrs.class)) mediaWiki = true;
       if (omitTags.has(name) || 'hidden' in attrs || attrs['aria-hidden'] === 'true' ||
-          ['navigation', 'banner', 'complementary'].includes(attrs.role)) {
+          ['navigation', 'banner', 'complementary', 'menu', 'menubar'].includes(attrs.role) ||
+          mediaWiki && (wikiFurniture.test(attrs.class) || ['figure', 'figcaption'].includes(name))) {
         hiddenAt = depth;
         return;
       }
       if (blocks.has(name)) flush();
+      if (!bodyAt && (attrs.id === 'mw-content-text' || attrs.itemprop === 'articleBody')) bodyAt = depth;
       if (name === 'title') inTitle = true;
       if (name === 'meta' && (attrs.name === 'description' || attrs.property === 'og:description')) {
         description ||= clean(attrs.content || '').slice(0, 600);
@@ -97,6 +103,7 @@ export function extractReaderText(html) {
     onclosetag(name) {
       if (!hiddenAt && blocks.has(name)) flush();
       if (hiddenAt === depth) hiddenAt = 0;
+      if (bodyAt === depth) bodyAt = 0;
       if (mainAt === depth) mainAt = 0;
       if (name === 'title') inTitle = false;
       depth--;
@@ -104,11 +111,14 @@ export function extractReaderText(html) {
   });
   parser.end(html);
   flush();
+  const preferArticle = paragraphs.some(item => item.article && item.paragraph.length > 40);
   const preferMain = paragraphs.some(item => item.main && item.paragraph.length > 40);
   const unique = new Set();
-  let remaining = 24_000;
-  for (const { paragraph, main } of paragraphs) {
-    if (preferMain && !main || paragraph.length < 12 || unique.has(paragraph)) continue;
+  // On MediaWiki pages even the <main> region can contain hundreds of links
+  // before the article. Reserve the bounded reading budget for the prose.
+  let remaining = mediaWiki && preferArticle ? 48_000 : 24_000;
+  for (const { paragraph, main, article } of paragraphs) {
+    if ((preferArticle ? !article : preferMain && !main) || paragraph.length < 12 || unique.has(paragraph)) continue;
     const snippet = paragraph.slice(0, remaining);
     unique.add(snippet);
     remaining -= snippet.length;

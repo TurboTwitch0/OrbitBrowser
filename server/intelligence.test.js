@@ -9,7 +9,7 @@ import { candidatesFor, combineMatches, meaningQuery } from '../src/meaning.js';
 import { planTasks } from '../src/notes.js';
 import { clearSourceCache } from '../src/online.js';
 import { keywords, passages, rankPassages, textMatch } from '../src/passages.js';
-import { chooseWorkflow, followUps, runWorkflow } from '../src/workflows.js';
+import { chooseWorkflow, factTopic, followUps, runWorkflow } from '../src/workflows.js';
 
 const chemistry = {
   id: 'rates', title: 'Reaction rates', category: 'notes',
@@ -398,4 +398,69 @@ test('a budget change keeps the previous task order and scope while avoiding nes
   assert.equal(fromStudy.scope, 'Study');
   assert.doesNotMatch(fromStudy.text, /sketch|train fare/);
   assert.match((await ask('How much did I pay for the train fare?')).text, /\$45/);
+});
+
+test('a topic with several namesakes keeps the exact subject and avoids unrelated supporting claims', () => {
+  const musician = { ...mars, id: 'wikipedia:12', url: 'https://en.wikipedia.org/?curid=12', title: 'Bruno Mars',
+    excerpt: 'Bruno Mars is an American singer and record producer.' };
+  const disambiguation = { ...mars, id: 'wikipedia:13', url: 'https://en.wikipedia.org/?curid=13', title: 'Mars (disambiguation)',
+    excerpt: 'Mars may refer to numerous topics including the fourth planet.' };
+  const answer = referenceAnswer([musician, disambiguation, mars], 'Mars', 'Mars', 'Research');
+  assert.equal(answer.heading, 'Mars');
+  assert.deepEqual(answer.sources, [mars]);
+  assert.ok(answer.points.every(line => mars.excerpt.includes(line)));
+  assert.doesNotMatch(answer.text, /Bruno|singer|disambiguation/);
+});
+
+test('count questions match the requested noun even deep in an article with other numbers', () => {
+  const example = 'The park has three large (formerly separate) lakes in its eastern valley.';
+  const doc = { title: 'The park', text: ['The trail around the lake is 23 miles long.',
+    'The nearest lake is 50 metres deep.', ...Array.from({ length: 300 }, (_, i) => 'Hiking route number ' + i + '.'),
+    example, 'For the lake survey, 42 people joined the field team.'].join('\n') };
+  const answer = rankPassages([doc], 'How many lakes does it have?');
+  assert.equal(answer.length, 1);
+  assert.equal(answer[0].quote, example);
+  assert.equal(rankPassages([doc], 'How deep is the lake?')[0].quote, 'The nearest lake is 50 metres deep.');
+});
+
+test('measurement questions separate the subject from the requested fact and skip private and ambiguous subjects', () => {
+  assert.deepEqual(factTopic('How many moons does Mars have?'), { subject: 'Mars', focus: 'How many moons does it have' });
+  assert.equal(factTopic('How far is Earth from the Sun?').subject, 'Earth');
+  assert.equal(factTopic('How tall is the Eiffel Tower?').subject, 'the Eiffel Tower');
+  assert.equal(factTopic('When was the Eiffel Tower built?').subject, 'the Eiffel Tower');
+  for (const question of ['How tall is it?', 'How far is my home from Austin?', 'When was this created?', 'How old is https://example.org?']) {
+    assert.equal(factTopic(question), undefined);
+  }
+});
+
+test('a direct public measurement question verifies the quantity and cites the requested subject', async t => {
+  clearSourceCache();
+  t.after(clearSourceCache);
+  const tower = { id: 'wikipedia:204', title: 'Eiffel Tower', url: 'https://en.wikipedia.org/?curid=204',
+    excerpt: 'The Eiffel Tower is a wrought-iron landmark in Paris.' };
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    calls.push([path, JSON.parse(options.body)]);
+    if (path.endsWith('reader')) return Response.json({
+      url: tower.url, title: tower.title,
+      paragraphs: ['The tower is 330 metres (1,083 ft) tall and is in Paris.',
+        'The tower was one of the first structures to surpass the 200-metre mark in height.',
+        'A nearby building measures 80 metres.'],
+    });
+    return new Response([JSON.stringify({ type: 'source', source: tower }), '{"type":"done"}', ''].join('\n'),
+      { headers: { 'content-type': 'application/x-ndjson' } });
+  });
+  const result = await ask('How tall is the Eiffel Tower?');
+  assert.match(result.points[0], /330 metres/);
+  assert.equal(result.points.length, 1);
+  assert.deepEqual(result.citations, [tower.url]);
+  assert.match(result.sources[0].excerpt, /330 metres/);
+  assert.deepEqual(calls, [['/api/orbit-sources', { query: 'the Eiffel Tower', kind: 'reference' }], ['/api/orbit-reader', { url: tower.url }]]);
+  const unknown = await ask('How many floors does it have?', result);
+  assert.equal(unknown.kind, 'unavailable');
+  const intro = referenceAnswer([tower], 'Eiffel Tower', 'Eiffel Tower', 'Research');
+  const height = await ask('How tall is it?', intro);
+  assert.match(height.points[0], /330 metres/);
+  assert.deepEqual(height.citations, [tower.url]);
+  assert.equal(calls.length, 2);
 });

@@ -891,3 +891,35 @@ test('research can resolve an ordinal citation and start a quiz without looking 
   assert.equal(await turns.nth(2).locator('.or-source-card').count(), 1);
   assert.deepEqual(calls, [{ query: 'Photosynthesis', kind: 'reference' }]);
 });
+
+test('a selection can expand to the already loaded Reader text with browsing off, without sending the question', async t => {
+  const { page, enter, button, calls } = await launch(t);
+  await enter('#hero-search-input', 'example.com');
+  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-excerpt').first().evaluate(node => getSelection().selectAllChildren(node));
+  await button('Ask about this page').click();
+  await button('Off').click();
+  await enter('#orbit-dashboard-query', 'What about the atmosphere?');
+  const first = page.locator('.orbit-agent-turn[data-turn]').first();
+  assert.match(await first.innerText(), /couldn’t find a supporting passage in the selected text/);
+  await button('Check the full page').click();
+  const answer = page.locator('.orbit-agent-turn[data-turn]').nth(1);
+  assert.match(await answer.innerText(), /next section is about the atmosphere/);
+  await answer.locator('.or-tab-list button').click();
+  await page.waitForFunction(() => CSS.highlights.get('orbit-reader-hit')?.values().next().value.toString().includes('atmosphere'));
+  assert.deepEqual(calls, [{ url: web.url }]);
+});
+
+test('expanding a public source excerpt looks up only the verified page URL and reuses the response for highlighting', async t => {
+  const { page, enter, button, calls } = await launch(t, '/#orbit-dashboard');
+  await enter('#orbit-dashboard-query', '@Research Photosynthesis');
+  await button('Ask about this page').click();
+  await enter('#orbit-dashboard-query', 'What about the atmosphere?');
+  await button('Check the full page').waitFor();
+  assert.equal(calls.length, 1);
+  await button('Check the full page').click();
+  const answer = page.locator('.orbit-agent-turn[data-turn]').nth(2);
+  await answer.locator('.or-tab-list button').click();
+  await page.waitForFunction(() => CSS.highlights.get('orbit-reader-hit')?.values().next().value.toString().includes('atmosphere'));
+  assert.deepEqual(calls, [{ query: 'Photosynthesis', kind: 'reference' }, { url: references[0].url }]);
+});

@@ -23,22 +23,35 @@ export async function getInstantData(body, signal) {
   return response.json();
 }
 
-export async function getReaderPage(value, signal) {
+const articleCache = new Map();
+
+export async function getReaderPage(value, signal, { citation = false } = {}) {
   const url = publicAddress(value);
   if (!url || url.origin === globalThis.location?.origin) throw new Error('Enter a public HTTPS website address.');
   url.hash = '';
+  signal?.throwIfAborted();
+  // Reuse the same public Wikipedia text when a footnote opens immediately
+  // after research. Embed checks and explicit retries always fetch afresh.
+  const reuse = citation && url.hostname === 'en.wikipedia.org';
+  const prior = reuse && articleCache.get(url.href);
+  if (prior && prior.until > Date.now()) return prior.page;
   const response = await request('/api/orbit-reader', { url: url.href }, signal, 11500);
   const data = await response.json();
   const destination = publicAddress(data?.url);
   if (!destination || destination.origin === globalThis.location?.origin || !Array.isArray(data.paragraphs)) {
     throw new Error('The site returned an unreadable page.');
   }
-  return {
+  const page = {
     url: destination.href,
     title: typeof data.title === 'string' ? data.title.trim().slice(0, 180) : '',
     paragraphs: data.paragraphs.filter(line => typeof line === 'string' && line.trim()).slice(0, 90),
     blockedBy: data.blockedBy || null, truncated: data.truncated === true,
   };
+  if (reuse && destination.hostname === 'en.wikipedia.org' && page.paragraphs.length) {
+    if (articleCache.size >= 4) articleCache.delete(articleCache.keys().next().value);
+    articleCache.set(url.href, { page, until: Date.now() + 60000 });
+  }
+  return page;
 }
 
 function safeResult(source, code) {
@@ -128,4 +141,5 @@ export async function streamSources(query, { signal, kind = 'reference', onSourc
 
 export function clearSourceCache() {
   cache.clear();
+  articleCache.clear();
 }

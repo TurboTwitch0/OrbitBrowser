@@ -175,7 +175,14 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
 
   useEffect(() => {
     if (!passage) return;
-    if (target === 'excerpt' && !excerpt?.includes(passage.quote)) return changeView('reader');
+    if (target === 'excerpt' && !excerpt?.includes(passage.quote)) {
+      changeView('reader');
+      if (passage.page?.paragraphs?.length) {
+        setPage(passage.page);
+        onPage(passage.page, 'reader');
+      }
+      return;
+    }
     if (reader) return;
     if (hasText) changeView('reader');
     else if (excerpt) changeView('excerpt');
@@ -184,7 +191,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
   useEffect(() => {
     if (target === 'excerpt' || page) return;
     const controller = new AbortController();
-    getReaderPage(url, controller.signal).then(data => {
+    getReaderPage(url, controller.signal, { citation: target === 'reader' && Boolean(passage) }).then(data => {
       if (controller.signal.aborted) return;
       setPage(data);
       onPage(data, target, !attempt && previous?.mode === target ? previous.scrollTop : 0);
