@@ -111,3 +111,23 @@ test('Reader prioritizes article prose over long site menus, reference lists, an
   const general = '<main><div>' + longMenu + '</div><article itemprop="articleBody"><p>A long and informative paragraph about baking bread.</p></article></main>';
   assert.deepEqual(extractReaderText(general).paragraphs, ['A long and informative paragraph about baking bread.']);
 });
+
+test('Reader identifies clipped pages even when their downloads fit within the network limit', async () => {
+  const read = (body, type = 'text/html') => readPublicPage(origin, {
+    resolve: async () => [allowed], open: async () => response({ 'content-type': type }, body),
+  });
+  const paragraphs = Array.from({ length: 91 }, (_, i) => '<p>Another paragraph number ' + i + '.</p>');
+  assert.equal((await read(paragraphs.slice(0, 90).join(''))).truncated, false);
+  const many = await read(paragraphs.join(''));
+  assert.equal(many.paragraphs.length, 90);
+  assert.equal(many.truncated, true);
+  const long = ['a', 'b', 'c', 'd'].map(ch => '<p>' + ch.repeat(13000) + '</p>').join('');
+  const ordinary = await read('<article>' + long + '</article>');
+  assert.equal(ordinary.paragraphs.join('').length, 24000);
+  assert.equal(ordinary.truncated, true);
+  const wiki = await read('<div id="mw-content-text">' + long + '</div>');
+  assert.equal(wiki.paragraphs.join('').length, 48000);
+  assert.equal(wiki.truncated, true);
+  assert.equal((await read('a'.repeat(24_000), 'text/plain')).truncated, false);
+  assert.equal((await read('a'.repeat(24_001), 'text/plain')).truncated, true);
+});

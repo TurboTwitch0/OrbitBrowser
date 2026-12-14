@@ -6,6 +6,9 @@ import { publicAddress } from '../src/state.js';
 
 const maxBytes = 1_200_000;
 const maxRedirects = 4;
+const maxCharacters = 24_000;
+const maxWikiCharacters = 48_000;
+const maxParagraphs = 90;
 const excluded = new BlockList();
 const globalIPv6 = new BlockList();
 globalIPv6.addSubnet('2000::', 3, 'ipv6');
@@ -67,11 +70,16 @@ export function extractReaderText(html) {
   let bodyAt = 0;
   let mediaWiki = false;
   let inTitle = false;
+  let truncated = false;
   let total = 0;
   function flush() {
     const paragraph = clean(text);
     text = '';
-    if (paragraph.length < 2 || total > 120000 || paragraphs.length >= 2400) return;
+    if (paragraph.length < 2) return;
+    if (total > 120000 || paragraphs.length >= 2400) {
+      truncated = true;
+      return;
+    }
     total += paragraph.length;
     paragraphs.push({ paragraph, main: Boolean(mainAt), article: Boolean(bodyAt) });
   }
@@ -99,6 +107,7 @@ export function extractReaderText(html) {
       if (inTitle) {
         if (title.length < 400) title += value;
       } else if (text.length < 20000) text += value;
+      else if (value.trim()) truncated = true;
     },
     onclosetag(name) {
       if (!hiddenAt && blocks.has(name)) flush();
@@ -116,16 +125,23 @@ export function extractReaderText(html) {
   const unique = new Set();
   // On MediaWiki pages even the <main> region can contain hundreds of links
   // before the article. Reserve the bounded reading budget for the prose.
-  let remaining = mediaWiki && preferArticle ? 48_000 : 24_000;
+  let remaining = mediaWiki && preferArticle ? maxWikiCharacters : maxCharacters;
   for (const { paragraph, main, article } of paragraphs) {
     if ((preferArticle ? !article : preferMain && !main) || paragraph.length < 12 || unique.has(paragraph)) continue;
+    if (!remaining || unique.size === maxParagraphs) {
+      truncated = true;
+      break;
+    }
     const snippet = paragraph.slice(0, remaining);
     unique.add(snippet);
     remaining -= snippet.length;
-    if (remaining <= 0 || unique.size >= 90) break;
+    if (snippet.length < paragraph.length) {
+      truncated = true;
+      break;
+    }
   }
   if (!unique.size && description) unique.add(description);
-  return { title: clean(title).slice(0, 180), paragraphs: [...unique] };
+  return { title: clean(title).slice(0, 180), paragraphs: [...unique], truncated };
 }
 
 function framePolicy(headers) {
@@ -157,10 +173,11 @@ async function readDocument(response, signal) {
     if (size >= maxBytes) break;
   }
   const body = Buffer.concat(chunks).toString('utf8');
-  const document = type === 'text/plain'
-    ? { title: '', paragraphs: [clean(body).slice(0, 24000)].filter(Boolean) }
-    : extractReaderText(body);
-  return { ...document, truncated: size >= maxBytes, blockedBy: framePolicy(response.headers) };
+  const plain = type === 'text/plain' ? clean(body) : null;
+  const document = plain === null ? extractReaderText(body) : {
+    title: '', paragraphs: [plain.slice(0, maxCharacters)].filter(Boolean), truncated: plain.length > maxCharacters,
+  };
+  return { ...document, truncated: size >= maxBytes || document.truncated, blockedBy: framePolicy(response.headers) };
 }
 
 export async function readPublicPage(value, {
