@@ -1265,3 +1265,27 @@ test('Orbit Today shows upcoming plans and spaced review counts', async t => {
   await upcoming.getByRole('button', { name: /Practice equations/ }).click();
   await page.locator('.page-schedule').waitFor();
 });
+
+
+test('skip link reaches the workspace and high contrast setting persists with keyboard help', async t => {
+  const { page, button } = await launch(t);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('skip-link')), true);
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'workspace');
+  await page.locator('#settings-toggle').click();
+  await page.locator('.settings-shortcuts summary').click();
+  assert.match(await page.locator('.settings-shortcuts').innerText(), /Toggle Canvas/);
+  await page.locator('#settings-contrast').selectOption('high');
+  await button('Save settings').click();
+  await page.waitForFunction(() => document.documentElement.dataset.orbitContrast === 'high');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--text').trim()), '#ffffff');
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  assert.equal(await page.locator('html').getAttribute('data-orbit-contrast'), 'high');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.settings')).contrast), 'high');
+  await page.locator('#settings-toggle').click();
+  await page.locator('#settings-contrast').selectOption('standard');
+  await button('Save settings').click();
+  await page.waitForFunction(() => !document.documentElement.hasAttribute('data-orbit-contrast'));
+});

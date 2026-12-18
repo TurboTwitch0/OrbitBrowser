@@ -696,3 +696,18 @@ test('Orbit Today lists upcoming plans for the next week in date order and exclu
   assert.equal(overview.counts.upcoming, 3);
   assert.ok(overview.tasks.some(task => task.task === 'Past review'));
 });
+
+
+test('high contrast setting normalizes and applies the document attribute safely', async () => {
+  const themes = await import('../src/themes.js');
+  assert.deepEqual(themes.CONTRASTS.map(item => item.id), ['standard', 'high']);
+  assert.equal(themes.normalizeContrast('high'), 'high');
+  assert.equal(themes.normalizeContrast('more'), 'standard');
+  const attrs = new Map();
+  const root = { setAttribute: (key, value) => attrs.set(key, value), removeAttribute: key => attrs.delete(key) };
+  assert.equal(themes.applyContrast('high', root), 'high');
+  assert.equal(attrs.get('data-orbit-contrast'), 'high');
+  assert.equal(themes.applyContrast('standard', root), 'standard');
+  assert.equal(attrs.has('data-orbit-contrast'), false);
+  assert.equal(themes.applyContrast('neon', root), 'standard');
+});

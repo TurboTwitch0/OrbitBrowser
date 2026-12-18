@@ -24,7 +24,7 @@ import { highlightText } from './highlight.js';
 import { NOTE_TEMPLATES, exportNotesJson, importNotesJson, normalizeFolder, parseTags, templateById } from './note-tools.js';
 import { loadReadings } from './readings.js';
 import { loadHighlights } from './highlights.js';
-import { ACCENTS, AMBIENT_MOODS, applyAccent, normalizeAccent, normalizeMood } from './themes.js';
+import { ACCENTS, AMBIENT_MOODS, CONTRASTS, applyAccent, applyContrast, normalizeAccent, normalizeContrast, normalizeMood } from './themes.js';
 
 const escape = (value = '') => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -36,7 +36,8 @@ const settings = {
   engine: storedSettings.engine === 'google' ? 'google' : 'duckduckgo',
   motion: storedSettings.motion === 'off' ? 'off' : 'system',
   accent: normalizeAccent(storedSettings.accent),
-  mood: normalizeMood(storedSettings.mood)
+  mood: normalizeMood(storedSettings.mood),
+  contrast: normalizeContrast(storedSettings.contrast)
 };
 const pageState = objectFromStorage('orbit.pages');
 const readings = new Map();
@@ -436,6 +437,13 @@ function dialogs() {
       <label for="settings-accent">Accent color</label><select id="settings-accent" name="accent">${ACCENTS.map(item => `<option value="${item.id}" ${settings.accent === item.id ? 'selected' : ''}>${escape(item.label)}</option>`).join('')}</select>
       <label for="settings-mood">Ambient background</label><select id="settings-mood" name="mood">${AMBIENT_MOODS.map(item => `<option value="${item.id}" ${settings.mood === item.id ? 'selected' : ''}>${escape(item.label)}</option>`).join('')}</select>
       <label for="settings-motion">Ambient background motion</label><select id="settings-motion" name="motion"><option value="system" ${settings.motion === 'system' ? 'selected' : ''}>Follow device settings</option><option value="off" ${settings.motion === 'off' ? 'selected' : ''}>Off</option></select>
+      <label for="settings-contrast">Interface contrast</label><select id="settings-contrast" name="contrast">${CONTRASTS.map(item => `<option value="${item.id}" ${settings.contrast === item.id ? 'selected' : ''}>${escape(item.label)}</option>`).join('')}</select>
+      <details class="settings-shortcuts"><summary>Keyboard shortcuts</summary><ul>
+        <li><span><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>K</kbd></span><em>Search or run a command</em></li>
+        <li><span><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd></span><em>Toggle Canvas</em></li>
+        <li><span><kbd>Esc</kbd></span><em>Clear a filter or close an overlay</em></li>
+        <li><span><kbd>@</kbd></span><em>Mention an agent in Turbo AI</em></li>
+      </ul></details>
       <div class="settings-backup"><span>Notes backup</span><div><button type="button" class="utility-button" id="export-notes">Export notes</button><button type="button" class="utility-button" id="import-notes">Import notes</button></div><input id="import-notes-file" type="file" accept=".json,application/json" hidden aria-label="Import notes file"><p id="notes-backup-status" class="dialog-copy" role="status"></p></div>
       <button type="submit" class="primary-button">Save settings</button>
     </form>
@@ -560,7 +568,7 @@ function render(resume) {
   const changed = previousView !== view;
   previousView = view;
   document.title = `${canvas ? 'Canvas' : tab.title} · Orbit Browser`;
-  app.innerHTML = `<div class="shell${mobileSidebar ? ' drawer-open' : ''}"${changed ? ' data-shell-transition' : ''}>
+  app.innerHTML = `<a class="skip-link" href="#workspace">Skip to workspace</a><div class="shell${mobileSidebar ? ' drawer-open' : ''}"${changed ? ' data-shell-transition' : ''}>
     ${header(tab)}
     ${sidebar(space, tab)}
     <button type="button" class="mobile-scrim" data-action="close-sidebar" aria-label="Close sidebar"></button>
@@ -589,6 +597,7 @@ function render(resume) {
   ambient.setMood(settings.mood);
   ambient.setTheme(space.id);
   applyAccent(settings.accent);
+  applyContrast(settings.contrast);
   syncFocusRadio();
 }
 
@@ -988,6 +997,11 @@ function setDrawer(open) {
 }
 
 app.addEventListener('click', async event => {
+  if (event.target.closest('.skip-link')) {
+    event.preventDefault();
+    app.querySelector('#workspace')?.focus();
+    return;
+  }
   if (event.target instanceof HTMLDialogElement) {
     const bounds = event.target.getBoundingClientRect();
     if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeDialog(event.target);
@@ -1085,6 +1099,7 @@ app.addEventListener('submit', event => {
     settings.motion = values.get('motion') === 'off' ? 'off' : 'system';
     settings.accent = normalizeAccent(values.get('accent'));
     settings.mood = normalizeMood(values.get('mood'));
+    settings.contrast = normalizeContrast(values.get('contrast'));
     const persisted = save('orbit.settings', settings);
     closeDialog(form.closest('dialog'));
     render();

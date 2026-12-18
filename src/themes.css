@@ -21,3 +21,30 @@
 .orbit-ambient[data-ambient-mood="calm"] { --primary-rgb: 58 66 96; --secondary-rgb: 72 58 96; --tertiary-rgb: 40 62 86; }
 
 #settings-dialog { max-height: calc(100dvh - 28px); overflow: auto; }
+
+/* High contrast accessibility option */
+:root[data-orbit-contrast="high"] { --muted: #d2d2df; --border: #5a5a70; --text: #ffffff; }
+:root[data-orbit-contrast="high"] .quick-card,
+:root[data-orbit-contrast="high"] .visual-tab,
+:root[data-orbit-contrast="high"] .today-panel { border-color: rgba(255,255,255,.3); }
+:root[data-orbit-contrast="high"] .utility-button,
+:root[data-orbit-contrast="high"] .settings-dialog input,
+:root[data-orbit-contrast="high"] .settings-dialog select,
+:root[data-orbit-contrast="high"] .settings-dialog textarea { border-color: #79798f; }
+:root[data-orbit-contrast="high"] .section-caption,
+:root[data-orbit-contrast="high"] .dialog-copy,
+:root[data-orbit-contrast="high"] .quick-card-text small,
+:root[data-orbit-contrast="high"] .today-task-list small,
+:root[data-orbit-contrast="high"] .today-note-list small { color: #d9d9e6; }
+:root[data-orbit-contrast="high"] :focus-visible { outline-width: 3px; outline-offset: 3px; }
+
+/* Skip link for keyboard users */
+.skip-link { position: fixed; left: 12px; top: -64px; z-index: 200; padding: 9px 14px; border-radius: 8px; background: var(--accent); color: #1b1320; font-size: 13px; font-weight: 650; text-decoration: none; transition: top .15s ease; }
+.skip-link:focus { top: 10px; }
+[data-orbit-motion="off"] .skip-link { transition: none; }
+
+.settings-shortcuts { border: 1px solid rgba(255,255,255,.1); border-radius: 8px; padding: 7px 10px; font-size: 12px; color: #cfc8da; }
+.settings-shortcuts summary { cursor: pointer; }
+.settings-shortcuts ul { list-style: none; margin: 8px 0 2px; padding: 0; display: grid; gap: 6px; }
+.settings-shortcuts li { display: flex; flex-wrap: wrap; gap: 6px 10px; justify-content: space-between; align-items: baseline; }
+.settings-shortcuts em { font-style: normal; color: #b9b4c7; }
