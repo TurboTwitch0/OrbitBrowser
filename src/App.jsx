@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { RemoteView } from './RemoteView.jsx';
 import { AgentDashboard } from './AgentDashboard.jsx';
-import { DOCK_STORAGE, RESUME_STORAGE, addSourceTabs, closeSourceTab, currentSource, navigateSource, restoreDock, sourceEntry } from './browser-tabs.js';
+import { DOCK_STORAGE, RESUME_STORAGE, addSourceTabs, closeSourceTab, currentSource, duplicateSourceTab, navigateSource, restoreDock, sourceEntry, togglePinSourceTab } from './browser-tabs.js';
 import { read, save } from './state.js';
 import { getReaderPage } from './online.js';
 import './orbit-workspace.css';
@@ -286,6 +286,16 @@ export function App({ workspace, bridge }) {
           }
         }}
         onRemove={id => { pages.current.delete(id); setDock(current => closeSourceTab(current, id)); }}
+        onDuplicate={id => setDock(current => {
+          const source = { ...current, tabs: current.tabs.map(tab => ({ ...tab, entries: tab.entries.map(entry => {
+            const view = views.current.get(entry);
+            return view ? { ...entry, view } : entry;
+          }) })) };
+          const next = duplicateSourceTab(source, id);
+          if (next === current) workspace.notify('Close a source tab to make room for more pages.', 'error');
+          return next;
+        })}
+        onPin={id => setDock(current => togglePinSourceTab(current, id))}
         onNavigate={navigate} onBack={() => move(-1)} onForward={() => move(1)} onPage={rememberPage}
         onSummarize={source => ask({ question: 'Summarize ' + source.title, workflow: 'summarize', source })}
         onSwap={() => setDock(current => ({ ...current, left: !current.left }))}

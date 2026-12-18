@@ -1094,3 +1094,44 @@ test('finance and science instant answers appear in search without network calls
   await page.locator('[data-instant="constant"]').getByText('299,792.458 km/s').waitFor();
   assert.deepEqual(calls, []);
 });
+
+
+test('Reader pages save offline, and source tabs can duplicate and pin', async t => {
+  const { page, enter, button } = await launch(t);
+  let offline = false;
+  await page.route('**/api/orbit-reader', async route => {
+    if (offline) return route.fulfill({ status: 503, json: { error: 'Offline for this test.' } });
+    return route.fallback();
+  });
+  await enter('#command-input', 'example.com');
+  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-reader').waitFor();
+  assert.match(await page.locator('.orbit-remote-reader').innerText(), /moving through space/);
+  await button('Save offline').click();
+  await button('Saved offline').waitFor();
+  assert.equal(await button('Saved offline').getAttribute('aria-pressed'), 'true');
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.saved-readings.v1')));
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].title, 'Example');
+  assert.equal(stored[0].paragraphs.length, 2);
+  await page.locator('.orbit-source-tab [aria-label^="Pin tab"]').first().click();
+  await page.locator('.orbit-source-tab[data-pinned="true"]').waitFor();
+  await page.locator('.orbit-source-tab [aria-label^="Duplicate tab"]').first().click();
+  await page.locator('.orbit-source-tab').nth(1).waitFor();
+  assert.equal(await page.locator('.orbit-source-tab').count(), 2);
+  assert.equal(await page.locator('.orbit-source-tab[data-pinned="true"]').count(), 1);
+  offline = true;
+  await page.reload();
+  await page.locator('.orbit-remote-reader').waitFor();
+  assert.match(await page.locator('.orbit-remote-reader').innerText(), /moving through space/);
+  assert.equal(await page.locator('.orbit-source-tab').count(), 2);
+  assert.equal(await page.locator('.orbit-source-tab[data-pinned="true"]').count(), 1);
+  await button('Orbit home').click();
+  const panel = page.locator('.today-reading-list');
+  await panel.waitFor();
+  assert.match(await panel.innerText(), /Example/);
+  assert.match(await panel.innerText(), /2 paragraphs offline/);
+  await panel.getByRole('button', { name: /Example/ }).click();
+  await page.locator('.orbit-remote-reader').waitFor();
+  assert.match(await page.locator('.orbit-remote-reader').innerText(), /moving through space/);
+});

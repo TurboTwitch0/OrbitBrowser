@@ -21,6 +21,7 @@ import { fold, matchScore } from './match.js';
 import { markRecent, quickAccess, trackWorkspace } from './workspace-session.js';
 import { highlightText } from './highlight.js';
 import { NOTE_TEMPLATES, exportNotesJson, importNotesJson, normalizeFolder, parseTags, templateById } from './note-tools.js';
+import { loadReadings } from './readings.js';
 
 const escape = (value = '') => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -358,7 +359,14 @@ function todayInsight(space) {
     (overview.study.weak.length ? '<p class="today-weak-label">Weak topics</p><ul class="today-weak-list">' +
       overview.study.weak.slice(0, 3).map(item => '<li>' + escape(item.question.replace(/^Fill in the blank · /, '').slice(0, 90)) + '</li>').join('') +
       '</ul>' : '<p class="today-weak-empty">No weak topics yet. Start a quiz to track progress.</p>') + '</section>' : '';
-  const panels = tasks || notePanel || study ? '<div class="today-panels">' + tasks + notePanel + study + '</div>' : '';
+  const savedReadings = loadReadings();
+  const readingsPanel = savedReadings.length ? '<section class="today-panel" aria-labelledby="today-readings-title">' +
+    '<h3 id="today-readings-title">Saved readings <span>' + savedReadings.length + '</span></h3><ul class="today-reading-list">' +
+    savedReadings.slice(0, 4).map(item => '<li><button type="button" data-reading-url="' + escape(item.url) + '" data-reading-title="' + escape(item.title) + '">' +
+      icon('bookmark', 15) + '<span><strong>' + escape(item.title) + '</strong><small>' + escape(new URL(item.url).hostname) + ' · ' +
+      item.paragraphs.length + (item.paragraphs.length === 1 ? ' paragraph' : ' paragraphs') + ' offline</small></span></button></li>').join('') +
+    '</ul></section>' : '';
+  const panels = tasks || notePanel || study || readingsPanel ? '<div class="today-panels">' + tasks + notePanel + study + readingsPanel + '</div>' : '';
   const asks = overview.suggestions.length ? '<section class="today-asks" aria-label="Suggested questions">' +
     '<span class="today-asks-label">' + icon('sparkles', 14) + 'Ask Turbo AI</span><div role="group" aria-label="Suggested questions">' +
     overview.suggestions.map(item => '<button type="button" data-ask="' + escape(item.question) + '" data-ask-workflow="' + escape(item.workflow) + '">' +
@@ -968,6 +976,10 @@ app.addEventListener('click', async event => {
   if (control.dataset.ask) {
     event.preventDefault();
     orbitWorkspace.ask({ question: control.dataset.ask, workflow: control.dataset.askWorkflow || 'auto' });
+    return;
+  }
+  if (control.hasAttribute('data-reading-url')) {
+    orbitWorkspace.open({ url: control.dataset.readingUrl, title: control.dataset.readingTitle, view: { mode: 'reader', scrollTop: 0 } });
     return;
   }
   const { space, tab, tabSpace, action } = control.dataset;

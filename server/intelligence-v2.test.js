@@ -549,3 +549,61 @@ test('extra instant answers cover loan payments, compound interest, percentage c
   assert.match(extraInstant('acceleration due to gravity').detail, /Standard gravity/);
   assert.equal(extraInstant('what is my loan application password'), null);
 });
+
+
+test('offline readings validate public pages, dedupe, bound paragraphs and remove cleanly', async t => {
+  useStorage(t);
+  const readings = await import('../src/readings.js');
+  assert.equal(readings.loadReadings().length, 0);
+  assert.equal(readings.saveReading({ url: 'http://example.com/', title: 'No', paragraphs: ['Text'] }).ok, false);
+  assert.equal(readings.saveReading({ url: 'https://localhost/', title: 'No', paragraphs: ['Text'] }).ok, false);
+  assert.equal(readings.saveReading({ url: 'javascript:alert(1)', title: 'No', paragraphs: ['Text'] }).ok, false);
+  assert.equal(readings.saveReading({ url: 'https://example.com/', title: 'Empty', paragraphs: ['  ', 42] }).ok, false);
+  const first = readings.saveReading({ url: 'https://example.com/article#part', title: ' Example  Article ', paragraphs: ['  First   paragraph. ', '', 'Second paragraph.'], truncated: true }, 1000);
+  assert.equal(first.ok, true);
+  assert.equal(first.reading.url, 'https://example.com/article');
+  assert.equal(first.reading.title, 'Example  Article');
+  assert.deepEqual(first.reading.paragraphs, ['First paragraph.', 'Second paragraph.']);
+  assert.equal(readings.getReading('https://example.com/article#other').title, 'Example  Article');
+  assert.equal(readings.loadReadings().length, 1);
+  const updated = readings.saveReading({ url: 'https://example.com/article', title: 'Updated', paragraphs: ['Replacement body.'] }, 2000);
+  assert.equal(updated.ok, true);
+  assert.equal(readings.loadReadings().length, 1);
+  assert.equal(readings.loadReadings()[0].paragraphs[0], 'Replacement body.');
+  for (let i = 0; i < 15; i += 1) readings.saveReading({ url: 'https://example.org/page-' + i, title: 'Page ' + i, paragraphs: ['Body ' + i] }, 3000 + i);
+  assert.equal(readings.loadReadings().length, readings.READINGS_LIMIT);
+  assert.equal(readings.loadReadings()[0].title, 'Page 14');
+  const many = readings.saveReading({ url: 'https://many.example.org/', title: 'Many', paragraphs: Array.from({ length: 200 }, (_, i) => 'Paragraph ' + i) });
+  assert.ok(many.reading.paragraphs.length <= 90);
+  assert.equal(readings.removeReading('https://many.example.org/#x'), true);
+  assert.equal(readings.removeReading('https://many.example.org/'), false);
+  assert.equal(readings.getReading('https://many.example.org/'), null);
+});
+
+test('source browser tabs duplicate histories, pin state and restore safely', async () => {
+  const tabs = await import('../src/browser-tabs.js');
+  const dock = tabs.addSourceTabs({ tabs: [], activeId: undefined, visible: false, left: false, expanded: false, width: 46 },
+    [{ url: 'https://example.com/a', title: 'A' }, { url: 'https://example.com/b', title: 'B' }], 'study').state;
+  assert.equal(dock.tabs.length, 2);
+  assert.equal(dock.tabs[0].pinned, false);
+  const first = dock.tabs[0].id;
+  const pinned = tabs.togglePinSourceTab(dock, first);
+  assert.equal(pinned.tabs[0].pinned, true);
+  assert.equal(pinned.tabs[1].pinned, false);
+  const copy = tabs.duplicateSourceTab(pinned, first);
+  assert.equal(copy.tabs.length, 3);
+  assert.equal(copy.activeId, copy.tabs[1].id);
+  assert.notEqual(copy.tabs[1].id, first);
+  assert.equal(copy.tabs[1].pinned, false);
+  assert.equal(copy.tabs[1].entries[0].url, 'https://example.com/a');
+  copy.tabs[1].entries[0].title = 'Changed';
+  assert.equal(copy.tabs[0].entries[0].title, 'A');
+  const full = { ...copy, tabs: Array.from({ length: 20 }, (_, i) => ({ ...copy.tabs[0], id: 'id-' + i })) };
+  assert.equal(tabs.duplicateSourceTab(full, 'id-1'), full);
+  assert.equal(tabs.togglePinSourceTab(copy, 'missing'), copy);
+  const restored = tabs.restoreDock(JSON.parse(JSON.stringify(pinned)));
+  assert.equal(restored.tabs[0].pinned, true);
+  assert.equal(restored.tabs[1].pinned, false);
+  const unpinned = tabs.togglePinSourceTab(restored, first);
+  assert.equal(unpinned.tabs[0].pinned, false);
+});

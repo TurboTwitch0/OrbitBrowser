@@ -403,3 +403,18 @@
   .orbit-remote-footer > p { flex-basis: 110px; font-size: 10px; }
   .orbit-remote-original { min-height: 32px; }
 }
+
+/* Pinned/duplicated source tabs and offline Reader copies */
+.orbit-source-tab[data-pinned=true] { border-color: rgba(255, 154, 100, .36); }
+.orbit-source-tab[data-pinned=true] button:first-child svg { color: #ffa47b; }
+.orbit-source-tab .orbit-source-pin { padding-inline: 5px; opacity: .68; }
+.orbit-source-tab .orbit-source-pin:hover, .orbit-source-tab .orbit-source-pin[aria-pressed=true] { opacity: 1; }
+.orbit-source-tab .orbit-source-pin[aria-pressed=true] { color: #ffd4ad; }
+.orbit-save-offline[aria-pressed=true] { border-color: rgba(255, 138, 61, .55); color: #ffd4ad; background: rgba(255, 138, 61, .12); }
+.today-reading-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.today-reading-list button { width: 100%; display: flex; align-items: center; gap: 9px; text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.09); background: rgba(255,255,255,.04); color: inherit; cursor: pointer; }
+.today-reading-list button:hover { border-color: rgba(255,138,61,.5); background: rgba(255,138,61,.08); }
+.today-reading-list button svg { flex-shrink: 0; color: #ffb38a; }
+.today-reading-list span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.today-reading-list strong { font-size: .86rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.today-reading-list small { font-size: .72rem; color: rgba(246,239,232,.6); }

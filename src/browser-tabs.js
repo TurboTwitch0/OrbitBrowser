@@ -37,7 +37,7 @@ export function restoreDock(saved) {
     const index = Number.isInteger(item.index) ? Math.max(0, Math.min(entries.length - 1, item.index)) : entries.length - 1;
     const validId = typeof item.id === 'string' && /^[\da-f-]{36}$/i.test(item.id) && !tabs.some(t => t.id === item.id);
     const spaceId = ['home', 'study', 'workshop'].includes(item.spaceId) ? item.spaceId : 'home';
-    tabs.push({ id: validId ? item.id : id(), entries, index, spaceId });
+    tabs.push({ id: validId ? item.id : id(), entries, index, spaceId, pinned: item.pinned === true });
   }
   return {
     tabs,
@@ -61,7 +61,7 @@ export function addSourceTabs(dock, sources, spaceId) {
         skipped++;
         continue;
       }
-      tab = { id: id(), spaceId, entries: [entry], index: 0 };
+      tab = { id: id(), spaceId, entries: [entry], index: 0, pinned: false };
       tabs.push(tab);
     }
     first ??= tab;
@@ -79,6 +79,21 @@ export function navigateSource(dock, value) {
     return { ...tab, entries, index: entries.length - 1 };
   });
   return { ...dock, tabs };
+}
+
+export function duplicateSourceTab(dock, tabId) {
+  const index = dock.tabs.findIndex(tab => tab.id === tabId);
+  if (index < 0 || dock.tabs.length >= MAX_TABS) return dock;
+  const original = dock.tabs[index];
+  const copy = { id: id(), spaceId: original.spaceId, index: original.index, pinned: false,
+    entries: original.entries.map(entry => ({ ...entry, ...(entry.view ? { view: { ...entry.view } } : {}) })) };
+  const tabs = [...dock.tabs.slice(0, index + 1), copy, ...dock.tabs.slice(index + 1)];
+  return { ...dock, tabs, activeId: copy.id, visible: true };
+}
+
+export function togglePinSourceTab(dock, tabId) {
+  if (!dock.tabs.some(tab => tab.id === tabId)) return dock;
+  return { ...dock, tabs: dock.tabs.map(tab => tab.id === tabId ? { ...tab, pinned: !tab.pinned } : tab) };
 }
 
 export function closeSourceTab(dock, tabId) {

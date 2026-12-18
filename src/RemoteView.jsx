@@ -6,6 +6,7 @@ import { getReaderPage } from './online.js';
 import { restorePosition } from './workspace-session.js';
 import { highlightText } from './highlight.js';
 import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
+import { getReading, removeReading, saveReading } from './readings.js';
 import './orbit-remote.css';
 
 const MAX_ADDRESS = 2048;
@@ -157,6 +158,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
   const title = page?.title || entry.title || source.hostname;
   const hasText = Boolean(page?.paragraphs.length);
   const reader = target !== 'web';
+  const [offline, setOffline] = useState(() => Boolean(getReading(source.href)));
   const blocked = !reader && Boolean(page?.blockedBy);
   const message = error || (blocked ? 'This site blocks embedded pages. You can read the public text or open the original.' :
     target === 'reader' && page && !hasText ? 'This page has no readable public text. It may require JavaScript or sign-in.' : '');
@@ -190,6 +192,15 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
 
   useEffect(() => {
     if (target === 'excerpt' || page) return;
+    if (target === 'reader') {
+      const saved = getReading(url);
+      if (saved) {
+        const data = { url: saved.url, title: saved.title, paragraphs: saved.paragraphs, truncated: saved.truncated };
+        setPage(data);
+        onPage(data, 'reader', 0);
+        return;
+      }
+    }
     const controller = new AbortController();
     getReaderPage(url, controller.signal, { citation: target === 'reader' && Boolean(passage) }).then(data => {
       if (controller.signal.aborted) return;
@@ -233,6 +244,16 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
   }
 
   const waiting = !message && target !== 'excerpt' && (!page || !reader && !loaded);
+  function toggleOffline() {
+    if (offline) {
+      removeReading(url);
+      setOffline(false);
+      return;
+    }
+    const paragraphs = hasText ? page.paragraphs : excerpt ? [excerpt] : [];
+    const result = saveReading({ url, title, paragraphs, truncated: page?.truncated === true });
+    if (result.ok) setOffline(true);
+  }
   return <>
     <div className="orbit-remote-mode-row" role="group" aria-label="Source view">
       <button type="button" aria-pressed={reader} onClick={read}>
@@ -249,6 +270,10 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
           selected.current = '';
         }}>
         <Icon name="sparkles" size={14} /> Ask
+      </button>}
+      {!message && reader && (hasText || excerpt) && <button type="button" className="orbit-save-offline" aria-pressed={offline}
+        title={offline ? 'Remove saved offline copy' : 'Save this Reader page for offline reading'} onClick={toggleOffline}>
+        <Icon name={offline ? 'check' : 'bookmark'} size={14} /> {offline ? 'Saved offline' : 'Save offline'}
       </button>}
       {!message && <button type="button" className="orbit-summarize" onClick={() => onSummarize(summarySource)}>
         <Icon name="sparkles" size={14} /> Summarize
@@ -280,7 +305,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
   </>;
 }
 
-function SourceTabs({ tabs, activeId, onSelect, onRemove }) {
+function SourceTabs({ tabs, activeId, onSelect, onRemove, onDuplicate, onPin }) {
   const current = useRef(null);
   useEffect(() => {
     current.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -289,10 +314,13 @@ function SourceTabs({ tabs, activeId, onSelect, onRemove }) {
     {tabs.map(tab => {
       const selected = tab.id === activeId;
       const title = currentSource(tab).title;
-      return <div key={tab.id} className="orbit-source-tab" data-active={selected} ref={selected ? current : null}>
+      return <div key={tab.id} className="orbit-source-tab" data-active={selected} data-pinned={tab.pinned === true} ref={selected ? current : null}>
         <button type="button" aria-current={selected ? 'page' : undefined} title={title} onClick={() => onSelect(tab.id)}>
-          <Icon name="globe" size={14} /><span>{title}</span>
+          <Icon name={tab.pinned ? 'pin' : 'globe'} size={14} /><span>{title}</span>
         </button>
+        <button type="button" className="orbit-source-pin" aria-label={(tab.pinned ? 'Unpin tab ' : 'Pin tab ') + title}
+          aria-pressed={tab.pinned === true} title={tab.pinned ? 'Unpin tab' : 'Pin tab'} onClick={() => onPin(tab.id)}><Icon name="pin" size={13} /></button>
+        <button type="button" className="orbit-source-pin" aria-label={'Duplicate tab ' + title} title="Duplicate tab" onClick={() => onDuplicate(tab.id)}><Icon name="copy" size={13} /></button>
         <button type="button" aria-label={'Close tab ' + title} onClick={() => onRemove(tab.id)}><Icon name="close" size={14} /></button>
       </div>;
     })}
@@ -301,7 +329,7 @@ function SourceTabs({ tabs, activeId, onSelect, onRemove }) {
 
 export function RemoteView({
   dock, onSelect, onRemove, onNavigate, onBack, onForward, onSwap, onExpand, onClose, onSummarize, onPage, restorePage,
-  passage, onLocated, onAskPage
+  passage, onLocated, onAskPage, onDuplicate, onPin
 }) {
   const tab = dock.tabs.find(tab => tab.id === dock.activeId);
   const entry = currentSource(tab);
@@ -325,7 +353,7 @@ export function RemoteView({
         <Control label="Close browser" iconName="close" onClick={onClose} />
       </div>
     </header>
-    <SourceTabs tabs={dock.tabs} activeId={dock.activeId} onSelect={onSelect} onRemove={onRemove} />
+    <SourceTabs tabs={dock.tabs} activeId={dock.activeId} onSelect={onSelect} onRemove={onRemove} onDuplicate={onDuplicate} onPin={onPin} />
     <AddressBar key={key} source={source} onNavigate={navigate} onBack={onBack} onForward={onForward}
       canBack={tab?.index > 0} canForward={tab?.index < tab?.entries.length - 1} />
     {source && <BrowserBoundary key={key + ':' + reload} entry={entry} onSummarize={onSummarize} onClose={onClose}>
