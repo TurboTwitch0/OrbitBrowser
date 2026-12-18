@@ -1,6 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { fold } from './match.js';
 import { prioritizeCards, recordAttempt, subjectProgress } from './study-progress.js';
+import { multipleChoice } from './exam.js';
 
 export function practiceCards(questions) {
   return questions.flatMap(item => {
@@ -17,17 +18,25 @@ function normalize(value) {
   return fold(value).replace(/[.?!]$/, '').replace(/[‐‑–—]/g, '-').trim();
 }
 
-export function Practice({ cards, subject = 'General', onRead, onExit }) {
-  const [round, setRound] = useState(() => prioritizeCards(cards, subject));
+export function Practice({ cards, subject = 'General', onRead, onExit, startMultiple = false }) {
+  const [round, setRound] = useState(() => multipleChoice(prioritizeCards(cards, subject)));
   const [index, setIndex] = useState(0);
   const [missed, setMissed] = useState([]);
   const [answer, setAnswer] = useState('');
   const [hint, setHint] = useState(false);
   const [checked, setChecked] = useState(null);
   const [reviewing, setReviewing] = useState(false);
+  const [multiple, setMultiple] = useState(Boolean(startMultiple));
   const [progress, setProgress] = useState(() => subjectProgress(subject));
   const input = useRef(null);
+  const choiceActions = useRef(null);
   const card = round[index];
+  const choiceMode = Boolean(card && multiple && card.choices?.length >= 3);
+  // On small screens the choices push the feedback and Next button below the
+  // fold. Bring the checked answer and its controls into view.
+  useEffect(() => {
+    if (checked !== null && choiceMode) choiceActions.current?.scrollIntoView({ block: 'nearest' });
+  }, [checked, choiceMode]);
   function check(value) {
     if (checked !== null) return;
     const correct = normalize(value) === normalize(card.missing);
@@ -45,9 +54,12 @@ export function Practice({ cards, subject = 'General', onRead, onExit }) {
   }
   function restart() {
     setReviewing(Boolean(missed.length));
-    setRound(missed.length ? missed : cards);
+    setRound(multipleChoice(missed.length ? missed : cards));
     setIndex(0);
     setMissed([]);
+    setChecked(null);
+    setAnswer('');
+    setHint(false);
     requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
   }
   const savedLine = progress.attempts > 0
@@ -63,14 +75,26 @@ export function Practice({ cards, subject = 'General', onRead, onExit }) {
       <button type="button" onClick={onExit}>Study notes</button>
     </div>
   </section>;
+  const offersChoices = round.some(item => item.choices?.length >= 3);
+  const useChoices = multiple && card.choices?.length >= 3;
   return <section className="or-drill" aria-label="Practice quiz">
     <header><small>{reviewing ? 'Review' : 'Recall'} · {index + 1} of {round.length}</small>
-      <button type="button" onClick={onExit}>Study notes</button></header>
+      <div className="or-drill-head">
+        {offersChoices && checked === null && <button type="button" onClick={() => { setMultiple(value => !value); setAnswer(''); setHint(false); }}>
+          {multiple ? 'Type answers' : 'Multiple choice'}
+        </button>}
+        <button type="button" onClick={onExit}>Study notes</button>
+      </div></header>
     {savedLine && <p className="or-drill-progress">{savedLine}</p>}
     <progress aria-label="Quiz progress" max={round.length} value={index + Number(checked !== null)} />
     <p className="or-drill-question" aria-live="polite">{card.before}
       <strong>{checked === null ? '____' : card.missing}</strong>{card.after}</p>
-    <form onSubmit={event => {
+    {useChoices ? <div className="or-drill-choices" role="group" aria-label="Answer choices">
+      {card.choices.map(option => <button type="button" key={option} disabled={checked !== null}
+        data-choice={option} data-picked={checked !== null && normalize(answer) === normalize(option) ? 'true' : undefined}
+        data-correct={checked !== null ? String(normalize(option) === normalize(card.missing)) : undefined}
+        onClick={() => { setAnswer(option); check(option); }}>{option}</button>)}
+    </div> : <form onSubmit={event => {
       event.preventDefault();
       if (checked !== null) advance();
       else if (answer.trim()) check(answer);
@@ -91,6 +115,17 @@ export function Practice({ cards, subject = 'General', onRead, onExit }) {
         <span role="status" data-correct={checked}>{checked ? 'Correct' : 'Added to review'} · {card.missing}</span>
         {(card.sourceId || card.target) && <button type="button" onClick={() => onRead(card)}>Read passage ↗</button>}
       </div>}
-    </form>
+    </form>}
+    {useChoices && <div className="or-drill-actions" ref={choiceActions}>
+      {checked === null ? <>
+        {hint ? <span role="status">Starts with {card.missing[0]} · {card.missing.length} characters</span> :
+          <button type="button" onClick={() => setHint(true)}>Hint</button>}
+        <button type="button" onClick={() => check('')}>Show answer</button>
+      </> : <>
+        <span role="status" data-correct={checked}>{checked ? 'Correct' : 'Added to review'} · {card.missing}</span>
+        {(card.sourceId || card.target) && <button type="button" onClick={() => onRead(card)}>Read passage ↗</button>}
+        <button type="button" className="or-primary" onClick={advance}>{index + 1 === round.length ? 'See score' : 'Next'}</button>
+      </>}
+    </div>}
   </section>;
 }

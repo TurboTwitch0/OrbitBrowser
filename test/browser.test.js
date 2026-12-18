@@ -1418,3 +1418,35 @@ test('AI recalls saved chats across both chats and remembers preferences without
   assert.equal(memories.length, 1);
   assert.equal(memories[0].type, 'preference');
 });
+
+test('study notes offer a multiple-choice exam with real options and a typed fallback', async t => {
+  const { page, enter, button } = await launch(t, '/#orbit-dashboard');
+  await enter('#orbit-dashboard-query', '@Study Photosynthesis');
+  await page.locator('.or-kind-study').waitFor();
+  const last = page.locator('.orbit-agent-turn').last();
+  await last.getByRole('button', { name: 'Multiple-choice exam' }).click();
+  const drill = last.locator('.or-drill');
+  await drill.waitFor();
+  const choices = drill.locator('.or-drill-choices button');
+  assert.ok(await choices.count() >= 3, 'an exam question shows at least three real options');
+  await button('Type answers').click();
+  await drill.locator('input[aria-label="Missing word or number"]').waitFor();
+  await button('Multiple choice').click();
+  await choices.first().waitFor();
+  for (let i = 0; i < 6; i += 1) {
+    if (await last.locator('.or-drill-complete').count()) break;
+    const count = await choices.count();
+    assert.ok(count >= 3 && count <= 4);
+    await choices.first().click();
+    const status = drill.locator('.or-drill-actions [role=status]');
+    await status.waitFor();
+    assert.match(await status.innerText(), /Correct|Added to review/);
+    assert.equal(await drill.locator('.or-drill-choices button[data-correct="true"]').count(), 1);
+    assert.equal(await drill.locator('.or-drill-choices button[data-correct="true"]').isDisabled(), true);
+    await drill.locator('.or-drill-actions button.or-primary').click();
+  }
+  await last.locator('.or-drill-complete').waitFor();
+  assert.match(await last.locator('.or-drill-complete h3').innerText(), /of \d+ correct/);
+  const progress = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.study-progress.v1')));
+  assert.ok(progress.attempts >= 1);
+});

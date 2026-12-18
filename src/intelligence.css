@@ -136,6 +136,16 @@
 .or-drill-actions { flex-wrap: wrap; margin-top: 12px; font-size: 12px; color: #d0c5e7; }
 .or-drill-actions [data-correct="true"] { color: #a8e7ca; }
 .or-drill-actions [data-correct="false"] { color: #ffc299; }
+.or-practice-options { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 18px; }
+.or-practice-options .or-practice-start { margin-top: 0; }
+.or-practice-choice { color: #e6d9ff; background: #b899ff14; border-color: #b899ff59; }
+.or-drill-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
+.or-drill-choices { display: grid; gap: 8px; margin: 0 0 4px; }
+.or-drill-choices button { min-height: 44px; padding: 11px 13px; border-radius: 10px; font-size: 14px; line-height: 1.35; text-align: left; }
+.or-drill-choices button:enabled:hover { background: #ff996e21; border-color: #ff996e66; }
+.or-drill-choices button:disabled { cursor: default; }
+.or-drill-choices button[data-picked="true"][data-correct="false"] { background: #6b302340; border-color: #ff996e66; color: #ffd4bd; }
+.or-drill-choices button[data-correct="true"] { background: #2a594733; border-color: #8fe0bd73; color: #c8f3e2; }
 .orbit-agent-shell { grid-template-columns: minmax(0, 1fr); }
 .orbit-agent-header { position: relative; z-index: 4; }
 .orbit-agent-footer, .orbit-agent-form, .or-read-scope, .or-read-scope strong { min-width: 0; }

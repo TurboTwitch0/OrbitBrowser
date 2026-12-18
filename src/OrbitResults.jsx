@@ -4,6 +4,7 @@ import { followUps } from './follow-ups.js';
 import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
 import { copyAnswer } from './copy-answer.js';
 import { Practice, practiceCards } from './Practice.jsx';
+import { hasChoices } from './exam.js';
 import { subjectProgress } from './study-progress.js';
 import './orbit-results.css';
 import './intelligence.css';
@@ -189,6 +190,7 @@ function StudyResult({ result, sources, ...actions }) {
   const { onOpenSource } = actions;
   const study = result.study || {};
   const [practice, setPractice] = useState(Boolean(study.practice));
+  const [multipleExam, setMultipleExam] = useState(false);
   const [revealed, setRevealed] = useState({});
   const recallPrefix = `orbit-recall-${useId().replace(/:/g, '')}`;
   useEffect(() => { setRevealed({}); }, [result]);
@@ -203,12 +205,18 @@ function StudyResult({ result, sources, ...actions }) {
     if (source) onOpenSource({ ...source, quote: item.answer || item.text });
     else if (item.target) jumpTo({ ...item.target, quote: item.answer || item.text }, actions);
   }
-  if (practice && cards.length) return <Practice cards={cards} subject={subject} onRead={read} onExit={() => setPractice(false)} />;
+  if (practice && cards.length) return <Practice cards={cards} subject={subject} startMultiple={multipleExam} onRead={read}
+    onExit={() => { setPractice(false); setMultipleExam(false); }} />;
   return <>
     <section className="or-study-intro"><h2>{subject}</h2>
-      {cards.length > 0 && <button type="button" className="or-practice-start" onClick={() => setPractice(true)}>
-        <Icon name="book" size={16} /> Start quiz · {cards.length} {cards.length === 1 ? 'question' : 'questions'}
-      </button>}
+      {cards.length > 0 && <div className="or-practice-options">
+        <button type="button" className="or-practice-start" onClick={() => { setMultipleExam(false); setPractice(true); }}>
+          <Icon name="book" size={16} /> Start quiz · {cards.length} {cards.length === 1 ? 'question' : 'questions'}
+        </button>
+        {hasChoices(cards) && <button type="button" className="or-practice-start or-practice-choice" onClick={() => { setMultipleExam(true); setPractice(true); }}>
+          <Icon name="check" size={16} /> Multiple-choice exam
+        </button>}
+      </div>}
       {progress.attempts > 0 && <p className="or-study-progress">
         {progress.attempts} {progress.attempts === 1 ? 'answer' : 'answers'} saved · {Math.round(100 * progress.correct / progress.attempts)}% correct
       </p>}
