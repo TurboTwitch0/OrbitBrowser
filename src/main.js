@@ -441,6 +441,7 @@ function dialogs() {
       <details class="settings-shortcuts"><summary>Keyboard shortcuts</summary><ul>
         <li><span><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>K</kbd></span><em>Search or run a command</em></li>
         <li><span><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd></span><em>Toggle Canvas</em></li>
+        <li><span><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd></span><em>Reopen a closed source tab</em></li>
         <li><span><kbd>Esc</kbd></span><em>Clear a filter or close an overlay</em></li>
         <li><span><kbd>@</kbd></span><em>Mention an agent in Turbo AI</em></li>
       </ul></details>

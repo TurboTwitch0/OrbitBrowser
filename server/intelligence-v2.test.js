@@ -723,3 +723,24 @@ test('reading progress handles short, long and edge-case scroll positions', asyn
   assert.equal(readingPercent(-40, 2400, 800), 0);
   assert.equal(readingPercent(NaN, 2400, 800), 0);
 });
+
+
+test('closed source tabs reopen with their space and pin state, capped at ten', async () => {
+  const tabs = await import('../src/browser-tabs.js');
+  let dock = tabs.restoreDock(null);
+  dock = tabs.addSourceTabs(dock, ['https://example.com', 'https://github.com'], 'study').state;
+  const pinned = tabs.togglePinSourceTab(dock, dock.tabs[0].id);
+  const closed = tabs.closeSourceTab(pinned, pinned.activeId);
+  const restored = tabs.restoreDock(JSON.parse(JSON.stringify(closed)));
+  assert.deepEqual(restored.closed, closed.closed);
+  const reopened = tabs.reopenClosedSourceTab(restored);
+  const tab = reopened.tabs.find(item => item.id === reopened.activeId);
+  assert.equal(tabs.currentSource(tab).url, 'https://example.com/');
+  assert.equal(tab.spaceId, 'study');
+  assert.equal(tab.pinned, true);
+  let crowd = { ...restored, closed: Array.from({ length: 14 }, (_, i) => ({ entry: { url: 'https://example.com/' + i }, spaceId: 'home', pinned: false })) };
+  const capped = tabs.restoreDock(JSON.parse(JSON.stringify(crowd)));
+  assert.equal(capped.closed.length, 10);
+  const next = tabs.reopenClosedSourceTab(capped);
+  assert.equal(tabs.currentSource(next.tabs.find(item => item.id === next.activeId)).url, 'https://example.com/13');
+});

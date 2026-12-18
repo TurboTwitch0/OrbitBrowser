@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import test from 'node:test';
 import { extractReaderText, readPublicPage } from './reader.js';
 import { publicAddress, addressIntent } from '../src/state.js';
-import { addSourceTabs, closeSourceTab, currentSource, navigateSource, restoreDock } from '../src/browser-tabs.js';
+import { addSourceTabs, closeSourceTab, currentSource, navigateSource, reopenClosedSourceTab, restoreDock } from '../src/browser-tabs.js';
 
 const origin = 'https://www.mozilla.org/';
 const allowed = { address: '93.184.216.34', family: 4 };
@@ -93,6 +93,14 @@ test('source tabs migrate earlier histories, retain per-tab navigation, switch a
   const closed = closeSourceTab(moved, moved.activeId);
   assert.equal(closed.activeId, moved.tabs[2].id);
   assert.deepEqual(restoreDock(closed), closed);
+  const reopened = reopenClosedSourceTab(closed);
+  assert.equal(reopened.tabs.length, 3);
+  assert.equal(currentSource(reopened.tabs.find(tab => tab.id === reopened.activeId)).url, 'https://example.com/about');
+  assert.equal(reopened.closed.length, 0);
+  assert.equal(reopenClosedSourceTab(reopened), reopened);
+  const input = { ...moved, closed: [{ entry: { url: 'javascript:alert(0)' }, spaceId: 'home' }] };
+  assert.equal(closeSourceTab(input, 'missing'), input);
+  assert.deepEqual(reopenClosedSourceTab({ ...moved, closed: [{ entry: { url: 'javascript:alert(0)' } }] }), { ...moved, closed: [] });
 });
 
 test('Reader prioritizes article prose over long site menus, reference lists, and MediaWiki infoboxes', () => {

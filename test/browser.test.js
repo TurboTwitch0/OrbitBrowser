@@ -1323,3 +1323,24 @@ test('Reader shows reading progress for the full document', async t => {
   assert.equal(await page.locator('.orbit-reader-progress').getAttribute('aria-valuenow'), '100');
   assert.equal(await page.locator('.orbit-reader-progress span').evaluate(node => node.style.width), '100%');
 });
+
+
+test('Alt+Shift+T reopens a closed source tab and the shortcuts help lists it', async t => {
+  const { page, button } = await launch(t);
+  await page.locator('#settings-toggle').click();
+  await page.locator('.settings-shortcuts summary').click();
+  assert.match(await page.locator('.settings-shortcuts').innerText(), /Reopen a closed source tab/);
+  await page.keyboard.press('Escape');
+  await page.locator('#command-input').fill('example.com');
+  await page.locator('#command-input').press('Enter');
+  await button('Open in Reader View').click();
+  await page.locator('.orbit-source-tab').waitFor();
+  assert.equal(await page.locator('.orbit-source-tab').count(), 1);
+  await page.locator('.orbit-source-tab button[aria-label^="Close tab"]').click();
+  await page.waitForFunction(() => !document.querySelector('.orbit-source-tab'));
+  await page.keyboard.press('Alt+Shift+T');
+  await page.locator('.orbit-source-tab').waitFor();
+  assert.equal(await page.locator('.orbit-source-tab').count(), 1);
+  assert.match(await page.locator('.orbit-source-tab').innerText(), /Example/);
+  assert.match(await page.evaluate(() => localStorage.getItem('orbit.source-browser.v1')), /https:\/\/example\.com\//);
+});

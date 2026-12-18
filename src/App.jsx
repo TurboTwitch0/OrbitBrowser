@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { RemoteView } from './RemoteView.jsx';
 import { AgentDashboard } from './AgentDashboard.jsx';
-import { DOCK_STORAGE, RESUME_STORAGE, addSourceTabs, closeSourceTab, currentSource, duplicateSourceTab, navigateSource, restoreDock, sourceEntry, togglePinSourceTab } from './browser-tabs.js';
+import { DOCK_STORAGE, RESUME_STORAGE, addSourceTabs, closeSourceTab, currentSource, duplicateSourceTab, navigateSource, reopenClosedSourceTab, restoreDock, sourceEntry, togglePinSourceTab } from './browser-tabs.js';
 import { read, save } from './state.js';
 import { getReaderPage } from './online.js';
 import './orbit-workspace.css';
@@ -157,6 +157,22 @@ export function App({ workspace, bridge }) {
     showDashboard();
     dashboardRef.current?.ask(request);
   }
+
+  useEffect(() => {
+    const onKey = event => {
+      if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || event.key.toLowerCase() !== 't') return;
+      const current = dockRef.current;
+      if (!current.closed?.length) return;
+      const next = reopenClosedSourceTab(current);
+      if (next === current) return;
+      event.preventDefault();
+      setDock(() => next);
+      const tab = next.tabs.find(item => item.id === next.activeId);
+      workspace.notify('Reopened ' + (tab ? currentSource(tab).title : 'closed source'), 'success');
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [setDock]);
 
   function showWorkspace() {
     setDashboard(false);

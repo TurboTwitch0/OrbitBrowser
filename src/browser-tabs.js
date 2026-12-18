@@ -39,12 +39,23 @@ export function restoreDock(saved) {
     const spaceId = ['home', 'study', 'workshop'].includes(item.spaceId) ? item.spaceId : 'home';
     tabs.push({ id: validId ? item.id : id(), entries, index, spaceId, pinned: item.pinned === true });
   }
+  const closed = [];
+  for (const item of (Array.isArray(saved?.closed) ? saved.closed : []).slice(-10)) {
+    const entry = sourceEntry(item?.entry);
+    if (!entry) continue;
+    closed.push({
+      entry,
+      spaceId: ['home', 'study', 'workshop'].includes(item?.spaceId) ? item.spaceId : 'home',
+      pinned: item?.pinned === true,
+    });
+  }
   return {
     tabs,
     activeId: tabs.find(tab => tab.id === saved?.activeId)?.id ?? tabs[0]?.id,
     visible: Boolean(tabs.length && saved?.visible === true),
     left: saved?.left === true, expanded: saved?.expanded === true,
     width: Number.isFinite(saved?.width) ? Math.min(66, Math.max(28, saved.width)) : 46,
+    closed,
   };
 }
 
@@ -99,7 +110,24 @@ export function togglePinSourceTab(dock, tabId) {
 export function closeSourceTab(dock, tabId) {
   const index = dock.tabs.findIndex(tab => tab.id === tabId);
   if (index < 0) return dock;
+  const tab = dock.tabs[index];
+  const entry = sourceEntry(currentSource(tab));
   const tabs = dock.tabs.filter(tab => tab.id !== tabId);
   const activeId = dock.activeId === tabId ? (tabs[index] ?? tabs.at(-1))?.id : dock.activeId;
-  return { ...dock, tabs, activeId, visible: dock.visible && Boolean(tabs.length) };
+  const closed = entry
+    ? [...(dock.closed || []), { entry, spaceId: tab.spaceId, pinned: tab.pinned === true }].slice(-10)
+    : (dock.closed || []);
+  return { ...dock, tabs, activeId, visible: dock.visible && Boolean(tabs.length), closed };
+}
+
+export function reopenClosedSourceTab(dock) {
+  const closed = Array.isArray(dock.closed) ? dock.closed : [];
+  if (!closed.length || dock.tabs.length >= MAX_TABS) return dock;
+  const last = closed[closed.length - 1];
+  const entry = sourceEntry(last?.entry);
+  if (!entry) return { ...dock, closed: closed.slice(0, -1) };
+  const spaceId = ['home', 'study', 'workshop'].includes(last?.spaceId) ? last.spaceId : 'home';
+  const tab = { id: id(), spaceId, entries: [entry], index: 0, pinned: last?.pinned === true };
+  const tabs = [...dock.tabs, tab];
+  return { ...dock, tabs, activeId: tab.id, visible: true, closed: closed.slice(0, -1) };
 }
