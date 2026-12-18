@@ -1,7 +1,8 @@
 # Orbit Browser — 15-Hour Autonomous Session Progress
 
-- Session start: **2026-12-18 02:32:50 UTC**
-- Fixed deadline: **2026-12-18 17:32:50 UTC** (never reset)
+- Session 1 start: **2026-12-18 02:32:50 UTC** (finished first batch ~03:10 UTC)
+- **Session 2 start: 2026-12-18 03:10:31 UTC**
+- **New fixed deadline: 2026-12-18 18:10:31 UTC** (replaces the old 17:32:50 deadline; never reset again)
 - Branch: `freebuff/32a14867e2d901dab489e253` · Repo: TurboTwitch0/OrbitBrowser · Live: https://orbitcloudbrowser.vercel.app/
 - Working folder: `/workspace/chats/32a14867e2d901dab489e253`
 
@@ -38,6 +39,17 @@
 1. Visually verify the new UI in a browser with system libraries.
 2. Optional: search personalization and extra instant answers.
 3. Continue the improvement loop within remaining time.
+
+## Session 2 (started 2026-12-18 03:10:31 UTC, deadline 2026-12-18 18:10:31 UTC)
+Plan: Phase 1 fix Chromium system libraries and run browser tests + visual review first; then work through AI/search/agents/memory/browser/study/canvas/today/design/performance/security in continuous verified batches.
+
+### Session 2 log
+- 03:10 UTC: New deadline recorded. Inspecting Chromium shared-library requirements.
+- 03:12–03:20 UTC: Chromium system libraries solved without root: downloaded Ubuntu 24.04 .deb dependencies with `apt-get` using temporary lists in `/tmp/apt`, extracted them to `/tmp/apt/root` with `dpkg-deb -x`, ran with `LD_LIBRARY_PATH=/tmp/apt/root/usr/lib/x86_64-linux-gnu:/tmp/apt/root/lib/x86_64-linux-gnu:/tmp/apt/root/usr/lib` and `FONTCONFIG_FILE=/tmp/apt/fonts.conf` (TTF fonts copied to `/tmp/fonts`). Placeholder `/home` etc. is /workspace/homes.
+- Browser testing revealed a real startup bug in the previous batch: `todayInsight` shadowed the module-level `notes` array (`Cannot access 'notes' before initialization`), breaking initial JS. Fixed by renaming the local panel variable.
+- Updated `test/browser.test.js` to compare the mention list count with `AGENT_MENU.length` and kept `@TabManager` last so keyboard wrap behavior stays stable.
+- `npm test`: 188 pass, 0 fail. `npm run test:browser`: **33 pass, 0 fail** (~40 s).
+- Desktop screenshot of Orbit Today inspected: layout, quick access and new suggestion chips render correctly; follow-up screenshots still needed.
 
 ## Notes for resume
 - Repo is a git worktree (`.git` points into `/workspace/repo.git/worktrees/32a14867e2d901dab489e253`). Do not force-push.

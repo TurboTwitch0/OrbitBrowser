@@ -9,11 +9,11 @@ export const AGENT_MENU = [
   { id: 'compare', name: 'Compare', icon: 'canvas', detail: 'Compare topics, websites and documents' },
   { id: 'summarize', name: 'Summarize', icon: 'note', detail: 'Condense a page, notes or pasted text' },
   { id: 'study', name: 'Study', icon: 'study', detail: 'Build study notes and recall questions' },
-  { id: 'tabs', name: 'TabManager', icon: 'tabs', detail: 'Find tabs and notes across your spaces' },
   { id: 'planner', name: 'Planner', icon: 'clock', detail: 'Plan sessions, tasks and Canvas steps' },
   { id: 'code', name: 'Code', icon: 'code', detail: 'Explore code and developer documentation' },
   { id: 'writer', name: 'Writer', icon: 'note', detail: 'Improve grammar, tone and clarity' },
   { id: 'math', name: 'Math', icon: 'bolt', detail: 'Solve math problems with clear steps' },
+  { id: 'tabs', name: 'TabManager', icon: 'tabs', detail: 'Find tabs and notes across your spaces' },
 ];
 export const agentById = id => AGENT_MENU.find(item => item.id === id);
 export const HISTORY_KEY = 'orbit.recent-searches.v1';

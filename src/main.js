@@ -344,12 +344,12 @@ function todayInsight(space) {
       '<span class="today-task-dot" aria-hidden="true"></span><span><strong>' + escape(task.task) + '</strong>' +
       (task.detail && task.detail !== task.task ? '<small>' + escape(task.detail) + '</small>' : '') + '</span></button></li>').join('') +
     '</ul></section>' : '';
-  const notes = overview.notes.length ? '<section class="today-panel" aria-labelledby="today-notes-title">' +
+  const notePanel = overview.notes.length ? '<section class="today-panel" aria-labelledby="today-notes-title">' +
     '<h3 id="today-notes-title">Recent notes</h3><ul class="today-note-list">' +
     overview.notes.map(note => '<li><button type="button" data-tab="' + escape(note.id) + '" data-tab-space="' + escape(note.spaceId) + '">' +
       icon('note', 15) + '<span><strong>' + escape(note.title) + '</strong><small>' + escape(note.category === 'canvas-card' ? 'Canvas item' : 'Saved note') + '</small></span></button></li>').join('') +
     '</ul></section>' : '';
-  const panels = tasks || notes ? '<div class="today-panels">' + tasks + notes + '</div>' : '';
+  const panels = tasks || notePanel ? '<div class="today-panels">' + tasks + notePanel + '</div>' : '';
   const asks = overview.suggestions.length ? '<section class="today-asks" aria-label="Suggested questions">' +
     '<span class="today-asks-label">' + icon('sparkles', 14) + 'Ask Turbo AI</span><div role="group" aria-label="Suggested questions">' +
     overview.suggestions.map(item => '<button type="button" data-ask="' + escape(item.question) + '" data-ask-workflow="' + escape(item.workflow) + '">' +

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
+import { AGENT_MENU } from '../src/intent.js';
 
 let browser;
 let server;
@@ -112,7 +113,7 @@ test('typed and clicked mentions route private workspace lookups and follow-ups 
   const input = page.locator('#hero-search-input');
   await input.fill('@');
   const options = page.locator('#hero-search-input-suggestions [role=option]');
-  assert.equal(await options.count(), 5);
+  assert.equal(await options.count(), AGENT_MENU.length);
   await input.press('ArrowUp');
   await input.press('Enter');
   await button('Remove @TabManager').waitFor();
@@ -429,7 +430,7 @@ test('clean fields keep their geometry, show first-row previews, and stay local 
       assert.deepEqual(await input.boundingBox(), box);
       assert.equal(await page.locator('dialog[open]').count(), 0);
       await input.fill('@');
-      assert.equal(await menu.locator('[role=option]').count(), 5);
+      assert.equal(await menu.locator('[role=option]').count(), AGENT_MENU.length);
       const bounds = await menu.boundingBox();
       assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width && bounds.width <= 340);
       await input.fill('2.5 * 4');
