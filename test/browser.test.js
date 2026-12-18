@@ -1135,3 +1135,29 @@ test('Reader pages save offline, and source tabs can duplicate and pin', async t
   await page.locator('.orbit-remote-reader').waitFor();
   assert.match(await page.locator('.orbit-remote-reader').innerText(), /moving through space/);
 });
+
+
+test('accent color and ambient background settings persist and stay keyboard accessible', async t => {
+  const { page, button } = await launch(t);
+  assert.equal(await page.locator('html').getAttribute('data-orbit-accent'), null);
+  await page.locator('#settings-toggle').click();
+  await page.locator('#settings-accent').selectOption('ocean');
+  await page.locator('#settings-mood').selectOption('aurora');
+  await button('Save settings').click();
+  await page.waitForFunction(() => document.documentElement.dataset.orbitAccent === 'ocean');
+  assert.equal(await page.locator('.orbit-ambient').getAttribute('data-ambient-mood'), 'aurora');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()), '#5eb8ff');
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.settings')));
+  assert.equal(stored.accent, 'ocean');
+  assert.equal(stored.mood, 'aurora');
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  assert.equal(await page.locator('html').getAttribute('data-orbit-accent'), 'ocean');
+  assert.equal(await page.locator('.orbit-ambient').getAttribute('data-ambient-mood'), 'aurora');
+  await page.locator('#settings-toggle').click();
+  await page.locator('#settings-accent').selectOption('ember');
+  await page.locator('#settings-mood').selectOption('space');
+  await button('Save settings').click();
+  await page.waitForFunction(() => !document.documentElement.hasAttribute('data-orbit-accent'));
+  assert.equal(await page.locator('.orbit-ambient').getAttribute('data-ambient-mood'), 'space');
+});

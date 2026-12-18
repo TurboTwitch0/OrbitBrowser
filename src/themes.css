@@ -1,0 +1,23 @@
+/* Optional accent themes. Ember is the default and keeps the original palette. */
+:root[data-orbit-accent="ocean"] { --accent: #5eb8ff; --accent-rgb: 94 184 255; }
+:root[data-orbit-accent="forest"] { --accent: #61d49a; --accent-rgb: 97 212 154; }
+:root[data-orbit-accent="violet"] { --accent: #b59cff; --accent-rgb: 181 156 255; }
+:root[data-orbit-accent="rose"] { --accent: #ff8fb3; --accent-rgb: 255 143 179; }
+
+:root[data-orbit-accent] .primary-button:hover { background: color-mix(in srgb, var(--accent) 78%, white); }
+:root[data-orbit-accent] .hero-turbo > svg:first-child,
+:root[data-orbit-accent] .today-note-list svg,
+:root[data-orbit-accent] .today-continue svg { color: var(--accent); }
+:root[data-orbit-accent] .today-panel h3 span { background: rgb(var(--accent-rgb) / .16); color: color-mix(in srgb, var(--accent) 38%, white); }
+:root[data-orbit-accent] .today-task-dot { background: var(--accent); box-shadow: 0 0 10px rgb(var(--accent-rgb) / .55); }
+:root[data-orbit-accent] .tab-filter:focus-within { border-color: var(--accent); }
+:root[data-orbit-accent] .hero-date > span { background: var(--accent); }
+:root[data-orbit-accent] .orbit-memory-pin-mark,
+:root[data-orbit-accent] .orbit-memory-filters button.active { border-color: rgb(var(--accent-rgb) / .5); color: color-mix(in srgb, var(--accent) 35%, white); }
+
+/* Ambient background moods are layered over the per-space theme. */
+.orbit-ambient[data-ambient-mood="aurora"] { --primary-rgb: 34 96 190; --secondary-rgb: 28 142 130; --tertiary-rgb: 92 54 168; }
+.orbit-ambient[data-ambient-mood="sunset"] { --primary-rgb: 196 82 58; --secondary-rgb: 148 60 128; --tertiary-rgb: 78 56 150; }
+.orbit-ambient[data-ambient-mood="calm"] { --primary-rgb: 58 66 96; --secondary-rgb: 72 58 96; --tertiary-rgb: 40 62 86; }
+
+#settings-dialog { max-height: calc(100dvh - 28px); overflow: auto; }

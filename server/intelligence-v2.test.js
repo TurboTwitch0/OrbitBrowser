@@ -607,3 +607,22 @@ test('source browser tabs duplicate histories, pin state and restore safely', as
   const unpinned = tabs.togglePinSourceTab(restored, first);
   assert.equal(unpinned.tabs[0].pinned, false);
 });
+
+
+test('theme accents and ambient moods normalize safely and apply to the document root', async () => {
+  const themes = await import('../src/themes.js');
+  assert.deepEqual(themes.ACCENTS.map(item => item.id), ['ember', 'ocean', 'forest', 'violet', 'rose']);
+  assert.deepEqual(themes.AMBIENT_MOODS.map(item => item.id), ['space', 'aurora', 'sunset', 'calm']);
+  assert.equal(themes.normalizeAccent('ocean'), 'ocean');
+  assert.equal(themes.normalizeAccent('neon-hack'), 'ember');
+  assert.equal(themes.normalizeAccent(undefined), 'ember');
+  assert.equal(themes.normalizeMood('aurora'), 'aurora');
+  assert.equal(themes.normalizeMood('script'), 'space');
+  const attrs = new Map();
+  const root = { setAttribute: (key, value) => attrs.set(key, value), removeAttribute: key => attrs.delete(key) };
+  assert.equal(themes.applyAccent('violet', root), 'violet');
+  assert.equal(attrs.get('data-orbit-accent'), 'violet');
+  assert.equal(themes.applyAccent('ember', root), 'ember');
+  assert.equal(attrs.has('data-orbit-accent'), false);
+  assert.equal(themes.applyAccent('unknown', root), 'ember');
+});

@@ -5,6 +5,7 @@ import './styles.css';
 import './pages.css';
 import './canvas.css';
 import './motion.css';
+import './themes.css';
 import { icon } from './icons.js';
 import { SPACES, renderPage, pageReference, bindPageActions, addStudioNote } from './pages.js';
 import { mountCanvas } from './canvas.js';
@@ -22,6 +23,7 @@ import { markRecent, quickAccess, trackWorkspace } from './workspace-session.js'
 import { highlightText } from './highlight.js';
 import { NOTE_TEMPLATES, exportNotesJson, importNotesJson, normalizeFolder, parseTags, templateById } from './note-tools.js';
 import { loadReadings } from './readings.js';
+import { ACCENTS, AMBIENT_MOODS, applyAccent, normalizeAccent, normalizeMood } from './themes.js';
 
 const escape = (value = '') => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -31,7 +33,9 @@ const storedSettings = objectFromStorage('orbit.settings');
 const settings = {
   name: typeof storedSettings.name === 'string' ? storedSettings.name.slice(0, 32) : '',
   engine: storedSettings.engine === 'google' ? 'google' : 'duckduckgo',
-  motion: storedSettings.motion === 'off' ? 'off' : 'system'
+  motion: storedSettings.motion === 'off' ? 'off' : 'system',
+  accent: normalizeAccent(storedSettings.accent),
+  mood: normalizeMood(storedSettings.mood)
 };
 const pageState = objectFromStorage('orbit.pages');
 const readings = new Map();
@@ -412,6 +416,8 @@ function dialogs() {
       <div class="settings-heading"><h2 id="settings-title">Workspace settings</h2><button type="button" class="icon-button" data-action="close-dialog" aria-label="Close settings">${icon('close')}</button></div>
       <label for="settings-name">Display name</label><input id="settings-name" name="name" maxlength="32" placeholder="Your name" value="${escape(settings.name)}">
       <label for="settings-engine">Search engine</label><select id="settings-engine" name="engine"><option value="duckduckgo" ${settings.engine === 'duckduckgo' ? 'selected' : ''}>DuckDuckGo</option><option value="google" ${settings.engine === 'google' ? 'selected' : ''}>Google</option></select>
+      <label for="settings-accent">Accent color</label><select id="settings-accent" name="accent">${ACCENTS.map(item => `<option value="${item.id}" ${settings.accent === item.id ? 'selected' : ''}>${escape(item.label)}</option>`).join('')}</select>
+      <label for="settings-mood">Ambient background</label><select id="settings-mood" name="mood">${AMBIENT_MOODS.map(item => `<option value="${item.id}" ${settings.mood === item.id ? 'selected' : ''}>${escape(item.label)}</option>`).join('')}</select>
       <label for="settings-motion">Ambient background motion</label><select id="settings-motion" name="motion"><option value="system" ${settings.motion === 'system' ? 'selected' : ''}>Follow device settings</option><option value="off" ${settings.motion === 'off' ? 'selected' : ''}>Off</option></select>
       <div class="settings-backup"><span>Notes backup</span><div><button type="button" class="utility-button" id="export-notes">Export notes</button><button type="button" class="utility-button" id="import-notes">Import notes</button></div><input id="import-notes-file" type="file" accept=".json,application/json" hidden aria-label="Import notes file"><p id="notes-backup-status" class="dialog-copy" role="status"></p></div>
       <button type="submit" class="primary-button">Save settings</button>
@@ -561,7 +567,9 @@ function render(resume) {
   heroSearch = hero ? bindSearchField(hero, searchOptions) : undefined;
   tracker.enter(view, resume?.scroll);
   ambient.setMode(settings.motion);
+  ambient.setMood(settings.mood);
   ambient.setTheme(space.id);
+  applyAccent(settings.accent);
   syncFocusRadio();
 }
 
@@ -1050,9 +1058,11 @@ app.addEventListener('submit', event => {
   } else if (form.id === 'settings-form') {
     event.preventDefault();
     const values = new FormData(form);
-    settings.name = values.get('name').trim();
-    settings.engine = values.get('engine');
-    settings.motion = values.get('motion');
+    settings.name = String(values.get('name') || '').trim();
+    settings.engine = values.get('engine') === 'google' ? 'google' : 'duckduckgo';
+    settings.motion = values.get('motion') === 'off' ? 'off' : 'system';
+    settings.accent = normalizeAccent(values.get('accent'));
+    settings.mood = normalizeMood(values.get('mood'));
     const persisted = save('orbit.settings', settings);
     closeDialog(form.closest('dialog'));
     render();

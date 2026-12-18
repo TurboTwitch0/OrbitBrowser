@@ -24,6 +24,7 @@ export function mountAmbient(target = document.body) {
   const listeners = new AbortController();
   const passive = { passive: true, signal: listeners.signal };
   let mode = 'system';
+  let mood = 'space';
   let frame = 0;
   let x = 0;
   let y = 0;
@@ -85,6 +86,7 @@ export function mountAmbient(target = document.body) {
 
   function setTheme(spaceId) {
     scene.dataset.ambientTheme = spaceId;
+    scene.dataset.ambientMood = mood;
     // The list is replaced on navigation, so pass forward its last position.
     const list = target.querySelector('.space-list');
     if (!list) return;
@@ -100,6 +102,11 @@ export function mountAmbient(target = document.body) {
     previousIndex = index;
   }
 
+  function setMood(value) {
+    mood = ['aurora', 'sunset', 'calm'].includes(value) ? value : 'space';
+    scene.dataset.ambientMood = mood;
+  }
+
   function dispose() {
     resetPointer();
     root.style.removeProperty('--cursor-x');
@@ -110,5 +117,5 @@ export function mountAmbient(target = document.body) {
   }
 
   setMode(mode);
-  return { setTheme, setMode, dispose };
+  return { setTheme, setMode, setMood, dispose };
 }
