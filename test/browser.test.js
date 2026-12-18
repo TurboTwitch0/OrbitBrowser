@@ -1378,3 +1378,43 @@ test('search fixes common typos and finds saved offline readings', async t => {
   await page.locator('.orbit-source-tab').waitFor();
   await page.waitForFunction(() => /Leaf energy|Example/.test(document.querySelector('.orbit-source-tab')?.textContent || ''));
 });
+
+test('AI recalls saved chats across both chats and remembers preferences without a model', async t => {
+  const { page, enter } = await launch(t, '/#orbit-dashboard');
+  await page.evaluate(() => {
+    localStorage.setItem('orbit.agent-workspace.v1', JSON.stringify({
+      browse: 'auto', draft: '', workflow: 'auto', turns: [{
+        id: 'turn-1', question: 'Explain photosynthesis in plants', workflow: 'auto', spaceId: 'study',
+        result: { kind: 'digest', label: 'Turbo AI', heading: 'Photosynthesis', text: 'Photosynthesis converts light energy into chemical energy. Plants use chlorophyll.', sources: [] },
+      }],
+    }));
+    localStorage.setItem('orbit.turbo.conversations.v1', JSON.stringify({
+      threads: [{ id: 'train-thread', agent: 'general', provider: 'local', created: 1, updated: 5, messages: [
+        { role: 'user', text: 'Plan a train trip to Paris' }, { role: 'assistant', text: 'Book train fares early for cheaper seats.' },
+      ] }], active: 'train-thread', agent: 'general', provider: 'local',
+    }));
+  });
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await enter('#orbit-dashboard-query', 'What did I ask about photosynthesis?');
+  const recall = page.locator('.orbit-agent-turn').last();
+  await recall.locator('.or-kind-local').waitFor();
+  assert.match(await recall.innerText(), /Explain photosynthesis in plants/);
+  assert.match(await recall.innerText(), /light energy/);
+  await enter('#orbit-dashboard-query', 'What were we talking about?');
+  await page.waitForFunction(() => document.querySelectorAll('.orbit-agent-turn').length === 3);
+  assert.match(await page.locator('.orbit-agent-turn').last().innerText(), /Where you left off/);
+  assert.match(await page.locator('.orbit-agent-turn').last().innerText(), /Explain photosynthesis/);
+
+  await page.goto(page.url().split('#')[0] + '#turbo-ai');
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await enter('#turbo-input', 'Remember that I prefer short answers.');
+  await page.locator('.turbo-message[data-role="assistant"]').last().getByText(/I’ll remember/).waitFor();
+  await enter('#turbo-input', 'What do you remember?');
+  await page.locator('.turbo-message[data-role="assistant"]').last().getByText(/Memory is on/).waitFor();
+  assert.match(await page.locator('.turbo-message[data-role="assistant"]').last().innerText(), /short answers/);
+  const memories = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.memory.v1')));
+  assert.equal(memories.length, 1);
+  assert.equal(memories[0].type, 'preference');
+});

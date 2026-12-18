@@ -71,7 +71,11 @@ Try **How tall is the Eiffel Tower?** followed by **How wide is it?**. Orbit loo
 
 ### Memory
 
-Memory is optional and stored only in this browser. Open **Memory** in the Ask Turbo AI header to turn it on or off, add an item, or edit and delete saved items. You can also say **Remember that I prefer short answers with examples**, **What do you remember?** or **Forget about …** in chat. Only explicit requests are saved. Passwords, API keys, tokens, card numbers and similar credentials are rejected. Saved items are used only on the device with the local model when they match the current question; they are never sent to Groq or a search provider.
+Memory is optional and stored only in this browser. Open **Memory** in the Ask Turbo AI header to turn it on or off, add an item, or edit and delete saved items. You can also say **Remember that I prefer short answers with examples**, **What do you remember?** or **Forget about …** in either Ask Turbo AI chat. Only explicit requests are saved. Passwords, API keys, tokens, card numbers and similar credentials are rejected. The local model uses saved items on this device only: preferences and workflow habits apply to every question, and other items apply when they match the current question. Memory is never sent to Groq or a search provider.
+
+### Recall saved chats
+
+Ask Turbo AI and the standalone Turbo AI chat keep conversations on this device. Try **What did I ask about photosynthesis?**, **Search my chats for train fares**, **Remind me what you said about the water cycle** or **What were we talking about?** to find an earlier answer without a model or network call. Recall reads only chats saved on this device. Private answers, such as page questions, memory replies and recall replies, are not saved or searched.
 
 ### Optional semantic search
 

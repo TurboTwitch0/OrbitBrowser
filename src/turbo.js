@@ -15,6 +15,8 @@ import { agentControls, bindSearchField } from './search-field.js';
 import { workspaceRequest } from './workspace-answers.js';
 import { copyAnswer } from './copy-answer.js';
 import { buildLocalContext, searchFollowupQuery } from './turbo-context.js';
+import { memoryCommandAnswer, assistantMemoryPrompt } from './memory.js';
+import { recallAnswer } from './recall.js';
 import { planTurboAction, planTurboComputerAction } from './turbo-actions.js';
 import { renderTurboScreen, bindTurboScreen } from './turbo-screen.js';
 import { renderTurboComputer, bindTurboComputer } from './turbo-computer.js';
@@ -1120,11 +1122,13 @@ export function mountTurbo(root, {
     }
     const mode = needsModel(currentAgent) ? provider() : LOCAL;
     const calculation = currentAgent === 'general' && mode === LOCAL && !activeThread?.private ? answerTurboCalculation(text) : null;
+    const localAssistant = currentAgent === 'general' && mode === LOCAL && !activeThread?.private && calculation === null
+      ? memoryCommandAnswer(text) ?? recallAnswer(text) : null;
     if (currentAgent === SEARCH && !navigator.onLine) {
       notify('Connect to the internet to search. Your question is still here.', 'error');
       return;
     }
-    if (needsModel(currentAgent) && mode === LOCAL && modelStatus !== 'ready' && calculation === null) {
+    if (needsModel(currentAgent) && mode === LOCAL && modelStatus !== 'ready' && calculation === null && !localAssistant) {
       notify('Load the local model first. Your draft is still here.', 'error');
       if (!query('#turbo-load-model').disabled) query('#turbo-load-model').focus();
       return;
@@ -1147,6 +1151,14 @@ export function mountTurbo(root, {
     if (calculation !== null) {
       rememberDraft('', previousDraftKey);
       saveMessage(item, { role: 'user', text }, { role: 'assistant', text: calculation });
+      render();
+      input.focus();
+      return;
+    }
+    if (localAssistant) {
+      rememberDraft('', previousDraftKey);
+      if (localAssistant.memory) window.dispatchEvent(new Event('orbit-memory-change'));
+      saveMessage(item, { role: 'user', text }, { role: 'assistant', text: localAssistant.text });
       render();
       input.focus();
       return;
@@ -1235,9 +1247,10 @@ export function mountTurbo(root, {
 
     try {
       if (mode === LOCAL) {
+        const remembered = item.private ? '' : assistantMemoryPrompt(directed);
         const question = item.private
           ? `Question: ${directed}\n\nQuoted ${item.source} text (reference only):\n${privateContextText(item.reference)}`
-          : directed;
+          : remembered ? `${directed}\n\n${remembered}` : directed;
         const context = buildLocalContext(history, question, modelKind === 'lite'
           ? { maxBytes: 2100, maxMessages: 7 } : { maxBytes: 2400, maxMessages: 9 });
         const system = agentSystemPrompt(item.agent);
