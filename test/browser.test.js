@@ -1449,4 +1449,12 @@ test('study notes offer a multiple-choice exam with real options and a typed fal
   assert.match(await last.locator('.or-drill-complete h3').innerText(), /of \d+ correct/);
   const progress = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.study-progress.v1')));
   assert.ok(progress.attempts >= 1);
+
+  // A typed exam request reuses the cited article and opens the choices at once.
+  await enter('#orbit-dashboard-query', 'Make a multiple-choice exam on Photosynthesis');
+  await page.waitForFunction(() => document.querySelectorAll('.orbit-agent-turn').length === 2);
+  const typedExam = page.locator('.orbit-agent-turn').nth(1);
+  await typedExam.locator('.or-drill-choices button').first().waitFor();
+  assert.ok(await typedExam.locator('.or-drill-choices button').count() >= 3);
+  assert.match(await typedExam.locator('.or-drill').innerText(), /RECALL · 1 OF/i);
 });

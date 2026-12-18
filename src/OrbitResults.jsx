@@ -190,7 +190,7 @@ function StudyResult({ result, sources, ...actions }) {
   const { onOpenSource } = actions;
   const study = result.study || {};
   const [practice, setPractice] = useState(Boolean(study.practice));
-  const [multipleExam, setMultipleExam] = useState(false);
+  const [multipleExam, setMultipleExam] = useState(Boolean(study.multiple));
   const [revealed, setRevealed] = useState({});
   const recallPrefix = `orbit-recall-${useId().replace(/:/g, '')}`;
   useEffect(() => { setRevealed({}); }, [result]);

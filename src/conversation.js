@@ -7,7 +7,8 @@ import { publicAddress } from './state.js';
 import { digest } from './evidence.js';
 import { weakQuestions } from './study-progress.js';
 
-const practice = /\b(?:quiz (?:me|us)|(?:make|create|give me|build|generate|do)\s+(?:me\s+)?(?:a\s+|some\s+|an?\s+)?(?:quiz|test|flash\s?cards?)(?:\s+(?:from|on|about|covering|of))?|practice questions?|flash\s?cards?|test (?:me|us)|self[- ]test)\b/i;
+const practice = /\b(?:quiz (?:me|us)|(?:make|create|give me|build|generate|start|do)\s+(?:me\s+)?(?:a\s+|some\s+|an?\s+)?(?:multiple[- ]choice\s+|practice\s+|mock\s+)?(?:quiz|exam|test|flash\s?cards?)(?:\s+(?:from|on|about|covering|of))?|multiple[- ]choice(?:\s+(?:quiz|exam|test|questions?))?|practice exam|mock exam|mcq|practice questions?|flash\s?cards?|test (?:me|us)|self[- ]test)\b/i;
+const multipleExamRequest = /\b(?:multiple[- ]choice|practice exam|mock exam|mcq)\b/i;
 const brief = /\b(?:shorter|shorten|one sentence|one line|briefly|tl;?dr)\b/i;
 const synopsis = /\b(?:summari[sz]e|summary|recap|takeaways?|key (?:points|ideas|facts)|main (?:ideas?|points?)|highlights?|overview|gist)\b/i;
 const more = /^(?:(?:please )?(?:tell|show|give) me )?(?:more(?: (?:details?|facts?|about (?:that|it|this|them)))?|go (?:deeper|on)|keep going|what else|continue|expand (?:on )?(?:that|it))[?!. ]*$/i;
@@ -19,7 +20,7 @@ const prioritizeRequest = /\bprioriti[sz]e\b|\bin order of importance\b|\bmost i
 const directPage = /\b(?:this|the active|my active|the current|current|the open) (?:article|page|website|source|tab|note|selection)\b/i;
 const followScope = /^(?:(?:and|now) )?(?:only|just|what about|how about|focus on|filter (?:to|by)|show (?:me )?only)\b/i;
 const readingQuestion = /\b(?:what|when|where|why|which|how|who|does|do|is there|can you|find|search|explain|tell me|look for|list)\b/i;
-const filterWords = /\b(?:home|study|workshop|journal|canvas|workspaces?|bookmarks?|search|look|across|saved|put|writ(?:ten|ing)|mention(?:ed|s)?|related|containing|recall|learn|talk|talks|discuss(?:es)?|think|quiz|test|practice|flashcards?|takeaways?|key points?|using)\b/gi;
+const filterWords = /\b(?:home|study|workshop|journal|canvas|workspaces?|bookmarks?|search|look|across|saved|put|writ(?:ten|ing)|mention(?:ed|s)?|related|containing|recall|learn|talk|talks|discuss(?:es)?|think|quiz|test|practice|flashcards?|multiple|choice|exam|mcq|takeaways?|key points?|using)\b/gi;
 
 function ordinal(text) {
   const numbered = /\b(?:source|citation|result|article|tab|note|item|passage)\s*#?(\d{1,2})\b|^\s*#(\d{1,2})\b/i.exec(text);
@@ -100,7 +101,7 @@ function availableWork(docs, question, context) {
 
 const unavailable = (text, docs = []) => ({ kind: 'unavailable', private: true, label: 'Turbo AI', sources: [], text, references: docs.map(ref) });
 
-function studyAnswer(rows) {
+function studyAnswer(rows, multiple = false) {
   const selected = [];
   const notes = [];
   const questions = [];
@@ -121,7 +122,7 @@ function studyAnswer(rows) {
     'Answer key', ...notes.map((note, i) => (i + 1) + '. ' + note.text + ' · ' + note.target.title)].join('\n\n');
   return { kind: 'study', agent: 'study', label: 'Study', private: true, quiet: true,
     references: docs.map(ref), sources: docs.map(doc => doc.source).filter(Boolean),
-    study: { subject, notes, questions, practice: true }, text };
+    study: { subject, notes, questions, practice: true, ...(multiple ? { multiple: true } : {}) }, text };
 }
 
 function answerFrom(rows, intent) {
@@ -158,6 +159,7 @@ function cleanTopic(question, docs) {
 function parseIntent(question, context, last) {
   const which = ordinal(question);
   const quiz = practice.test(question);
+  const multipleExam = quiz && multipleExamRequest.test(question);
   const short = brief.test(question);
   const expand = more.test(question);
   const concepts = conceptsRequest.test(question);
@@ -180,7 +182,7 @@ function parseIntent(question, context, last) {
   const plan = timed || prior && /\b(?:plan|checklist)\b/i.test(question);
   const workspaceFollow = Boolean(last?.references?.length) && concepts || prioritize && Boolean(last?.agenda) ||
     Boolean(last?.study) && (hints || revision);
-  return { which, quiz, short, expand, concepts, hints, prioritize, revision, learnedQuiz, minutes, timed, agenda, page, prior, specific, plan,
+  return { which, quiz, multipleExam, short, expand, concepts, hints, prioritize, revision, learnedQuiz, minutes, timed, agenda, page, prior, specific, plan,
     use: specific || prior || agenda || timed || learnedQuiz || workspaceQuestion || quiz && personal || workspaceFollow };
 }
 
@@ -399,7 +401,7 @@ export async function answerInContext(question, { context, previous, pageScope, 
     return unavailable('I couldn’t find a supporting passage in ' + (docs.length === 1 ? docs[0].title : 'those tabs') +
       '. Try another keyword or choose a different source.', docs);
   }
-  if (quiz) return studyAnswer(rows);
+  if (quiz) return studyAnswer(rows, intent.multipleExam);
   onStep('Linking each passage to its source');
   return answerFrom(rows, { overview, skip });
 }

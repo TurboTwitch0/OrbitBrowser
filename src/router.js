@@ -75,13 +75,20 @@ export function routeOrbitPrompt(prompt, { browse = 'auto', context, workflow } 
   const learning = STUDY.test(text) || followup && context?.agent === 'study';
   const agent = address ? 'browser' : workflow === 'study' ? 'study' : workflow === 'research' ? 'browser'
     : finance ? 'stocks' : learning ? 'study' : 'browser';
+  const multipleExam = /\b(?:multiple[- ]choice|practice exam|mock exam|mcq)\b/i.test(text);
   let query = text.replace(/^(?:search(?: for| about)?|look up|(?:make|create)(?: me)?(?: some)? study notes(?: on| about)?|help me (?:study|learn)(?: about)?|teach me(?: about)?|explain(?: to me)?|quiz me(?: on| about)?|study(?: notes)?(?: on| about)?)\b\s*:?\s*/i, '').trim();
+  if (multipleExam) {
+    query = query.replace(/^(?:(?:make|create|give me|build|start|do)\s+)?(?:me\s+)?(?:an?\s+|some\s+)?(?:multiple[- ]choice|practice|mock)\s+(?:quiz|exam|test)(?:\s+(?:on|about|covering|for|from))?\s*/i, '')
+      .replace(/\s+(?:as\s+|in\s+)?(?:a\s+)?(?:multiple[- ]choice|mcq)(?:\s+(?:quiz|exam|test|questions?))?\s*$/i, '')
+      .replace(/^(?:quiz|test|exam)\s+(?:on|about|covering)\s+/i, '').trim();
+  }
   if (workflow === 'research') query = query.replace(/^research\s+(?!papers?\b)/i, '');
   if (workflow === 'study') query = query.replace(/\s+for (?:an? |my )?(?:exam|quiz|test)[.!?]*$/i, '');
   if ((!query || followup) && snapshot.subject) query = !query || /^(?:and\s+)?tell me more[?!.]*$/i.test(query) ? snapshot.subject : `${snapshot.subject} ${query}`;
   return { agent, label: LABELS[agent], query, ticker, browse: browsing, address,
     ...(destination.invalid ? { addressBlocked: true } : {}), ...(followup ? { followup: true } : {}),
-    ...(marketProxy ? { marketProxy: true } : {}), ...(symbols.length > 1 ? { tickers: symbols } : {}) };
+    ...(marketProxy ? { marketProxy: true } : {}), ...(multipleExam ? { multipleExam: true } : {}),
+    ...(symbols.length > 1 ? { tickers: symbols } : {}) };
 }
 
 function aborted(signal) {
@@ -129,7 +136,8 @@ export function studyResult(route, sources) {
     answer: note.text, sourceId: note.sourceId,
   }));
   const subject = sources[0].title;
-  return { ...route, kind: 'study', address: null, sources, study: { subject, notes, questions },
+  return { ...route, kind: 'study', address: null, sources,
+    study: { subject, notes, questions, ...(route.multipleExam ? { practice: true, multiple: true } : {}) },
     text: `Study notes from cited Wikipedia excerpts\n\n${notes.map((note, index) => `${index + 1}. ${note.text}`).join('\n\n')}\n\nActive recall: hide the notes, explain each point in your own words, then check the cited excerpt.` };
 }
 

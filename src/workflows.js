@@ -329,7 +329,8 @@ export async function runWorkflow(question, {
     onStep(answer.sources.length ? 'Linking documentation' : 'Formatting the answer');
     return answer;
   }
-  const cited = route.agent === 'study' && /^quiz me (?:on|about) /i.test(question)
+  const asksCitedTopic = /^(?:quiz me (?:on|about) |(?:make|create|give me|start|do)\s+(?:me\s+)?(?:a\s+|an\s+|some\s+)?(?:multiple[- ]choice\s+|practice\s+|mock\s+)?(?:quiz|exam|test|study notes?)\s+(?:on|about|covering)\s+)/i.test(question);
+  const cited = route.agent === 'study' && asksCitedTopic
     && publicSources.find(item => item.title?.toLowerCase() === route.query.toLowerCase());
   if (cited) {
     onStep('Reviewing the cited article');
