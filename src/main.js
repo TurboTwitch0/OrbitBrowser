@@ -749,7 +749,12 @@ function chooseIntent(choice, query) {
     return false;
   }
   if (choice.type === 'save') return openLinkEditor(null, choice.url);
-  const question = choice.type === 'recent' ? choice.title : query;
+  if (choice.type === 'reading') {
+    if (orbitWorkspace.open({ url: choice.url, title: choice.title })) return;
+    showToast('This saved reading could not open in Orbit.', 'error');
+    return false;
+  }
+  const question = choice.type === 'recent' || choice.type === 'correction' ? choice.title : query;
   if (question.length > 1200) {
     showToast('Keep questions under 1,201 characters.', 'error');
     return false;

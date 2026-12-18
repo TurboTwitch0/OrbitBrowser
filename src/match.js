@@ -7,7 +7,7 @@ function words(value) {
 
 // Bounded optimal string alignment. A neighboring transposition costs one edit.
 // Only compare short title words, never arbitrarily long notes or URLs.
-function near(term, candidate) {
+export function near(term, candidate) {
   const cap = term.length >= 7 ? 2 : 1;
   if (term.length < 3 || term.length > 40 || candidate.length < 3 ||
       Math.abs(term.length - candidate.length) > cap || /^\d+$/.test(term)) return false;

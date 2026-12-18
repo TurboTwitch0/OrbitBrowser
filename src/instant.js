@@ -4,6 +4,7 @@ import { getInstantData } from './online.js';
 import { read, save } from './state.js';
 import { timeAnswer } from './time-answers.js';
 import { extraInstant } from './instant-extra.js';
+import { fixSpelling } from './query-fix.js';
 import snapshot from './ecb-rates.json' with { type: 'json' };
 
 // Multipliers convert to a common base within each dimension. Temperatures
@@ -130,13 +131,21 @@ export function instantPreview(input) {
   const query = input.trim().replace(/\s+/g, ' ').toLowerCase();
   if (query.length < 2 || query.length > 256 || /[\r\n]/.test(input)) return {};
   const term = query.replace(/^(?:what(?:'s| is)|how much is)\s+/, '').replace(/[?？]$/, '').trim();
-  const answer = timeAnswer(term) || percentage(term) || math(term) || snippetFor(term) || extraInstant(term);
+  const parse = value => timeAnswer(value) || percentage(value) || math(value) || snippetFor(value) || extraInstant(value);
+  let answer = parse(term);
+  if (!answer) {
+    // Retry with common spelling fixes so "calcluate 3*7" still works locally.
+    const fixed = fixSpelling(term);
+    if (fixed) answer = parse(fixed);
+  }
   if (answer) return { answer };
-  const converted = convert(term);
+  const fixedTerm = fixSpelling(term);
+  const converted = (fixedTerm && convert(fixedTerm)) || convert(term);
   if (converted) return converted;
   const match = /^(?:(?:define[: ]+|(?:what is (?:the )?)?(?:definition|meaning) of )([a-z]{2,32})|what does ([a-z]{2,32}) mean|([a-z]{2,32}) (?:definition|meaning))[?.!]?$/.exec(query);
-  const word = match?.slice(1).find(Boolean);
-  if (!word) return {};
+  const rawWord = match?.slice(1).find(Boolean);
+  if (!rawWord) return {};
+  const word = fixSpelling(rawWord) || rawWord;
   if (glossary.has(word)) return { answer: { kind: 'definition', label: 'Definition', value: word, detail: glossary.get(word) } };
   if (definitions.has(word)) return { answer: definitions.get(word) };
   if (/^(?:my|our|this|secret|password|key|token|private|notes?|canvas|workspace|tabs?|space|journal|home|study|workshop)$/.test(word)) return {};

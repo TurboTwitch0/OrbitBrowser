@@ -1354,3 +1354,27 @@ test('Alt+Shift+T reopens a closed source tab, re-fetches Reader text and the sh
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1], { url: 'https://example.com/' });
 });
+
+test('search fixes common typos and finds saved offline readings', async t => {
+  const { page } = await launch(t);
+  const input = page.locator('#command-input');
+  const menu = page.locator('#command-input-suggestions');
+  await input.fill('How to transalte text');
+  await menu.getByRole('option').first().waitFor();
+  assert.equal(await menu.locator('[role=group]').first().getAttribute('aria-label'), 'Did you mean');
+  const corrected = menu.getByRole('option').first();
+  assert.match(await corrected.innerText(), /How to translate text/);
+  assert.match(await corrected.innerText(), /Ask Turbo AI/);
+  await input.press('Escape');
+
+  await page.evaluate(() => localStorage.setItem('orbit.saved-readings.v1', JSON.stringify([
+    { url: 'https://example.com/leaf', title: 'Leaf energy', paragraphs: ['Photosynthesis converts light energy into chemical energy.'], savedAt: 1 },
+  ])));
+  await input.fill('photosynthesis');
+  const reading = menu.getByRole('option', { name: /Leaf energy/ });
+  await reading.waitFor();
+  assert.match(await reading.innerText(), /Saved reading · example\.com/);
+  await reading.click();
+  await page.locator('.orbit-source-tab').waitFor();
+  await page.waitForFunction(() => /Leaf energy|Example/.test(document.querySelector('.orbit-source-tab')?.textContent || ''));
+});

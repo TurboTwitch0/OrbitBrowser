@@ -3,6 +3,8 @@ import { objectFromStorage } from './state.js';
 import { fold, matchScore } from './match.js';
 import { workspaceRequest } from './workspace-answers.js';
 import { textMatch } from './passages.js';
+import { fixSpelling, relatedSearches, workspaceCorrection } from './query-fix.js';
+import { loadReadings } from './readings.js';
 import { addressIntent, read, save } from './state.js';
 
 export const AGENT_MENU = [
@@ -131,6 +133,20 @@ export async function relatedTabs({ scope, filter }, spaces, rank, signal) {
   });
 }
 
+// Search the offline Reader copies the user saved in this browser.
+function readingMatches(filter) {
+  if (!filter || filter.length < 3) return [];
+  return loadReadings().flatMap(reading => {
+    const titleScore = matchScore(reading.title, filter);
+    const hit = titleScore ? null : textMatch(reading.paragraphs.slice(0, 30).join('\n'), filter);
+    if (!titleScore && !hit) return [];
+    let host = '';
+    try { host = new URL(reading.url).hostname.replace(/^www\./, ''); } catch { return []; }
+    return [{ type: 'reading', icon: 'globe', title: reading.title, subtitle: 'Saved reading · ' + host,
+      url: reading.url, description: hit?.snippet, quote: hit?.match, match: titleScore || 46 }];
+  }).sort(ranked).slice(0, 3);
+}
+
 export function suggestions(value, spaces, history, selectedAgent, engine = 'duckduckgo') {
   const query = value.trim();
   const term = fold(query);
@@ -191,15 +207,36 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
     return { groups };
   }
 
+  // A misspelled query still finds real tabs and answers after correction.
+  if (!answer && !internal && !invalid && !url && !tabs.length && !names.length && !recent.length && query.length >= 4) {
+    const corrected = workspaceCorrection(target, spaces) || fixSpelling(query);
+    if (corrected) {
+      const display = /^[A-Z]/.test(query) ? corrected[0].toUpperCase() + corrected.slice(1) : corrected;
+      const askCorrected = aiQuery.test(corrected) || workspaceRequest(corrected);
+      const items = [{ type: 'correction', icon: askCorrected ? 'sparkles' : 'search', title: display,
+        subtitle: askCorrected ? 'Ask Turbo AI' : 'Search with sources', workflow: askCorrected ? 'ask' : 'auto',
+        description: 'Corrected from “' + query + '”' },
+        ...matchingTabs(spaces, fold(corrected)).slice(0, 4)];
+      add('Did you mean', items);
+    }
+  }
+
   const question = aiQuery.test(query) || workspaceRequest(query);
   const ask = { type: 'ask', title: query, icon: 'sparkles', subtitle: 'Ask Turbo AI', workflow: 'ask' };
   const search = { type: 'ask', title: query, icon: 'search', subtitle: 'Search with sources', workflow: 'auto' };
   const choices = question ? [ask, search] : [search, ask];
   choices.push({ type: 'ask', title: query, icon: 'globe', subtitle: 'Search ' + provider, workflow: 'web' });
+  const related = relatedSearches(query, history).filter(item => !recent.some(row => row.title === item.query)).map(item => ({
+    type: 'recent', workflow: item.workflow, icon: 'search', title: item.query, match: 40, quote: undefined,
+    subtitle: 'Related search' + (agentById(item.workflow) ? ' · @' + agentById(item.workflow).name : ''),
+  }));
+  const readings = answer ? [] : readingMatches(target);
   const sections = [
     { title: 'Spaces', rows: names, score: names[0]?.match },
     { title: 'Open tabs', rows: tabs.slice(0, 8), score: tabs[0]?.match },
     { title: 'Recent searches', rows: recent, score: recent[0]?.match === 100 ? 99 : Math.min(52, recent[0]?.match || 0) },
+    { title: 'Related searches', rows: related, score: related.length ? 48 : 0 },
+    { title: 'Saved readings', rows: readings, score: readings.length ? 47 : 0 },
   ];
   if (!internal) sections.push({ title: 'Search & AI', rows: choices, score: question ? 94 : 50 });
   for (const section of sections.filter(item => item.score).sort((a, b) => b.score - a.score)) {
