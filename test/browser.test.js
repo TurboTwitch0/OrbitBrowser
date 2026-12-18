@@ -1447,6 +1447,10 @@ test('study notes offer a multiple-choice exam with real options and a typed fal
   }
   await last.locator('.or-drill-complete').waitFor();
   assert.match(await last.locator('.or-drill-complete h3').innerText(), /of \d+ correct/);
+  const review = last.locator('.or-drill-review');
+  assert.ok(await review.locator('li').count() >= 1, 'missed answers are listed at the end');
+  assert.match(await review.innerText(), /Correct:/);
+  assert.match(await review.innerText(), /You chose:|You revealed/);
   const progress = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.study-progress.v1')));
   assert.ok(progress.attempts >= 1);
 

@@ -41,7 +41,7 @@ export function Practice({ cards, subject = 'General', onRead, onExit, startMult
     if (checked !== null) return;
     const correct = normalize(value) === normalize(card.missing);
     setChecked(correct);
-    if (!correct) setMissed(items => [...items, card]);
+    if (!correct) setMissed(items => [...items, { ...card, picked: String(value ?? '').trim() }]);
     recordAttempt({ subject, question: card.question, answer: card.missing, correct, sourceId: card.sourceId, target: card.target });
     setProgress(subjectProgress(subject));
   }
@@ -70,6 +70,14 @@ export function Practice({ cards, subject = 'General', onRead, onExit, startMult
     <h3>{round.length - missed.length} of {round.length} correct</h3>
     <p>{missed.length ? 'Practice just the blanks you missed in this round.' : 'You recalled every missing answer in this round.'}</p>
     {savedLine && <p className="or-drill-progress">{savedLine}</p>}
+    {missed.length > 0 && <div className="or-drill-review" aria-label="Answers to review">
+      <ul>{missed.map((item, i) => <li key={(item.question || 'item') + ':' + i}>
+        <span className="or-drill-review-q">{item.before}<strong>____</strong>{item.after}</span>
+        <span className="or-drill-review-a">Correct: <strong>{item.missing}</strong>
+          {item.picked ? ' · You chose: ' + item.picked : ' · You revealed the answer'}</span>
+        {(item.sourceId || item.target) && <button type="button" onClick={() => onRead(item)}>Read passage ↗</button>}
+      </li>)}</ul>
+    </div>}
     <div className="or-drill-actions">
       <button type="button" className="or-primary" onClick={restart}>{missed.length ? 'Review missed questions' : 'Practice again'}</button>
       <button type="button" onClick={onExit}>Study notes</button>
