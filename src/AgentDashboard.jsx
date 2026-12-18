@@ -11,6 +11,7 @@ import { buildLocalContext } from './turbo-context.js';
 import { localInventory } from './workspace-answers.js';
 import { read, save } from './state.js';
 import { icon } from './icons.js';
+import { planCoordinator, runCoordinator } from './agent-coordinator.js';
 
 const DASHBOARD_STORAGE = 'orbit.agent-workspace.v1';
 const TRANSCRIPT_VIEW = 'orbit.agent-position.v1';
@@ -296,19 +297,20 @@ export function AgentDashboard({
       if (saved && destination === 'canvas') onWorkspace?.();
       return;
     }
+    const target = scope || (fromComposer ? pageScope : null);
+    const coordinatorSteps = !target && !source ? planCoordinator(question) : null;
     pending.current?.abort();
     const job = new AbortController();
     pending.current = job;
     const { signal } = job;
     let context = snapshot();
-    const target = scope || (fromComposer ? pageScope : null);
     if (!target && !previous && pageScope) detachPage();
     const prior = previous === undefined ? turns.at(-1) : previous;
     const next = source ? 'summarize' : chooseWorkflow(question, requested, context);
-    const label = agentById(next)?.name || 'Turbo AI';
+    const label = coordinatorSteps ? 'Coordinator' : agentById(next)?.name || 'Turbo AI';
     const id = crypto.randomUUID();
     anchor.current = null;
-    setRequest({ id, question, label, steps: ['Preparing your question'] });
+    setRequest({ id, question, label, steps: [coordinatorSteps ? 'Coordinator · Preparing steps' : 'Preparing your question'] });
     if (fromComposer) setWorkflow(requested);
     else if (!previous && !draft && !pageScope) setWorkflow(requested);
     setPartial(null);
@@ -318,7 +320,7 @@ export function AgentDashboard({
     const activity = [];
     const onStep = step => {
       if (signal.aborted) return;
-      if (!activity.includes(step) && activity.length < 10) activity.push(step);
+      if (!activity.includes(step) && activity.length < 24) activity.push(step);
       setRequest(current => current?.id === id && current.steps.at(-1) !== step
         ? { ...current, steps: [...current.steps, step].slice(-3) } : current);
     };
@@ -334,13 +336,20 @@ export function AgentDashboard({
         }
         if (pageScope?.tabId === target.tabId && pageScope.url === target.url) setPageScope(target);
       }
-      const result = await runWorkflow(question, {
+      const workflowOptions = {
         workflow: next, context, source, previous: prior, browse, signal, pageScope: target,
         semantic: meaning.ranker(signal, onStep),
         answerLocal: (prompt, options) => answerLocal(prompt, options, context, label),
         localReady: Boolean(model.current?.modelId || modelCached), onStep,
         onPartial: value => { if (!signal.aborted) setPartial(value); },
-      });
+      };
+      const result = coordinatorSteps
+        ? await runCoordinator(coordinatorSteps, {
+          runWorkflow, context, previous: prior, browse, signal, pageScope: target,
+          semantic: workflowOptions.semantic, answerLocal: workflowOptions.answerLocal,
+          localReady: workflowOptions.localReady, onStep,
+        })
+        : await runWorkflow(question, workflowOptions);
       if (signal.aborted) return;
       if (!result.private && browse === 'auto' && result.kind !== 'address' && !source) rememberSearch(question, next);
       const attached = target && context.webTabs.find(tab => tab.id === target.tabId && tab.url === target.url);

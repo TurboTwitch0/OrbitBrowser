@@ -996,3 +996,23 @@ test('Turbo chat supports branching, editing in a branch, history search and saf
   assert.equal(await page.locator('.turbo-message[data-role="assistant"] [data-reply="regenerate"]').count(), 1);
   assert.equal(await page.locator('.turbo-message[data-role="assistant"] [data-reply="branch"]').count(), 1);
 });
+
+
+test('coordinator runs multi-step requests with visible steps and shared evidence', async t => {
+  const { page, enter, calls, button } = await launch(t, '/#orbit-dashboard');
+  await enter('#orbit-dashboard-query', 'Research photosynthesis, compare the sources, create a study guide, and make a quiz.');
+  const plan = page.locator('.or-coordinator');
+  await plan.waitFor();
+  assert.deepEqual(await plan.locator('summary strong').allTextContents(), ['Research', 'Compare', 'Study guide', 'Quiz']);
+  assert.equal(await plan.locator('.or-coordinator-step').count(), 4);
+  await plan.locator('details').first().locator('.or-coordinator-body').waitFor();
+  const last = page.locator('.orbit-agent-turn').last();
+  await last.locator('.or-kind-study').waitFor();
+  await last.getByRole('button', { name: /Start quiz/ }).click();
+  await last.locator('.or-drill').waitFor();
+  assert.match(await last.locator('.or-drill').innerText(), /1 of 3/i);
+  assert.equal(calls.length, 1, 'research lookup runs once and later steps reuse the collected sources');
+  const activity = page.locator('.orbit-agent-turn').last().locator('.orbit-agent-activity');
+  await activity.locator('summary').click();
+  assert.match(await activity.innerText(), /Coordinator · Step 4\/4: Quiz/);
+});

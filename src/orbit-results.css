@@ -274,3 +274,22 @@
 .orbit-memory-expiry { display: block; margin-top: 4px; font-size: .7rem; color: rgba(255,214,170,.7); }
 .orbit-memory-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .orbit-memory footer { flex-wrap: wrap; }
+
+/* Multi-step coordinator plan */
+.or-coordinator { margin: 0 0 16px; padding: 13px 14px; border: 1px solid rgba(255,160,90,.24); border-radius: 14px; background: linear-gradient(145deg, rgba(255,142,72,.09), rgba(126,92,255,.07)); }
+.or-coordinator-title { margin: 0 0 9px; font-size: .78rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: rgba(255,214,170,.86); }
+.or-coordinator-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; }
+.or-coordinator-step { border: 1px solid rgba(255,255,255,.09); border-radius: 10px; background: rgba(10,7,20,.34); overflow: hidden; }
+.or-coordinator-step[open] { border-color: rgba(255,160,90,.28); }
+.or-coordinator-step summary { display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer; list-style: none; font-size: .82rem; color: rgba(255,243,230,.9); }
+.or-coordinator-step summary::-webkit-details-marker { display: none; }
+.or-coordinator-step summary::after { content: '▾'; margin-left: auto; color: rgba(255,235,215,.45); font-size: .7rem; transition: transform .18s ease; }
+.or-coordinator-step[open] summary::after { transform: rotate(180deg); }
+.or-coordinator-index { display: inline-grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: rgba(255,150,80,.18); color: #ffc79f; font-size: .68rem; font-weight: 700; flex: none; }
+.or-coordinator-step[data-status="failed"] .or-coordinator-index { background: rgba(255,95,95,.2); color: #ffb3b3; }
+.or-coordinator-step small { margin-left: auto; padding-right: 6px; font-size: .68rem; color: rgba(255,235,215,.48); }
+.or-coordinator-body { padding: 0 11px 10px; font-size: .8rem; line-height: 1.5; color: rgba(255,243,230,.78); }
+.or-coordinator-body .or-coordinator-heading { margin: 0 0 3px; color: #fff3e6; font-weight: 600; }
+.or-coordinator-body p { margin: 0 0 5px; }
+.or-coordinator-body p:last-child { margin-bottom: 0; }
+.or-coordinator-body .or-coordinator-fail { color: #ffb3b3; }

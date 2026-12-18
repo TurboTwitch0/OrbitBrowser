@@ -417,6 +417,32 @@ function Actions({ result, question, sources, onSave, notify, onTab, onOpenAll, 
   </>;
 }
 
+function CoordinatorPlan({ coordinator }) {
+  if (!coordinator?.steps?.length) return null;
+  return <section className="or-coordinator" aria-label="Coordinator plan">
+    <h3 className="or-coordinator-title">Coordinator plan{coordinator.topic ? ' · ' + coordinator.topic : ''}</h3>
+    <ol className="or-coordinator-steps">
+      {coordinator.steps.map((step, index) => <li key={index}>
+        <details className="or-coordinator-step" data-status={step.status} data-kind={step.kind} open={index === 0 || step.status === 'failed'}>
+          <summary>
+            <span className="or-coordinator-index" aria-hidden="true">{index + 1}</span>
+            <strong>{step.label}</strong>
+            <small>{step.sourceCount ? step.sourceCount + (step.sourceCount === 1 ? ' source' : ' sources') : ''}</small>
+          </summary>
+          <div className="or-coordinator-body">
+            <p className="or-coordinator-question">{step.question}</p>
+            {step.heading && <p className="or-coordinator-heading">{step.heading}</p>}
+            {step.status === 'failed'
+              ? <p className="or-coordinator-fail">This step could not finish. Try the request again or ask for this step on its own.</p>
+              : step.text && <p>{step.text.length > 340 ? step.text.slice(0, 337).trimEnd() + '…' : step.text}</p>}
+            {step.quiz && <p className="or-coordinator-quiz-note">Quiz questions are ready in the final result below.</p>}
+          </div>
+        </details>
+      </li>)}
+    </ol>
+  </section>;
+}
+
 export function OrbitResults({ result, streaming, ...actions }) {
   const sources = useMemo(() => sourceList(result?.sources), [result?.sources]);
   if (!result) return null;
@@ -427,6 +453,7 @@ export function OrbitResults({ result, streaming, ...actions }) {
   const symbol = agent === 'stocks' ? 'chart' : kind === 'study' ? 'book' : kind === 'workspace' ? 'tabs' : 'spark';
   return <div className={`orbit-results or-agent-${agent || 'general'} or-kind-${kind}`}>
     <header className="or-result-header"><span className="or-agent-tag"><Icon name={symbol} size={16} />{label}</span></header>
+    {result.coordinator && <CoordinatorPlan coordinator={result.coordinator} />}
     <Result result={result} sources={sources} {...actions} />
     {!streaming && <Actions result={result} sources={sources} {...actions} />}
   </div>;

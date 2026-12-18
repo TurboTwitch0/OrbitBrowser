@@ -8,6 +8,7 @@ import { addMemory, clearMemories, deleteMemory, exportMemories, importMemories,
 import { todayOverview } from '../src/today.js';
 import { AGENT_MENU, agentById, suggestions } from '../src/intent.js';
 import { clearStudyProgress, dueQuestions, prioritizeCards, recordAttempt, studySummary, subjectProgress, weakQuestions } from '../src/study-progress.js';
+import { planCoordinator, runCoordinator } from '../src/agent-coordinator.js';
 
 const Store = new Map();
 function useStorage(t) {
@@ -348,4 +349,95 @@ test('recent tab activity boosts matching open tabs without changing fresh order
   const after = boosted.groups.find(group => group.title === 'Open tabs').items.map(item => item.tabId);
   assert.equal(after[0], 'c');
   assert.deepEqual([...after].sort(), [...base].sort());
+});
+
+test('coordinator plans multi-step requests and builds study material from collected sources', async () => {
+  const example = 'Research renewable energy, compare different technologies, create a study guide, and make a quiz.';
+  const plan = planCoordinator(example);
+  assert.deepEqual(plan.map(step => step.kind), ['research', 'compare', 'study', 'quiz']);
+  assert.equal(plan[0].topic, 'renewable energy');
+  assert.equal(plan[1].question, 'Compare those two');
+  assert.equal(plan[2].question, 'Make study notes on renewable energy');
+  assert.equal(plan[3].question, 'Quiz me on renewable energy');
+  assert.equal(planCoordinator('Compare Earth and Mars'), null);
+  assert.equal(planCoordinator('Research photosynthesis and make a quiz on photosynthesis').length, 2);
+  assert.equal(planCoordinator('What is photosynthesis?'), null);
+  assert.equal(planCoordinator('Explain how engines work'), null);
+
+  const sources = [
+    { id: 'wikipedia:1', title: 'Renewable energy', url: 'https://en.wikipedia.org/?curid=1',
+      excerpt: 'Renewable energy comes from natural sources that replenish themselves. Solar power uses sunlight to make electricity.' },
+    { id: 'wikipedia:2', title: 'Solar energy', url: 'https://en.wikipedia.org/?curid=2',
+      excerpt: 'Solar energy is radiant light and heat from the Sun. It is harnessed using photovoltaics and solar thermal systems.' },
+    { id: 'wikipedia:3', title: 'Wind power', url: 'https://en.wikipedia.org/?curid=3',
+      excerpt: 'Wind power is the use of wind energy to generate useful work. Wind turbines convert kinetic energy into electrical energy.' },
+  ];
+  const calls = [];
+  const result = await runCoordinator(plan, {
+    context: { spaceId: 'home', tabId: 'today', spaces: [] }, signal: new AbortController().signal,
+    runWorkflow: async (question, { workflow }) => {
+      calls.push({ question, workflow });
+      if (workflow === 'research' && /^Research/.test(question)) {
+        return { kind: 'reference', query: 'Renewable energy', heading: 'Renewable energy', agent: 'research', label: 'Research', text: 'Renewable energy uses natural sources.', sources, points: ['Renewable energy uses natural sources.'] };
+      }
+      if (/^Compare those two/.test(question)) {
+        return { kind: 'reference', query: 'Renewable energy vs. Solar energy', heading: 'Renewable energy vs. Solar energy', agent: 'research', label: 'Research', text: 'Comparison table from sources.', sources, table: { headers: ['Aspect', 'Renewable energy', 'Solar energy'], rows: [] } };
+      }
+      throw new Error('Unexpected workflow call: ' + question);
+    },
+  });
+  assert.deepEqual(calls.map(call => call.question), ['Research renewable energy', 'Compare those two']);
+  assert.equal(result.kind, 'study');
+  assert.equal(result.coordinator.topic, 'Renewable energy');
+  assert.equal(result.coordinator.steps.length, 4);
+  assert.ok(result.coordinator.steps.every(step => step.status === 'done'));
+  assert.ok(result.coordinator.steps[0].sourceCount >= 1);
+  assert.ok(result.study.questions.length >= 2);
+  assert.ok(result.sources.length >= 2);
+  assert.match(result.sources[0].url, /en\.wikipedia\.org/);
+});
+
+test('coordinator reports failed steps without inventing output and respects cancellation', async () => {
+  const plan = planCoordinator('Research renewable energy and compare different technologies');
+  assert.equal(plan.length, 2);
+  const failed = await runCoordinator(plan, {
+    context: { spaceId: 'home', tabId: 'today', spaces: [] }, signal: new AbortController().signal,
+    runWorkflow: async question => question.startsWith('Research')
+      ? { kind: 'reference', query: 'Renewable energy', heading: 'Renewable energy', text: 'Overview from sources.', sources: [], agent: 'research', label: 'Research' }
+      : { kind: 'unavailable', heading: 'Compare', text: 'Choose two different topics to compare.', sources: [] },
+  });
+  assert.equal(failed.kind, 'reference');
+  assert.equal(failed.coordinator.steps[0].status, 'done');
+  assert.equal(failed.coordinator.steps[1].status, 'failed');
+  assert.match(failed.coordinator.steps[1].text, /Choose two different/);
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(runCoordinator(plan, {
+    context: { spaceId: 'home', tabId: 'today', spaces: [] }, signal: controller.signal,
+    runWorkflow: async () => { throw new Error('must not run after cancellation'); },
+  }), { name: 'AbortError' });
+});
+
+test('coordinator supports summarize steps and explicit quiz topics', async () => {
+  const plan = planCoordinator('Research photosynthesis, summarize the findings, and make a quiz on chlorophyll');
+  assert.deepEqual(plan.map(step => step.kind), ['research', 'summarize', 'quiz']);
+  assert.equal(plan[2].question, 'Quiz me on chlorophyll');
+  assert.equal(plan[2].topic, 'chlorophyll');
+  const calls = [];
+  const sources = [{ id: 'wikipedia:4', title: 'Photosynthesis', url: 'https://en.wikipedia.org/?curid=4',
+    excerpt: 'Photosynthesis is used by plants to convert light energy into chemical energy. Chlorophyll absorbs light.' }];
+  const result = await runCoordinator(plan, {
+    context: { spaceId: 'home', tabId: 'today', spaces: [] }, signal: new AbortController().signal,
+    runWorkflow: async (question, { workflow }) => {
+      calls.push({ question, workflow });
+      if (workflow === 'research') return { kind: 'reference', query: 'Photosynthesis', heading: 'Photosynthesis', text: 'Plants convert light.', sources, agent: 'research', label: 'Research' };
+      if (workflow === 'summarize') return { kind: 'local', heading: 'Photosynthesis', label: 'Summarize', text: 'Plants turn light into chemical energy.', sources, points: ['Plants turn light into chemical energy.'], agent: 'general' };
+      throw new Error('unexpected call');
+    },
+  });
+  assert.deepEqual(calls.map(call => call.workflow), ['research', 'summarize']);
+  assert.equal(result.kind, 'study');
+  assert.equal(result.study.subject, 'Photosynthesis');
+  assert.equal(result.coordinator.steps[1].label, 'Summarize');
+  assert.equal(result.coordinator.steps[1].heading, 'Photosynthesis');
 });
