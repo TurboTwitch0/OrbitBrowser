@@ -1458,3 +1458,25 @@ test('study notes offer a multiple-choice exam with real options and a typed fal
   assert.ok(await typedExam.locator('.or-drill-choices button').count() >= 3);
   assert.match(await typedExam.locator('.or-drill').innerText(), /RECALL · 1 OF/i);
 });
+
+test('study coach answers from real saved quiz progress on this device', async t => {
+  const { page, enter } = await launch(t, '/#orbit-dashboard');
+  await page.evaluate(() => localStorage.setItem('orbit.study-progress.v1', JSON.stringify({
+    version: 1, attempts: 2, correct: 1, days: [],
+    subjects: {
+      photosynthesis: { subject: 'Photosynthesis', attempts: 2, correct: 1, updated: 1, questions: {
+        a: { question: 'Fill in the blank · Plants absorb ____.', answer: 'light', attempts: 1, correct: 0, wrong: 1, interval: 0, streak: 0, due: 1, lastSeen: 1 },
+        b: { question: 'Fill in the blank · Plants make ____.', answer: 'sugar', attempts: 1, correct: 1, wrong: 0, interval: 1, streak: 1, due: Date.now() + 86400000, lastSeen: 1 },
+      } },
+    },
+  })));
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await enter('#orbit-dashboard-query', 'What should I study next?');
+  const turn = page.locator('.orbit-agent-turn').last();
+  await turn.locator('.or-kind-local').waitFor();
+  assert.match(await turn.innerText(), /Photosynthesis/);
+  assert.match(await turn.innerText(), /50% correct/);
+  assert.match(await turn.innerText(), /Review these first/);
+  assert.match(await turn.innerText(), /Plants absorb ____/);
+});

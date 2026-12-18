@@ -17,6 +17,7 @@ import { copyAnswer } from './copy-answer.js';
 import { buildLocalContext, searchFollowupQuery } from './turbo-context.js';
 import { memoryCommandAnswer, assistantMemoryPrompt } from './memory.js';
 import { recallAnswer } from './recall.js';
+import { studyCoachAnswer } from './study-coach.js';
 import { planTurboAction, planTurboComputerAction } from './turbo-actions.js';
 import { renderTurboScreen, bindTurboScreen } from './turbo-screen.js';
 import { renderTurboComputer, bindTurboComputer } from './turbo-computer.js';
@@ -1123,7 +1124,7 @@ export function mountTurbo(root, {
     const mode = needsModel(currentAgent) ? provider() : LOCAL;
     const calculation = currentAgent === 'general' && mode === LOCAL && !activeThread?.private ? answerTurboCalculation(text) : null;
     const localAssistant = currentAgent === 'general' && mode === LOCAL && !activeThread?.private && calculation === null
-      ? memoryCommandAnswer(text) ?? recallAnswer(text) : null;
+      ? memoryCommandAnswer(text) ?? recallAnswer(text) ?? studyCoachAnswer(text) : null;
     if (currentAgent === SEARCH && !navigator.onLine) {
       notify('Connect to the internet to search. Your question is still here.', 'error');
       return;
