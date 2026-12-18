@@ -101,6 +101,12 @@ test('source tabs migrate earlier histories, retain per-tab navigation, switch a
   const input = { ...moved, closed: [{ entry: { url: 'javascript:alert(0)' }, spaceId: 'home' }] };
   assert.equal(closeSourceTab(input, 'missing'), input);
   assert.deepEqual(reopenClosedSourceTab({ ...moved, closed: [{ entry: { url: 'javascript:alert(0)' } }] }), { ...moved, closed: [] });
+  const viewing = { ...moved, tabs: moved.tabs.map((tab, i) => i === 1
+    ? { ...tab, entries: tab.entries.map((entry, j) => j === tab.index ? { ...entry, view: { mode: 'reader', scrollTop: 310 } } : entry) } : tab) };
+  const closedReader = closeSourceTab(viewing, viewing.activeId);
+  const reopenedReader = reopenClosedSourceTab(restoreDock(JSON.parse(JSON.stringify(closedReader))));
+  const readerTab = reopenedReader.tabs.find(tab => tab.id === reopenedReader.activeId);
+  assert.deepEqual(currentSource(readerTab).view, { mode: 'reader', scrollTop: 310 });
 });
 
 test('Reader prioritizes article prose over long site menus, reference lists, and MediaWiki infoboxes', () => {

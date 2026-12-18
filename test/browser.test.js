@@ -1325,8 +1325,8 @@ test('Reader shows reading progress for the full document', async t => {
 });
 
 
-test('Alt+Shift+T reopens a closed source tab and the shortcuts help lists it', async t => {
-  const { page, button } = await launch(t);
+test('Alt+Shift+T reopens a closed source tab, re-fetches Reader text and the shortcuts help lists it', async t => {
+  const { page, button, calls } = await launch(t);
   await page.locator('#settings-toggle').click();
   await page.locator('.settings-shortcuts summary').click();
   assert.match(await page.locator('.settings-shortcuts').innerText(), /Reopen a closed source tab/);
@@ -1335,7 +1335,10 @@ test('Alt+Shift+T reopens a closed source tab and the shortcuts help lists it', 
   await page.locator('#command-input').press('Enter');
   await button('Open in Reader View').click();
   await page.locator('.orbit-source-tab').waitFor();
+  await page.locator('.orbit-remote-reader').waitFor();
+  assert.match(await page.locator('.orbit-remote-reader').innerText(), /moving through space/);
   assert.equal(await page.locator('.orbit-source-tab').count(), 1);
+  assert.deepEqual(calls, [{ url: 'https://example.com/' }]);
   await page.locator('.orbit-source-tab button[aria-label^="Close tab"]').click();
   await page.waitForFunction(() => !document.querySelector('.orbit-source-tab'));
   await page.keyboard.press('Alt+Shift+T');
@@ -1343,4 +1346,11 @@ test('Alt+Shift+T reopens a closed source tab and the shortcuts help lists it', 
   assert.equal(await page.locator('.orbit-source-tab').count(), 1);
   assert.match(await page.locator('.orbit-source-tab').innerText(), /Example/);
   assert.match(await page.evaluate(() => localStorage.getItem('orbit.source-browser.v1')), /https:\/\/example\.com\//);
+  // Reader text is never persisted, so the reopened tab fetches the page again.
+  await page.locator('.orbit-remote-reader').waitFor();
+  assert.match(await page.locator('.orbit-remote-reader').innerText(), /moving through space/);
+  await page.locator('.orbit-reader-progress').waitFor();
+  assert.equal(await page.locator('.orbit-reader-progress').getAttribute('role'), 'progressbar');
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1], { url: 'https://example.com/' });
 });

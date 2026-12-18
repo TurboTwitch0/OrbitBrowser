@@ -114,9 +114,14 @@ export function App({ workspace, bridge }) {
     views.current.set(entry, view);
     clearTimeout(writeTimer.current);
     writeTimer.current = setTimeout(flush, 160);
-    if (!page?.title || entry.title === page.title || entry.title !== new URL(url).hostname) return;
+    const title = page?.title;
+    const titled = Boolean(title && entry.title !== title && entry.title === new URL(url).hostname);
+    // Scroll-only updates stay in the WeakMap until the next flush. A mode change
+    // must reach the dock entry so close and reopen keep Reader View.
+    if (!titled && entry.view?.mode === mode) return;
     setDock(current => ({ ...current, tabs: current.tabs.map(item => item.id === tabId ? {
-      ...item, entries: item.entries.map((entry, i) => i === item.index ? { ...entry, title: page.title, view } : entry),
+      ...item, entries: item.entries.map((entry, i) => i === item.index
+        ? { ...entry, view, ...(titled ? { title } : {}) } : entry),
     } : item) }));
   }
 
@@ -301,7 +306,13 @@ export function App({ workspace, bridge }) {
             setDock(state => ({ ...state, visible: false }));
           }
         }}
-        onRemove={id => { pages.current.delete(id); setDock(current => closeSourceTab(current, id)); }}
+        onRemove={id => {
+          pages.current.delete(id);
+          setDock(current => closeSourceTab({ ...current, tabs: current.tabs.map(tab => ({ ...tab, entries: tab.entries.map(entry => {
+            const view = views.current.get(entry);
+            return view ? { ...entry, view } : entry;
+          }) })) }, id));
+        }}
         onDuplicate={id => setDock(current => {
           const source = { ...current, tabs: current.tabs.map(tab => ({ ...tab, entries: tab.entries.map(entry => {
             const view = views.current.get(entry);

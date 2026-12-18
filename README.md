@@ -126,9 +126,10 @@ Open the address shown by Vite. Use Ctrl or Command + Shift + K to open the canv
 npm test
 npx playwright install chromium
 npm run test:browser
+npm run test:live
 ```
 
-The browser suite starts an isolated local Vite server and uses deterministic web responses. If Chromium is already installed, set `CHROMIUM_EXECUTABLE_PATH` to its executable instead of downloading another copy. Tests cover blocked pages, renderer recovery, timeouts, agent selection, cancellation, note search, scoped Reader questions, quiz scoring, Canvas plans after reload, citation reuse, history deletion and reduced motion. The automated suite requires no model downloads.
+The browser suite starts an isolated local Vite server and uses deterministic web responses. `npm run test:live` is a post-deploy smoke check against https://orbitcloudbrowser.vercel.app/ (or pass another base URL to `node scripts/smoke-live.mjs`). It checks the app shell, Reader API shape, cross-origin rejection and Turbo AI availability. When hosted AI is not configured, the chat POST must return a safe JSON error instead of replying. If Chromium is already installed, set `CHROMIUM_EXECUTABLE_PATH` to its executable instead of downloading another copy. Tests cover blocked pages, renderer recovery, timeouts, agent selection, cancellation, note search, scoped Reader questions, quiz scoring, Canvas plans after reload, citation reuse, history deletion and reduced motion. The automated suite requires no model downloads.
 
 Run **npm run test:semantic** for the optional integration check. This builds the app, downloads MiniLM in a disposable Chromium profile and checks online and offline matches, both search fields, passage highlighting and model removal. To try it manually, add a sentence about train fares to Little observations and enable Semantic search. Reload with the network disconnected, search for **is:note travel costs** and check the highlighted match.
 
