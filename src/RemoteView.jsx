@@ -7,6 +7,7 @@ import { restorePosition } from './workspace-session.js';
 import { highlightText } from './highlight.js';
 import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
 import { getReading, removeReading, saveReading } from './readings.js';
+import { addHighlight, highlightsFor, removeHighlight } from './highlights.js';
 import './orbit-remote.css';
 
 const MAX_ADDRESS = 2048;
@@ -159,6 +160,8 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
   const hasText = Boolean(page?.paragraphs.length);
   const reader = target !== 'web';
   const [offline, setOffline] = useState(() => Boolean(getReading(source.href)));
+  const [highlights, setHighlights] = useState(() => highlightsFor(url));
+  const [highlightStatus, setHighlightStatus] = useState('');
   const blocked = !reader && Boolean(page?.blockedBy);
   const message = error || (blocked ? 'This site blocks embedded pages. You can read the public text or open the original.' :
     target === 'reader' && page && !hasText ? 'This page has no readable public text. It may require JavaScript or sign-in.' : '');
@@ -244,6 +247,15 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
   }
 
   const waiting = !message && target !== 'excerpt' && (!page || !reader && !loaded);
+  function saveHighlight() {
+    const quote = selected.current.trim();
+    selected.current = '';
+    const result = addHighlight({ url, quote, title });
+    if (!result.ok) { setHighlightStatus(result.error); return; }
+    setHighlights(highlightsFor(url));
+    setHighlightStatus(result.duplicate ? 'That highlight already exists.' : 'Highlight saved on this device.');
+  }
+
   function toggleOffline() {
     if (offline) {
       removeReading(url);
@@ -271,6 +283,14 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
         }}>
         <Icon name="sparkles" size={14} /> Ask
       </button>}
+      {!message && canAsk && <button type="button" className="orbit-highlight-selection" aria-label="Highlight selected text"
+        title="Save the selected text as a highlight" onPointerDown={captureSelection}
+        onClick={event => {
+          if (!event.detail) captureSelection();
+          saveHighlight();
+        }}>
+        <Icon name="bookmark" size={14} /> Highlight
+      </button>}
       {!message && reader && (hasText || excerpt) && <button type="button" className="orbit-save-offline" aria-pressed={offline}
         title={offline ? 'Remove saved offline copy' : 'Save this Reader page for offline reading'} onClick={toggleOffline}>
         <Icon name={offline ? 'check' : 'bookmark'} size={14} /> {offline ? 'Saved offline' : 'Save offline'}
@@ -279,6 +299,19 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
         <Icon name="sparkles" size={14} /> Summarize
       </button>}
     </div>
+    {reader && !message && (highlights.length > 0 || highlightStatus) && <div className="orbit-reader-highlight-box">
+      {highlightStatus && <p className="orbit-reader-highlight-status" role="status">{highlightStatus}</p>}
+      {highlights.length > 0 && <details className="orbit-reader-highlights">
+        <summary>Highlights <span>{highlights.length}</span></summary>
+        <ul>{highlights.map(item => <li key={item.id}>
+          <button type="button" className="orbit-highlight-quote" title="Find this highlight in the page"
+            onClick={() => { highlightText(article.current?.querySelector('.orbit-remote-reader') || article.current, item.quote); setHighlightStatus(''); }}>{item.quote}</button>
+          <button type="button" className="orbit-highlight-remove" aria-label={'Remove highlight: ' + item.quote.slice(0, 48)}
+            onClick={() => { removeHighlight(item.id); setHighlights(highlightsFor(url)); setHighlightStatus('Highlight removed.'); }}>
+            <Icon name="close" size={13} /></button>
+        </li>)}</ul>
+      </details>}
+    </div>}
     <div ref={article} className="orbit-remote-document">
       {message && <Recovery entry={summarySource} message={message} onSummarize={onSummarize}
         onRetry={() => changeView('web', true)} onReader={read} />}

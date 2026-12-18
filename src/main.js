@@ -23,6 +23,7 @@ import { markRecent, quickAccess, trackWorkspace } from './workspace-session.js'
 import { highlightText } from './highlight.js';
 import { NOTE_TEMPLATES, exportNotesJson, importNotesJson, normalizeFolder, parseTags, templateById } from './note-tools.js';
 import { loadReadings } from './readings.js';
+import { loadHighlights } from './highlights.js';
 import { ACCENTS, AMBIENT_MOODS, applyAccent, normalizeAccent, normalizeMood } from './themes.js';
 
 const escape = (value = '') => String(value).replace(/[&<>"']/g, char => ({
@@ -46,7 +47,7 @@ let links = Array.isArray(storedLinks) ? storedLinks.filter(link =>
   typeof link?.id === 'string' && /^link-[a-z0-9-]+$/.test(link.id) &&
   typeof link.title === 'string' && SPACES.some(space => space.id === link.spaceId) &&
   typeof link.url === 'string' && parseWebAddress(link.url)
-) : [];
+).map(link => ({ ...link, folder: normalizeFolder(link.folder) })) : [];
 // Orbit Today is a view of the selected space. Its Study and Workshop
 // shortcuts are virtual so they don't create duplicate Canvas cards.
 const startTabs = space => space.id === 'home' ? space.tabs : [
@@ -271,9 +272,10 @@ function savedLinkPage(tab) {
   const url = parseWebAddress(tab.url);
   return `<section class="saved-link-view" aria-labelledby="saved-link-title">
     <div class="saved-link-mark">${icon('globe', 31)}</div>
-    <p class="section-caption">Saved link · ${escape(currentSpace().label)}</p>
+    <p class="section-caption">Saved link · ${escape(currentSpace().label)}${tab.folder ? ' · ' + escape(tab.folder) : ''}</p>
     <h1 id="saved-link-title">${escape(tab.title)}</h1>
     <p class="saved-link-address">${escape(url.href)}</p>
+    ${tab.folder ? `<p class="saved-link-folder">${icon('folder', 14)} ${escape(tab.folder)}</p>` : ''}
     <div class="saved-link-actions">
       <a class="primary-button" id="open-link" href="${escape(url.href)}" target="_blank" rel="noopener noreferrer">Open website ${icon('diagonal', 15)}</a>
       <button class="utility-button" type="button" id="edit-link">Edit link</button>
@@ -370,7 +372,13 @@ function todayInsight(space) {
       icon('bookmark', 15) + '<span><strong>' + escape(item.title) + '</strong><small>' + escape(new URL(item.url).hostname) + ' · ' +
       item.paragraphs.length + (item.paragraphs.length === 1 ? ' paragraph' : ' paragraphs') + ' offline</small></span></button></li>').join('') +
     '</ul></section>' : '';
-  const panels = tasks || notePanel || study || readingsPanel ? '<div class="today-panels">' + tasks + notePanel + study + readingsPanel + '</div>' : '';
+  const savedHighlights = loadHighlights();
+  const highlightsPanel = savedHighlights.length ? '<section class="today-panel" aria-labelledby="today-highlights-title">' +
+    '<h3 id="today-highlights-title">Reader highlights <span>' + savedHighlights.length + '</span></h3><ul class="today-highlight-list">' +
+    savedHighlights.slice(0, 4).map(item => '<li><button type="button" data-reading-url="' + escape(item.url) + '" data-reading-title="' + escape(item.title) + '">' +
+      '<span><strong>' + escape(item.quote) + '</strong><small>' + escape(item.title) + ' · ' + escape(new URL(item.url).hostname) + '</small></span></button></li>').join('') +
+    '</ul></section>' : '';
+  const panels = tasks || notePanel || study || readingsPanel || highlightsPanel ? '<div class="today-panels">' + tasks + notePanel + study + readingsPanel + highlightsPanel + '</div>' : '';
   const asks = overview.suggestions.length ? '<section class="today-asks" aria-label="Suggested questions">' +
     '<span class="today-asks-label">' + icon('sparkles', 14) + 'Ask Turbo AI</span><div role="group" aria-label="Suggested questions">' +
     overview.suggestions.map(item => '<button type="button" data-ask="' + escape(item.question) + '" data-ask-workflow="' + escape(item.workflow) + '">' +
@@ -429,6 +437,8 @@ function dialogs() {
       <p class="dialog-copy">Save a website as a tab in ${escape(currentSpace().label)}.</p>
       <label for="link-url">Website address</label><input id="link-url" name="url" type="text" inputmode="url" autocomplete="url" maxlength="2048" placeholder="https://example.com" required aria-describedby="link-error">
       <label for="link-title">Tab name <span class="dialog-optional">(optional)</span></label><input id="link-title" name="title" maxlength="60">
+      <label for="link-folder">Folder <span class="dialog-optional">(optional)</span></label><input id="link-folder" name="folder" maxlength="40" list="link-folders" placeholder="e.g. Research">
+      <datalist id="link-folders">${[...new Set(links.map(link => link.folder).filter(Boolean))].map(folder => `<option value="${escape(folder)}"></option>`).join('')}</datalist>
       <p id="link-error" class="form-error" role="alert" hidden></p>
       <button type="submit" class="primary-button">Save link</button>
     </form>
@@ -878,6 +888,7 @@ function openLinkEditor(link = null, prefill = '') {
   dialog.querySelector('#link-url').value = link?.url ?? prefill;
   dialog.querySelector('#link-url').removeAttribute('aria-invalid');
   dialog.querySelector('#link-title').value = link?.title ?? '';
+  dialog.querySelector('#link-folder').value = link?.folder ?? '';
   dialog.querySelector('#link-error').hidden = true;
   openDialog('#link-dialog', link || prefill ? '#link-title' : '#link-url');
 }
@@ -903,9 +914,11 @@ function finishLink(form) {
     form.querySelector('#link-url').focus();
     return;
   }
+  const folder = normalizeFolder(fields.get('folder'));
   const link = {
     id: existing?.id ?? `link-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`,
-    spaceId: current().spaceId, title: fields.get('title').trim() || url.hostname, url: url.href
+    spaceId: current().spaceId, title: fields.get('title').trim() || url.hostname, url: url.href,
+    ...(folder ? { folder } : {}),
   };
   links = existing ? links.map(item => item.id === link.id ? link : item) : [...links, link];
   const persisted = save('orbit.links', links);

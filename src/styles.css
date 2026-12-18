@@ -472,3 +472,7 @@ dialog::backdrop { background: #07080bb5; backdrop-filter: blur(5px); }
 .today-weak-label { margin: 0 0 4px; font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; color: rgba(255,235,215,.55); }
 .today-weak-list { margin: 0; padding-left: 17px; display: flex; flex-direction: column; gap: 3px; font-size: .84rem; line-height: 1.4; color: rgba(255,243,230,.86); }
 .today-weak-empty { margin: 0; font-size: .82rem; color: rgba(255,235,215,.55); }
+
+/* Saved link folders */
+.saved-link-folder { display: inline-flex; align-items: center; gap: 6px; margin: -8px 0 14px; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.04); color: #d9d2e4; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
+.saved-link-folder svg { color: #ffb38a; }

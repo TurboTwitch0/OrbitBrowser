@@ -79,7 +79,7 @@ function matchingTabs(spaces, filter, scope = {}) {
     let match = filter && (uri === filter || tab.id === filter) ? 100 : Math.max(name, alias, domain);
     let hit;
     if (!match && !filter.startsWith('orbit://')) {
-      const terms = fold([tab.title, tab.category, kind, uri, space.label, tab.alias].join(' '));
+      const terms = fold([tab.title, tab.category, kind, uri, space.label, tab.alias, tab.folder].filter(Boolean).join(' '));
       if (tokens.every(word => terms.includes(word))) match = 38;
       else if (filter.length >= 3) {
         hit = textMatch(bodyText(tab), filter);
@@ -87,7 +87,7 @@ function matchingTabs(spaces, filter, scope = {}) {
       }
     }
     return match ? { type: 'tab', title: tab.title, icon: tab.sourceId || saved ? 'globe' : note ? 'note' : 'tabs',
-      subtitle: [kind, space.label].filter(Boolean).join(' · '), tabId: tab.id, spaceId: space.id,
+      subtitle: [kind, space.label, tab.folder].filter(Boolean).join(' · '), tabId: tab.id, spaceId: space.id,
       sourceId: tab.sourceId, match, saved, note, description: hit?.snippet, quote: hit?.match, url: tab.url } : null;
   })).filter(Boolean).sort(ranked);
 }

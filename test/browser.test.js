@@ -1161,3 +1161,72 @@ test('accent color and ambient background settings persist and stay keyboard acc
   await page.waitForFunction(() => !document.documentElement.hasAttribute('data-orbit-accent'));
   assert.equal(await page.locator('.orbit-ambient').getAttribute('data-ambient-mood'), 'space');
 });
+
+
+test('Reader highlights save selected text, locate it again, remove it and appear on Orbit Today', async t => {
+  const { page, enter, button } = await launch(t);
+  await enter('#command-input', 'example.com');
+  await button('Open in Reader View').click();
+  const paragraph = page.locator('.orbit-remote-excerpt').last();
+  await paragraph.waitFor();
+  await paragraph.evaluate(node => getSelection().selectAllChildren(node));
+  await button('Highlight selected text').click();
+  await page.getByText('Highlight saved on this device.').waitFor();
+  const details = page.locator('.orbit-reader-highlights');
+  await details.waitFor();
+  assert.match(await details.locator('summary').innerText(), /Highlights 1/);
+  await details.locator('summary').click();
+  const quote = details.locator('.orbit-highlight-quote');
+  assert.equal(await quote.innerText(), 'The next section is about the atmosphere.');
+  await quote.click();
+  await page.waitForFunction(() => CSS.highlights.get('orbit-reader-hit')?.values().next().value.toString().includes('atmosphere'));
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.reader-highlights.v1')));
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].title, 'Example');
+  assert.equal(stored[0].url, 'https://example.com/');
+  await page.reload();
+  await page.locator('.orbit-remote-reader').waitFor();
+  await page.locator('.orbit-reader-highlights summary').click();
+  assert.equal(await page.locator('.orbit-highlight-quote').innerText(), 'The next section is about the atmosphere.');
+  await button('Orbit home').click();
+  const panel = page.locator('.today-highlight-list');
+  await panel.waitFor();
+  assert.match(await panel.innerText(), /about the atmosphere/);
+  assert.match(await panel.innerText(), /Example · example.com/);
+  await panel.getByRole('button', { name: /about the atmosphere/ }).click();
+  await page.locator('.orbit-remote-reader').waitFor();
+  await page.locator('.orbit-highlight-remove').click();
+  await page.getByText('Highlight removed.').waitFor();
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.reader-highlights.v1')).length), 0);
+});
+
+
+test('saved links keep optional folders that are searchable and editable', async t => {
+  const { page, button } = await launch(t);
+  await button('Add a saved link').click();
+  await page.locator('#link-url').fill('https://www.example.org/biology');
+  await page.locator('#link-title').fill('Biology notes site');
+  await page.locator('#link-folder').fill('  Biology  unit ');
+  await button('Save link').click();
+  await page.locator('.saved-link-view').waitFor();
+  assert.match(await page.locator('.saved-link-view .section-caption').innerText(), /Saved link · Home · Biology unit/i);
+  assert.match(await page.locator('.saved-link-folder').innerText(), /Biology unit/i);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.links')));
+  assert.equal(stored[0].folder, 'Biology unit');
+  await page.locator('#command-input').fill('is:bookmark biology unit');
+  const menu = page.locator('#command-input-suggestions');
+  await menu.locator('[role=option]').first().waitFor();
+  assert.match(await menu.innerText(), /Biology notes site/);
+  assert.match(await menu.innerText(), /Bookmark · Home · Biology unit/i);
+  await page.keyboard.press('Escape');
+  await button('Edit link').click();
+  assert.equal(await page.locator('#link-folder').inputValue(), 'Biology unit');
+  await page.locator('#link-folder').fill('Chemistry');
+  await button('Save link').click();
+  await page.locator('.saved-link-folder').getByText(/Chemistry/i).waitFor();
+  assert.match(await page.locator('.saved-link-view .section-caption').innerText(), /Home · Chemistry/i);
+  await page.locator('#command-input').fill('is:bookmark chemistry');
+  await menu.locator('[role=option]').first().waitFor();
+  assert.match(await menu.innerText(), /Biology notes site/);
+  await page.keyboard.press('Escape');
+});

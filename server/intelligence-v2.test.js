@@ -641,3 +641,37 @@ test('deployment config sends baseline security headers without breaking app rou
   assert.match(headers['Referrer-Policy'], /strict-origin/);
   assert.equal(config.headers[0].source, '/(.*)');
 });
+
+
+test('reader highlights validate URLs and quotes, dedupe, bound pages and support notes and removal', async t => {
+  useStorage(t);
+  const hl = await import('../src/highlights.js');
+  assert.equal(hl.loadHighlights().length, 0);
+  assert.equal(hl.addHighlight({ url: 'http://example.com/', quote: 'Valid quote text' }).ok, false);
+  assert.equal(hl.addHighlight({ url: 'https://localhost/page', quote: 'Valid quote text' }).ok, false);
+  assert.equal(hl.addHighlight({ url: 'https://example.com/a', quote: '  ' }).ok, false);
+  const saved = hl.addHighlight({ url: 'https://example.com/a#part', quote: '  The   atmosphere  keeps warmth. ', title: '  Example   Page ' }, 1000);
+  assert.equal(saved.ok, true);
+  assert.equal(saved.item.url, 'https://example.com/a');
+  assert.equal(saved.item.title, 'Example Page');
+  assert.equal(saved.item.quote, 'The atmosphere keeps warmth.');
+  const duplicate = hl.addHighlight({ url: 'https://example.com/a#other', quote: 'the atmosphere keeps warmth.' }, 2000);
+  assert.equal(duplicate.ok, true);
+  assert.equal(duplicate.duplicate, true);
+  assert.equal(hl.loadHighlights().length, 1);
+  assert.equal(hl.highlightsFor('https://example.com/a').length, 1);
+  assert.equal(hl.highlightsFor('https://example.com/b').length, 0);
+  const noted = hl.updateHighlightNote(saved.item.id, '  Important   for exam ');
+  assert.equal(noted.ok, true);
+  assert.equal(noted.item.note, 'Important for exam');
+  for (let i = 0; i < 25; i += 1) {
+    const result = hl.addHighlight({ url: 'https://example.org/many', quote: 'Sentence number ' + i + ' in this page.' }, 3000 + i);
+    if (i < 20) assert.equal(result.ok, true); else assert.equal(result.ok, false);
+  }
+  assert.equal(hl.highlightsFor('https://example.org/many').length, 20);
+  assert.equal(hl.removeHighlight(saved.item.id), true);
+  assert.equal(hl.removeHighlight(saved.item.id), false);
+  assert.equal(hl.highlightsFor('https://example.com/a').length, 0);
+  hl.clearHighlights();
+  assert.equal(hl.loadHighlights().length, 0);
+});

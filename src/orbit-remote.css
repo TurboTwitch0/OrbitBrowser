@@ -418,3 +418,23 @@
 .today-reading-list span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .today-reading-list strong { font-size: .86rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .today-reading-list small { font-size: .72rem; color: rgba(246,239,232,.6); }
+
+/* Reader highlights */
+.orbit-highlight-selection[aria-pressed] { color: #ffd4ad; }
+.orbit-reader-highlight-box { margin: 0 0 8px; }
+.orbit-reader-highlight-status { margin: 0 0 6px; font-size: .78rem; color: #ffd4ad; }
+.orbit-reader-highlights { border: 1px solid rgba(255,255,255,.1); border-radius: 10px; background: rgba(255,255,255,.035); padding: 7px 10px; font-size: .82rem; }
+.orbit-reader-highlights summary { cursor: pointer; color: rgba(255,238,222,.85); font-weight: 600; }
+.orbit-reader-highlights summary span { margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: rgba(255,138,61,.16); color: #ffd4ad; font-size: .7rem; }
+.orbit-reader-highlights ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 190px; overflow-y: auto; }
+.orbit-reader-highlights li { display: flex; align-items: flex-start; gap: 6px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.04); }
+.orbit-highlight-quote { flex: 1; min-width: 0; text-align: left; border: 0; background: none; color: rgba(255,243,232,.9); font: inherit; font-size: .8rem; line-height: 1.4; cursor: pointer; padding: 0; }
+.orbit-highlight-quote:hover { color: #ffd4ad; }
+.orbit-highlight-remove { flex: 0 0 auto; display: grid; place-items: center; border: 0; background: none; color: rgba(255,238,222,.6); padding: 2px; border-radius: 5px; cursor: pointer; }
+.orbit-highlight-remove:hover { color: #ffb3a6; background: rgba(255,255,255,.08); }
+.today-highlight-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.today-highlight-list button { width: 100%; text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.09); background: rgba(255,255,255,.04); color: inherit; cursor: pointer; }
+.today-highlight-list button:hover { border-color: rgba(255,138,61,.5); background: rgba(255,138,61,.08); }
+.today-highlight-list span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.today-highlight-list strong { font-size: .82rem; font-weight: 500; line-height: 1.4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.today-highlight-list small { font-size: .72rem; color: rgba(246,239,232,.6); }
