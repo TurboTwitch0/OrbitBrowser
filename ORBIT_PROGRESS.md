@@ -24,20 +24,20 @@
 
 ## Test results
 - `npm test`: **188 pass, 0 fail** (~1.9 s), including all 180 existing tests and 8 new tests.
-- `npm run build`: success (see latest run in log).
-- Not yet run: Playwright browser suite (`npm run test:browser`), live Vercel verification after push.
+- `npm run build`: success (1.62 s). Output chunks: index 499.11 kB (167.72 kB gzip), workflows 76.57 kB (28.70 kB gzip), turbo 91.65 kB (30.57 kB gzip).
+- `npm run test:browser`: attempted, but Chromium could not launch in this VM (missing system library `libglib-2.0.so.0`). Playwright Chromium was downloaded; system libraries are unavailable. Not a code failure.
+- Deployment: commit `0a75eed` pushed to `origin/main`; Vercel production now serves `assets/index-D2f5hv84.js` (499,111 bytes) which contains `orbit.memory.v1`, `or-table-wrap` and `Unfinished tasks`.
 
 ## Remaining / limitations
 - Search ranking is not yet personalized by recent activity; extra instant-answer kinds (tip, split bill, word count, local time) were not added.
 - Revision plans cover the quiz questions from the session; individual wrong answers are not persisted across reloads.
-- Browser/Playwright and live-site checks need to be done after commit and push.
-- Session clock at last update: 2026-12-18 03:05 UTC (about 9h 33m remaining to deadline).
+- Browser UI changes were not visually inspected in a live browser because Chromium lacks system libraries in this VM; verify Orbit Today panels, Memory dialog, table rendering and follow-up chips in a real browser.
+- Session clock at last update: 2026-12-18 03:07 UTC (about 14h 25m elapsed? No: about 34 minutes elapsed; deadline 17:32:50 UTC).
 
 ## Next steps
-1. Run `npm run build` and `npm test` once more.
-2. Try `npm run test:browser` if Playwright/Chromium is available.
-3. Commit verified changes and push so Vercel deploys; verify the live site.
-4. Continue improving within remaining time if available.
+1. Visually verify the new UI in a browser with system libraries.
+2. Optional: search personalization and extra instant answers.
+3. Continue the improvement loop within remaining time.
 
 ## Notes for resume
 - Repo is a git worktree (`.git` points into `/workspace/repo.git/worktrees/32a14867e2d901dab489e253`). Do not force-push.
