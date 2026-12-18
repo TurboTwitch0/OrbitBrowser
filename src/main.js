@@ -16,6 +16,7 @@ import { mountOrbitApp } from './App.jsx';
 import { bindSearchField, searchBox } from './search-field.js';
 import { rememberSearch } from './intent.js';
 import { isAnswer, loadAnswerNotes, noteEditor, planTasks, saveAnswerNotes } from './notes.js';
+import { todayOverview } from './today.js';
 import { fold, matchScore } from './match.js';
 import { markRecent, quickAccess, trackWorkspace } from './workspace-session.js';
 import { highlightText } from './highlight.js';
@@ -332,6 +333,30 @@ function refreshToday() {
   if (link.innerHTML !== resume) link.innerHTML = resume;
 }
 
+function todayInsight(space) {
+  const overview = todayOverview(space, {
+    pageState, notes, webTabs: orbitWorkspace.sources(),
+    recent: objectFromStorage('orbit.recent-tabs.v1'),
+  });
+  const tasks = overview.tasks.length ? '<section class="today-panel" aria-labelledby="today-tasks-title">' +
+    '<h3 id="today-tasks-title">Unfinished tasks <span>' + overview.counts.tasks + '</span></h3><ul class="today-task-list">' +
+    overview.tasks.map(task => '<li><button type="button" data-tab="' + escape(task.tabId) + '" data-tab-space="' + escape(task.spaceId) + '">' +
+      '<span class="today-task-dot" aria-hidden="true"></span><span><strong>' + escape(task.task) + '</strong>' +
+      (task.detail && task.detail !== task.task ? '<small>' + escape(task.detail) + '</small>' : '') + '</span></button></li>').join('') +
+    '</ul></section>' : '';
+  const notes = overview.notes.length ? '<section class="today-panel" aria-labelledby="today-notes-title">' +
+    '<h3 id="today-notes-title">Recent notes</h3><ul class="today-note-list">' +
+    overview.notes.map(note => '<li><button type="button" data-tab="' + escape(note.id) + '" data-tab-space="' + escape(note.spaceId) + '">' +
+      icon('note', 15) + '<span><strong>' + escape(note.title) + '</strong><small>' + escape(note.category === 'canvas-card' ? 'Canvas item' : 'Saved note') + '</small></span></button></li>').join('') +
+    '</ul></section>' : '';
+  const panels = tasks || notes ? '<div class="today-panels">' + tasks + notes + '</div>' : '';
+  const asks = overview.suggestions.length ? '<section class="today-asks" aria-label="Suggested questions">' +
+    '<span class="today-asks-label">' + icon('sparkles', 14) + 'Ask Turbo AI</span><div role="group" aria-label="Suggested questions">' +
+    overview.suggestions.map(item => '<button type="button" data-ask="' + escape(item.question) + '" data-ask-workflow="' + escape(item.workflow) + '">' +
+      escape(item.label) + icon('arrow', 13) + '</button>').join('') + '</div></section>' : '';
+  return panels + asks;
+}
+
 function dashboard(space) {
   const { cards, resume } = todayContent(space);
   const now = new Date();
@@ -360,6 +385,7 @@ function dashboard(space) {
       </div>
       <div class="quick-grid">${cards}</div>
     </section>
+    <div class="today-insight">${todayInsight(space)}</div>
   </div>`;
 }
 
@@ -613,6 +639,7 @@ function workspaceSnapshot() {
     tabId: current().tabId,
     spaces: spaces().map(space => ({ ...space, tabs: space.tabs.map(searchDetails) })),
     canvas: { positions: objectFromStorage('orbit-canvas-positions-v1'), scope: objectFromStorage('orbit-canvas-view-v1').scope },
+    recent: objectFromStorage('orbit.recent-tabs.v1'),
     pageState,
     readTab,
   };
@@ -822,6 +849,11 @@ app.addEventListener('click', async event => {
   }
   const control = event.target.closest('button');
   if (!control || control.disabled || control.hasAttribute('data-page-action')) return;
+  if (control.dataset.ask) {
+    event.preventDefault();
+    orbitWorkspace.ask({ question: control.dataset.ask, workflow: control.dataset.askWorkflow || 'auto' });
+    return;
+  }
   const { space, tab, tabSpace, action } = control.dataset;
   if (control.dataset.sourceId) orbitWorkspace.selectSource(control.dataset.sourceId);
   else if (space) selectSpace(space);

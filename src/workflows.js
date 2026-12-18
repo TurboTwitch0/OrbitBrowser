@@ -10,6 +10,9 @@ export { chooseWorkflow } from './intent.js';
 export { followUps } from './follow-ups.js';
 import { answerInContext } from './conversation.js';
 import { rankPassages } from './passages.js';
+import { followUpAnswer } from './reasoning.js';
+import { solveMath } from './math-solver.js';
+import { writeAnswer } from './writer.js';
 
 const localResult = (text, heading = 'Answer') => ({ kind: 'local', agent: 'general', label: 'Turbo AI', heading, text, sources: [] });
 const failure = (text, label) => ({ kind: 'unavailable', label, text, sources: [] });
@@ -255,9 +258,28 @@ export async function runWorkflow(question, {
     }
     const readMore = browse === 'auto' && !privateMaterial.test(question) && publicSources.length
       ? item => publicSources.some(source => source.url === item.url) && readCitedArticle(item, signal, onStep) : undefined;
+    if (last && !['tabs', 'code', 'write', 'math'].includes(workflow)) {
+      const reasoning = await followUpAnswer(question, {
+        last, browse, signal, onStep, readMore,
+        lookUp: browse === 'auto' && !privateMaterial.test(question)
+          ? topic => streamSources(topic, { signal, onStep }) : undefined,
+      });
+      signal.throwIfAborted();
+      if (reasoning) return reasoning;
+    }
     const answer = await answerInContext(question, { context, previous, pageScope, signal, onStep, semantic, readMore });
     signal.throwIfAborted();
     if (answer) return answer;
+  }
+  if (workflow === 'math') {
+    onStep('Working through the math steps');
+    const solved = solveMath(question);
+    if (solved) return { ...localResult(solved.text, 'Math'), label: 'Math', private: true };
+  }
+  if (workflow === 'write') {
+    onStep('Revising your writing on this device');
+    const answer = writeAnswer(question, { context, previous, source });
+    return { ...localResult(answer.text, 'Writer'), label: 'Writer', private: true };
   }
   if (workflow === 'tabs') {
     onStep('Scanning open tabs');
@@ -282,6 +304,11 @@ export async function runWorkflow(question, {
       onStep(answer.label + ' on this device');
       return { ...instantResult(answer), private: browse === 'off' };
     }
+  }
+  const solved = workflow === 'math' || /^(?:solve|find x|calculate x)\b/i.test(question.trim()) && question.includes('=') ? solveMath(question) : null;
+  if (solved) {
+    onStep('Working through the math steps');
+    return { ...localResult(solved.text, 'Math'), label: 'Math', private: true };
   }
   const tool = detectTurboToolCommand(question);
   const calculation = answerTurboCalculation(question) ?? answerTurboCalculation('calculate ' + question);

@@ -22,7 +22,7 @@ Choose **Search with sources** for a reference answer, **Ask Turbo AI** for a qu
 
 Recent public queries are kept locally, up to 20. Hover over a recent item and choose **×**, use **Shift Delete** on the selected item, or tap the delete control on a touchscreen. **Clear all** removes recent suggestions from both fields. Dashboard conversations, saved notes and browser tabs are separate.
 
-Select the Orbit logo to open **Orbit Today** for the current Space. Quick access shows three local or browser tabs, prioritizing recent work in that Space. A desktop shortcut on the horizon returns to the latest one.
+Select the Orbit logo to open **Orbit Today** for the current Space. Quick access shows three local or browser tabs, prioritizing recent work in that Space. A desktop shortcut on the horizon returns to the latest one. Below it, Orbit Today lists unfinished tasks and recently saved notes from real workspace data, plus a few suggested questions for Turbo AI. The suggestions adapt to the Space and to the notes and tasks you have.
 
 The source browser has independent tab histories. Drag the divider or use its arrow keys to resize the workspace. The layout controls swap, expand or hide the pane. **Resume browser** returns to the Space, tab, panel layout, Canvas view and conversation position you left. Reader View remembers the scroll offset per history entry and fetches its public text again after reload. On narrow screens the panes stack and scroll independently.
 
@@ -41,6 +41,10 @@ Open [Ask Turbo AI](https://orbitcloudbrowser.vercel.app/#orbit-dashboard) or ch
 | @Code | Looks up MDN Web Docs or uses the loaded local model for code questions | Array.map |
 | @Study | Creates cited study notes and questions with answers you can reveal | Photosynthesis |
 | @TabManager | Locates tabs and notes in the current or named Spaces on this device | Find notes in Study |
+| @Compare | Compares two or more topics with passages and a table; supports follow-ups like **Which one has more moons?** and **What about Jupiter?** | Compare Earth and Mars |
+| @Planner | Builds focus sessions, prioritizes unfinished tasks and organizes a Space into a Canvas plan | Organize my Study space |
+| @Writer | Fixes spelling and grammar and adjusts tone (formal, casual, concise) on this device | Make this more formal: we dont know if its gonna work |
+| @Math | Solves linear equations with visible steps and a check | Solve 2x + 3 = 11 |
 
 Try **Summarize what I have open in Study** or **Turn my open tabs into a Canvas plan**. Expand the completed steps above a response to review its activity. Open a match to jump to it. The current Space, tab and note contents stay on the device for these lookups. Only pages already read in Orbit can contribute their public text. The browser cannot read the contents of other browser windows or signed-in frames.
 
@@ -54,15 +58,20 @@ Select **Browse Web → Off** to use only the on-device model for general questi
 
 Try **What do my Study notes say about catalysts?** followed by **What about temperature?** or **Make that shorter**. Open a result to check its source. In Reader View, select a paragraph and choose **Ask** to limit answers to the selection. Choosing **Ask** without a selection attaches the page. If the passage lacks an answer, **Check the full page** can use more text. In Auto mode this can send the public page URL to Reader. Your question and selection stay on your device. Remove the attachment with **×** to return to your previous draft. On phones, **Resume browser** brings back the Reader pane.
 
-After a public reference search, try **Summarize the second source** or **Compare it with Mars**. Orbit reuses cited Wikipedia excerpts. In Auto mode it can retrieve more of the article for a missing detail or search the other topic in a comparison.
+After a public reference search, try **Summarize the second source** or **Compare it with Mars**. Orbit reuses cited Wikipedia excerpts. In Auto mode it can retrieve more of the article for a missing detail or search the other topic in a comparison. Follow-ups such as **Which one has more moons?**, **How many more?**, **What about Jupiter?**, **Put all three into a comparison table**, **Show your sources** and **Compare its height with the Burj Khalifa** compare only numbers found in the cited passages, show the evidence and never invent a fact when a passage is missing. Answers render Markdown tables, ordered lists, quotes and links.
 
 Try **How tall is the Eiffel Tower?** followed by **How wide is it?**. Orbit looks for evidence of the requested dimension and can show the width of the base separately from the tower's height. Choose the numbered citation to check the passage in context. These answers use text matching and can miss relevant passages. Reader uses bounded excerpts, so details in long articles may fall outside the available text. A changed page or a removed tab may no longer have the original passage.
 
 ### Practice and plan
 
 - Choose **Quiz me on those passages** or **Start quiz**. Type a missing word or number and press Enter to check it. Use **Hint**, reveal an answer, or review only the questions you missed.
-- Ask **What’s left in Workshop?** to see unfinished tasks, then **Fit those into 25 minutes**. Try **Fit that into 15 minutes** to change the budget. **Send to Canvas** saves the steps, links and time estimates. The card updates the minutes left as you complete steps.
+- Ask **What’s left in Workshop?** to see unfinished tasks, then **Fit those into 25 minutes**. Try **Fit that into 15 minutes** to change the budget, **Prioritize the important things** or **I only have 20 minutes**. **Send to Canvas** saves the steps, links and time estimates. The card updates the minutes left as you complete steps. You can also type **Save that plan to Canvas** or **Save that to Notes** in chat.
+- After finding notes, ask **Explain the hardest concepts**, **Make a quiz from those**, **Give me hints** or **Create a revision plan based on what I got wrong**. Try **Create a 30-minute study session**, **Quiz me on everything I learned today**, **Organize my Study space** or **Continue where I left off**.
 - Local answers about your workspace, Reader attachments and quiz scores stay in the current session. Explicitly saved notes, cards and tabs use this browser’s local storage.
+
+### Memory
+
+Memory is optional and stored only in this browser. Open **Memory** in the Ask Turbo AI header to turn it on or off, add an item, or edit and delete saved items. You can also say **Remember that I prefer short answers with examples**, **What do you remember?** or **Forget about …** in chat. Only explicit requests are saved. Passwords, API keys, tokens, card numbers and similar credentials are rejected. Saved items are used only on the device with the local model when they match the current question; they are never sent to Groq or a search provider.
 
 ### Optional semantic search
 

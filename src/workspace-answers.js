@@ -20,7 +20,7 @@ const spaceWords = /\b(home|study|workshop)\b/i;
 const tidy = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
 const preview = text => text.length > 185 ? text.slice(0, 182).trimEnd() + '…' : text;
 
-const planRequest = /\b(?:plan|checklist|action\s+items?|to[- ]?do(?:\s+list)?|roadmap|next steps)\b/i;
+const planRequest = /\b(?:plan|checklist|action\s+items?|to[- ]?do(?:\s+list)?|roadmap|next steps|organi[sz]e)\b/i;
 const canvasRequest = /\b(?:my |our |the |this |on |in |a )canvas\b|\bcanvas (?:cards?|items?|plan|board|in|for)\b/i;
 const filler = new Set(('a an the about all and are at by can could current have show give find for from go group i in into is list locate me my of on open orbit organize organise our please search space spaces summarize summarise tab tabs these this to what which where am do you s active across home study workshop notes note ideas journal notebook with titled called saved containing related there been help summary review get look name now everything any how many count number turn make build create plan canvas card cards items item board checklist to-do todo roadmap action next steps use using bookmarks bookmark workspace explain tell read through sort write wrote did set up put seen today highlights include including quick brief currently have got still left them that and projects project has want would like').split(' '));
 
@@ -33,7 +33,10 @@ export function namedTab(text, context) {
 }
 
 export function workspaceRequest(text, context) {
-  return /\b(?:my |our |these |open |current |active |all |this )+(?:(?:home|study|workshop) )?(?:tabs?|spaces?|notes?|workspace|journal|bookmarks?|idea board|tasks?|checklist|schedule|planner)\b/i.test(text) ||
+  return /\b(?:continue|resume|pick up)(?: from)? where i left off\b/i.test(text) ||
+    /\b(?:find|locate|show|list|search|open)\b[^?.!]{0,60}\b(?:notes?|journal|bookmarks?|tabs?|cards?|tasks?)\b/i.test(text) ||
+    /\bnotes?\s+(?:about|on|covering)\b/i.test(text) ||
+    /\b(?:my |our |these |open |current |active |all |this )+(?:(?:home|study|workshop) )?(?:tabs?|spaces?|notes?|workspace|journal|bookmarks?|idea board|tasks?|checklist|schedule|planner)\b/i.test(text) ||
     /\b(?:(?:how much|when|where|what) (?:did i|have i|do i|was my|were my) (?:pay|paid|spend|spent|buy|bought|book|booked|leave|left|put|save|saved|keep|kept|plan|planned)|how much (?:is|was|are|were) my |when is my )/i.test(text) ||
     /\b(?:(?:what|where|when) (?:did|have) i (?:write|written|save|saved|put|note|noted|mention|mentioned|jot|jotted|say|said)|what(?:'s|’s| is) (?:left|next|unfinished)|what should i (?:do|work on) next|(?:study|workshop|home) (?:tabs|notes|tasks|planner|checklist))\b/i.test(text) ||
     /\b(?:find|locate|summari[sz]e|list|search|show|open|organize|group|which|what)\b.*\b(?:open tabs?|tabs?|my notes|notes (?:in|from)|spaces?)\b/i.test(text) ||
@@ -90,7 +93,58 @@ export function scanWorkspace(context) {
   return { active, cards };
 }
 
+export function resumeAnswer(context, index = scanWorkspace(context)) {
+  const { active, cards } = index;
+  const recent = context.recent && typeof context.recent === 'object' ? context.recent : {};
+  const used = new Set();
+  const items = [];
+  const add = card => {
+    if (!card || used.has(card.tab.id)) return;
+    used.add(card.tab.id);
+    items.push({
+      spaceId: card.space.id, space: card.space.label, tabId: card.tab.id, sourceId: card.tab.sourceId,
+      title: card.tab.title, detail: preview(card.description || card.tab.title), category: card.tab.category, moved: card.moved,
+    });
+  };
+  for (const space of [active, ...context.spaces.filter(space => space !== active)]) {
+    const ids = Array.isArray(recent[space.id]) ? recent[space.id] : [];
+    const seen = new Set(ids);
+    // Most recent activity first, then recently visited live web tabs, then the active tab.
+    for (const id of ids) {
+      const card = cards.find(entry => entry.space.id === space.id && entry.tab.id === id && !['dashboard', 'agents', 'radio'].includes(entry.tab.category));
+      if (card) add(card);
+      if (items.length >= 4) break;
+    }
+    if (items.length >= 4) break;
+    for (const tab of context.webTabs || []) {
+      if (tab.spaceId !== space.id || seen.has(tab.id)) continue;
+      add(cards.find(entry => entry.tab.id === tab.id) || { tab, space, description: tab.title });
+      if (items.length >= 4) break;
+    }
+    if (items.length >= 4) break;
+  }
+  if (!items.length) {
+    const card = cards.find(entry => entry.space === active && entry.tab.id === (context.page?.id || context.tabId) && !['dashboard', 'agents', 'radio'].includes(entry.tab.category));
+    add(card);
+  }
+  if (!items.length) {
+    return { kind: 'unavailable', label: 'TabManager', private: true, sources: [],
+      text: 'I don\u2019t have a recent tab to resume yet. Open a tab or a website, then ask again.' };
+  }
+  const first = items[0];
+  const rest = items.slice(1);
+  const heading = 'Continue where you left off';
+  const intro = 'Last active: ' + first.title + ' in ' + first.space + '.' +
+    (rest.length ? ' Also open: ' + rest.map(item => item.title).join(', ') + '.' : '');
+  return {
+    kind: 'workspace', agent: 'tabs', label: 'TabManager', heading, intro, scope: first.space,
+    subject: 'Continue', items, count: items.length, sources: [], private: true,
+    text: [heading, intro, ...items.map(item => '- ' + item.space + ' \u00b7 ' + item.title + ' \u2014 ' + item.detail)].join('\n'),
+  };
+}
+
 export function workspaceAnswer(text, context, index = scanWorkspace(context)) {
+  if (/\b(?:continue|resume|pick up)(?: from)? where i left off\b/i.test(text)) return resumeAnswer(context, index);
   const { active, cards } = index;
   const reference = namedTab(text, context);
   const named = spaceWords.exec(text)?.[1]?.toLowerCase();
@@ -99,7 +153,8 @@ export function workspaceAnswer(text, context, index = scanWorkspace(context)) {
   const plan = planRequest.test(text) && !reference;
   const here = /\b(?:this|current|active) space\b/i.test(text);
   const all = !current && !here && !named && (canvas && context.canvas?.scope !== 'current' ||
-    /\b(?:all|across|open tabs?|my tabs?|my spaces?|everything)\b/i.test(text));
+    /\b(?:all|across|open tabs?|my tabs?|my spaces?|everything)\b/i.test(text) ||
+    /\b(?:find|locate|search|where(?:\s+are|\s+is)?)\b/i.test(text));
   const target = named || (current && context.page?.spaceId) || active.id;
   const notes = !reference && /\b(?:notes?|journal|ideas?|notebook)\b/i.test(text);
   const bookmarks = /\bbookmarks?\b/i.test(text);

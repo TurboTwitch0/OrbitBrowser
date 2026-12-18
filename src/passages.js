@@ -32,6 +32,7 @@ export const asksMeasurement = text => /\bhow many\b/i.test(text) || measurement
 function lengths(quote) {
   return quote.replaceAll('§', '').replace(/\s*\(\d[^()]{0,60}\)/g, '')
     .replace(/\b\d[\d,.]*(?:\s+(?:million|billion|thousand))?[\s-]*(?:km|cm|mm|m|ft|mi|inches|feet|foot|miles?|(?:kilo|centi|milli)?met(?:er|re)s?)\b/gi, '§')
+    .replace(/§[-–]/g, '§ ')
     .replace(/§ (?:longer|shorter|higher|taller|wider|narrower|deeper|lower|less|more)\b/gi, '');
 }
 

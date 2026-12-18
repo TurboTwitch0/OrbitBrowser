@@ -6,10 +6,14 @@ import { addressIntent, read, save } from './state.js';
 
 export const AGENT_MENU = [
   { id: 'research', name: 'Research', icon: 'search', detail: 'Find answers with public sources' },
+  { id: 'compare', name: 'Compare', icon: 'canvas', detail: 'Compare topics, websites and documents' },
   { id: 'summarize', name: 'Summarize', icon: 'note', detail: 'Condense a page, notes or pasted text' },
-  { id: 'code', name: 'Code', icon: 'code', detail: 'Explore code and developer documentation' },
   { id: 'study', name: 'Study', icon: 'study', detail: 'Build study notes and recall questions' },
   { id: 'tabs', name: 'TabManager', icon: 'tabs', detail: 'Find tabs and notes across your spaces' },
+  { id: 'planner', name: 'Planner', icon: 'clock', detail: 'Plan sessions, tasks and Canvas steps' },
+  { id: 'code', name: 'Code', icon: 'code', detail: 'Explore code and developer documentation' },
+  { id: 'writer', name: 'Writer', icon: 'note', detail: 'Improve grammar, tone and clarity' },
+  { id: 'math', name: 'Math', icon: 'bolt', detail: 'Solve math problems with clear steps' },
 ];
 export const agentById = id => AGENT_MENU.find(item => item.id === id);
 export const HISTORY_KEY = 'orbit.recent-searches.v1';
@@ -203,7 +207,10 @@ export const summaryCommand = /^(?:please\s+)?(?:summari[sz]e|give me (?:a )?sum
 
 export function chooseWorkflow(question, selected = 'auto', context) {
   if (/^(?:(?:please )?summari[sz]e )?(?:this|the active|my active|the current|my current) (?:tab|page|article|website)[.!?]*$/i.test(question)) return 'summarize';
-  if (selected === 'tabs' || workspaceRequest(question, context)) return 'tabs';
+  if (selected === 'tabs' || selected === 'planner' || workspaceRequest(question, context)) return 'tabs';
+  if (selected === 'compare') return 'research';
+  if (selected === 'writer') return 'write';
+  if (selected === 'math') return 'math';
   if (selected === 'summarize' || summaryCommand.test(question)) return 'summarize';
   if (selected === 'auto' && /\b(?:code example|javascript|html|css|web api|debug)\b/i.test(question)) return 'code';
   return selected;

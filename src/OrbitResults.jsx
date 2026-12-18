@@ -277,40 +277,86 @@ function WorkspaceResult({ result, ...actions }) {
 // Only render emphasis and short code spans. Model text cannot create links,
 // inject arbitrary HTML or trigger any action.
 function InlineText({ text }) {
-  return text.split(/(\*\*[^*\n]{1,300}\*\*|`[^`\n]{1,500}`)/g).map((part, i) => {
+  return text.split(/(\*\*[^*\n]{1,300}\*\*|\*[^*\n]{1,200}\*|`[^`\n]{1,500}`|https?:\/\/[^\s<>"')]{4,400})/g).map((part, i) => {
     if (i % 2 === 0) return part;
-    return part.startsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> : <code key={i}>{part.slice(1, -1)}</code>;
+    if (part.startsWith('**')) return <strong key={i}>{part.slice(2, -2)}</strong>;
+    if (part.startsWith('`')) return <code key={i}>{part.slice(1, -1)}</code>;
+    if (part.startsWith('*')) return <em key={i}>{part.slice(1, -1)}</em>;
+    const href = safeUrl(part);
+    return href && !href.startsWith('javascript:') ? <a key={i} href={href} target="_blank" rel="noopener noreferrer">{part}</a> : part;
   });
+}
+
+function tableCells(line) {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim());
+}
+
+function ResultTable({ table }) {
+  if (!Array.isArray(table?.headers) || !Array.isArray(table?.rows) || !table.rows.length) return null;
+  return <div className="or-table-wrap">
+    <table className="or-table">
+      <thead><tr>{table.headers.map((cell, i) => <th key={i} scope="col"><InlineText text={String(cell)} /></th>)}</tr></thead>
+      <tbody>{table.rows.map((row, r) => <tr key={r}>{row.map((cell, c) => c === 0
+        ? <th key={c} scope="row"><InlineText text={String(cell)} /></th>
+        : <td key={c}><InlineText text={String(cell)} /></td>)}</tr>)}</tbody>
+    </table>
+  </div>;
 }
 
 function FormattedText({ text }) {
   const sections = [];
   let group = null;
-  for (const line of text.split('\n')) {
+  let table = null;
+  const lines = String(text || '').split('\n');
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
     if (/^\s*```/.test(line)) {
       if (group?.type === 'code') group = null;
       else {
         group = { type: 'code', lines: [] };
         sections.push(group);
       }
+      table = null;
       continue;
     }
     if (group?.type === 'code') { group.lines.push(line); continue; }
-    if (!line.trim()) { group = null; continue; }
-    const heading = /^#{1,6}\s+(.+)/.exec(line);
-    const bullet = /^\s*(?:[-*•]|\d+\.)\s+(.+)/.exec(line);
-    const type = heading ? 'heading' : bullet ? 'list' : 'body';
-    if (type === 'heading' || type !== group?.type) {
-      group = { type, lines: [] };
-      sections.push(group);
+    if (!line.trim()) { group = null; table = null; continue; }
+    // Markdown tables: a header row, a divider row, then body rows.
+    if (/^\s*\|.*\|\s*$/.test(line) && index + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(lines[index + 1])) {
+      table = { type: 'table', rows: [tableCells(line)] };
+      sections.push(table);
+      group = null;
+      index += 1;
+      continue;
     }
-    group.lines.push(heading?.[1] || bullet?.[1] || line);
+    if (table && /^\s*\|.*\|\s*$/.test(line)) { table.rows.push(tableCells(line)); continue; }
+    table = null;
+    if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line)) { sections.push({ type: 'rule' }); group = null; continue; }
+    const heading = /^#{1,6}\s+(.+)/.exec(line);
+    const quote = /^\s*>\s?(.*)$/.exec(line);
+    const bullet = /^\s*[-*•]\s+(.+)/.exec(line);
+    const ordered = /^\s*\d+[.)]\s+(.+)/.exec(line);
+    const type = heading ? 'heading' : quote ? 'quote' : bullet ? 'list' : ordered ? 'ordered' : 'body';
+    if (type === 'heading' || type === 'rule' || type !== group?.type) {
+      group = { type, lines: [] };
+      if (type !== 'rule') sections.push(group);
+    }
+    group.lines.push(heading?.[1] || bullet?.[1] || ordered?.[1] || quote?.[1] || line);
   }
-  return sections.map(({ type, lines }, index) => {
-    if (type === 'heading') return <h3 key={index}><InlineText text={lines[0]} /></h3>;
-    if (type === 'list') return <ul key={index}>{lines.map((line, i) => <li key={i}><InlineText text={line} /></li>)}</ul>;
-    if (type === 'code') return <pre key={index}><code>{lines.join('\n')}</code></pre>;
-    return <p key={index}><InlineText text={lines.join('\n')} /></p>;
+  return sections.map((section, index) => {
+    const { type, lines: content = [] } = section;
+    if (type === 'rule') return <hr key={index} />;
+    if (type === 'heading') return <h3 key={index}><InlineText text={content[0]} /></h3>;
+    if (type === 'list') return <ul key={index}>{content.map((line, i) => <li key={i}><InlineText text={line} /></li>)}</ul>;
+    if (type === 'ordered') return <ol key={index}>{content.map((line, i) => <li key={i}><InlineText text={line} /></li>)}</ol>;
+    if (type === 'quote') return <blockquote key={index}>{content.map((line, i) => <p key={i}><InlineText text={line} /></p>)}</blockquote>;
+    if (type === 'code') return <pre key={index}><code>{content.join('\n')}</code></pre>;
+    if (type === 'table') return <div className="or-table-wrap" key={index}><table className="or-table">
+      <thead><tr>{section.rows[0].map((cell, i) => <th key={i} scope="col"><InlineText text={cell} /></th>)}</tr></thead>
+      <tbody>{section.rows.slice(1).map((row, r) => <tr key={r}>{row.map((cell, c) => c === 0
+        ? <th key={c} scope="row"><InlineText text={cell} /></th> : <td key={c}><InlineText text={cell} /></td>)}</tr>)}</tbody>
+    </table></div>;
+    return <p key={index}><InlineText text={content.join('\n')} /></p>;
   });
 }
 
@@ -331,7 +377,8 @@ function Answer({ result, sources, onOpenSource }) {
     <section className="or-formatted">
       {result.heading && <h2>{result.heading}</h2>}
       {result.points?.length > 1 ? <ul>{result.points.map((text, i) => <li key={i}>{point(text, i)}</li>)}</ul>
-        : result.points?.length ? <p>{point(result.points[0], 0)}</p> : !result.caveat && <FormattedText text={result.text} />}
+        : result.points?.length ? <p>{point(result.points[0], 0)}</p> : !result.caveat && !result.table && <FormattedText text={result.text} />}
+      {result.table && <ResultTable table={result.table} />}
       {result.caveat && <p className="or-credit">{result.caveat}</p>}
     </section>
     <Sources sources={sources} onOpenSource={onOpenSource} />

@@ -13,14 +13,15 @@ export function durationInMinutes(question) {
 
 export function agendaRequest(question) {
   return /\b(?:unfinished|pending|remaining|incomplete|overdue|outstanding|unchecked|completed|checked off|finished|still (?:to do|open|left))\b.*\b(?:tasks?|plans?|work|items?|study|workshop|home|canvas|checklist|to-?dos?)\b/i.test(question)
-    || /\b(?:tasks?|plans?|items?|work|checklist|canvas)\b.*\b(?:left|due|next|pending|remaining|unfinished|completed|incomplete|done|still open|are open)\b/i.test(question)
+    || /\b(?:tasks?|plans?|items?|checklist|canvas)\b.*\b(?:left|due|next|pending|remaining|unfinished|completed|incomplete|done|still open|are open)\b/i.test(question)
+    || /\bwork\b.*\b(?:left|due|next|pending|remaining|unfinished|incomplete|still open)\b/i.test(question)
     || /\bwhat (?:have i|did i) (?:done|finished|completed|checked off)\b/i.test(question)
     || /\b(?:what(?:'s|’s| is| do i have| have i got) (?:still )?(?:left|next|due|unfinished)|what (?:have|did) i (?:finish|complete|check off)|what should i (?:do|work on|tackle|focus on) next|(?:my|workshop|study|home|canvas) (?:tasks?|to[- ]?dos?|schedule|checklist)|on (?:my|the) (?:agenda|schedule|checklist))\b/i.test(question);
 }
 
 export function namedSpace(question) {
   const match = /\b(?:in|from|for|across) (?:my |the )?(home|study|workshop)\b/i.exec(question)
-    || /\b(home|study|workshop) (?:space|tabs?|notes?|plan|planner|tasks?|checklist)\b/i.exec(question)
+    || /\b(home|study|workshop) (?:space|tabs?|notes?|plan|planner|tasks?|checklist|session)\b/i.exec(question)
     || /\b(home|workshop)\b/i.exec(question);
   return match?.[1].toLowerCase();
 }

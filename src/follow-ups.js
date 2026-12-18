@@ -11,17 +11,31 @@ export function followUps(result) {
   }
   if (result.agenda) return result.items.length && !result.checked ? [
     { question: 'Fit those into 25 minutes', workflow: 'tabs' },
+    { question: 'Prioritize the important things', workflow: 'tabs' },
+    { question: 'I only have 20 minutes', workflow: 'tabs' },
     { question: 'What have I finished' + (result.scope === 'all spaces' ? '' : ' in ' + result.scope) + '?', workflow: 'tabs' },
   ] : [{ question: 'Show my remaining tasks', workflow: 'tabs' }];
   if (result.passages) return [
     { question: 'Make that shorter', workflow: 'summarize' },
+    { question: 'Explain the hardest concepts', workflow: 'tabs' },
     { question: 'Quiz me on those passages', workflow: 'study' },
     { question: 'Make a 20-minute plan from those', workflow: 'tabs' },
     { question: 'Tell me more', workflow: 'ask' },
   ];
   if (result.study?.practice) return [
+    { question: 'Give me hints', workflow: 'study' },
+    { question: 'Create a revision plan based on what I got wrong', workflow: 'study' },
     { question: 'Summarize those notes', workflow: 'summarize' },
     { question: 'Make a 20-minute plan from those', workflow: 'tabs' },
+  ];
+  if (result.comparison?.entries?.length >= 2) return [
+    { question: 'How many more?', workflow: 'research' },
+    { question: 'Put them in a comparison table', workflow: 'research' },
+    { question: 'Show your sources', workflow: 'research' },
+  ];
+  if (result.table && result.pointTitles?.length >= 2) return [
+    { question: 'Show your sources', workflow: 'research' },
+    { question: 'Quiz me on ' + result.pointTitles[0], workflow: 'study' },
   ];
   if (result.kind === 'workspace') {
     const space = result.items?.[0]?.space || 'Study';
@@ -51,6 +65,8 @@ export function followUps(result) {
     const topic = articles.find(article => article.url === result.citations?.[0])?.title || articles[0]?.title;
     const related = articles.find(article => article.title !== topic && article.title.length < 64)?.title;
     const choices = [{ question: 'Summarize these sources', workflow: 'summarize' }];
+    if (result.pointTitles?.length >= 2) choices.push({ question: 'Put them in a comparison table', workflow: 'research' });
+    choices.push({ question: 'Show your sources', workflow: 'research' });
     if (topic && topic.length < 70) {
       choices.push({ question: 'Quiz me on ' + topic, workflow: 'study' });
       if (result.pointTitles?.length === 2 && related) {

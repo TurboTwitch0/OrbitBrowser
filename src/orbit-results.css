@@ -223,3 +223,46 @@
 .or-formatted p > code { color: #ffe0c4; overflow-wrap: anywhere; }
 .or-formatted, .or-workspace, .or-answer-actions, .or-followups { min-width: 0; overflow-wrap: anywhere; }
 .or-followups button { max-width: 100%; text-align: left; white-space: normal; }
+
+/* Comparison tables and rich answer blocks */
+.or-table-wrap { margin: 12px 0 4px; overflow-x: auto; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; background: rgba(255,255,255,.035); }
+.or-table { width: 100%; border-collapse: collapse; font-size: .92rem; line-height: 1.45; }
+.or-table th, .or-table td { padding: 9px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid rgba(255,255,255,.08); }
+.or-table thead th { font-size: .74rem; letter-spacing: .06em; text-transform: uppercase; color: rgba(255,214,170,.85); background: rgba(255,138,61,.08); }
+.or-table tbody th { font-weight: 600; color: #fff7ed; white-space: nowrap; }
+.or-table tbody tr:last-child th, .or-table tbody tr:last-child td { border-bottom: 0; }
+.or-formatted blockquote { margin: 10px 0; padding: 8px 14px; border-left: 3px solid rgba(255,138,61,.65); background: rgba(255,138,61,.06); border-radius: 0 10px 10px 0; color: rgba(255,244,232,.86); }
+.or-formatted blockquote p { margin: 4px 0; }
+.or-formatted hr { border: 0; height: 1px; margin: 14px 0; background: rgba(255,255,255,.12); }
+.or-formatted ol { margin: 8px 0 10px; padding-left: 22px; }
+.or-formatted a { color: #ffc28f; text-underline-offset: 2px; }
+
+/* Memory settings */
+.orbit-memory-open { appearance: none; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.13); color: inherit; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: .84rem; cursor: pointer; }
+.orbit-memory-open:hover { border-color: rgba(255,138,61,.55); color: #ffd4ad; }
+.orbit-memory-backdrop { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 18px; background: rgba(7,6,12,.72); backdrop-filter: blur(8px); }
+.orbit-memory { width: min(560px, 100%); max-height: min(78vh, 720px); display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: 18px; outline: none;
+  background: linear-gradient(180deg, rgba(32,26,46,.98), rgba(16,13,26,.98)); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 24px 70px rgba(0,0,0,.55); color: #f6efe8; }
+.orbit-memory header, .orbit-memory footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.orbit-memory header strong { display: block; font-size: 1.05rem; }
+.orbit-memory header small { color: rgba(246,239,232,.6); font-size: .78rem; }
+.orbit-memory button { appearance: none; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.13); color: inherit; border-radius: 9px; padding: 5px 10px; font: inherit; font-size: .82rem; cursor: pointer; }
+.orbit-memory button:hover:not(:disabled) { border-color: rgba(255,138,61,.55); color: #ffd4ad; }
+.orbit-memory button:disabled { opacity: .45; cursor: default; }
+.orbit-memory header button { font-size: 1.1rem; line-height: 1; padding: 4px 9px; }
+.orbit-memory-toggle { display: flex; align-items: center; gap: 8px; font-size: .88rem; }
+.orbit-memory-hint { margin: 0; color: rgba(246,239,232,.62); font-size: .8rem; line-height: 1.45; }
+.orbit-memory-add { display: flex; gap: 8px; }
+.orbit-memory-add input, .orbit-memory-item input { flex: 1; min-width: 0; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.14); border-radius: 9px; padding: 8px 10px; color: inherit; font: inherit; font-size: .88rem; }
+.orbit-memory-note { margin: 0; font-size: .8rem; color: #ffd4ad; }
+.orbit-memory-list { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
+.orbit-memory-empty { margin: 4px 0; color: rgba(246,239,232,.55); font-size: .86rem; }
+.orbit-memory-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 9px 10px; border-radius: 11px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); }
+.orbit-memory-item p { margin: 0; font-size: .87rem; line-height: 1.45; overflow-wrap: anywhere; }
+.orbit-memory-item > div { display: flex; gap: 6px; flex-shrink: 0; }
+.orbit-memory-type { display: inline-block; margin-right: 7px; padding: 1px 7px; border-radius: 999px; font-size: .68rem; letter-spacing: .04em; text-transform: uppercase; color: #ffd4ad; background: rgba(255,138,61,.14); border: 1px solid rgba(255,138,61,.28); }
+.orbit-memory footer { font-size: .8rem; color: rgba(246,239,232,.62); }
+@media (max-width: 640px) {
+  .or-table th, .or-table td { padding: 7px 9px; }
+  .orbit-memory-item { flex-direction: column; }
+}
