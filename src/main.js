@@ -20,6 +20,7 @@ import { todayOverview } from './today.js';
 import { fold, matchScore } from './match.js';
 import { markRecent, quickAccess, trackWorkspace } from './workspace-session.js';
 import { highlightText } from './highlight.js';
+import { NOTE_TEMPLATES, exportNotesJson, importNotesJson, normalizeFolder, parseTags, templateById } from './note-tools.js';
 
 const escape = (value = '') => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -285,7 +286,7 @@ function sidebar(space, tab) {
           <span class="space-icon">${icon(item.id, 16)}</span><span>${escape(item.label)}</span><span class="space-count">${item.tabs.length}</span>
         </button>`).join('')}
       </nav>
-      <div class="tabs-heading"><div class="section-caption">${escape(space.label)} tabs</div><button type="button" id="add-link" class="icon-button" aria-label="Add a saved link" title="Add a saved link">${icon('plus', 17)}</button></div>
+      <div class="tabs-heading"><div class="section-caption">${escape(space.label)} tabs</div><div class="tabs-heading-actions"><button type="button" id="add-note" class="icon-button" aria-label="New note" title="New note">${icon('note', 16)}</button><button type="button" id="add-link" class="icon-button" aria-label="Add a saved link" title="Add a saved link">${icon('plus', 17)}</button></div></div>
       <div class="tab-filter">${icon('search', 14)}
         <input type="search" id="tab-filter" aria-label="Filter tabs" maxlength="128" placeholder="Filter tabs" value="${escape(tabFilter)}">
         <button type="button" id="clear-tab-filter" aria-label="Clear tab filter" ${tabFilter ? '' : 'hidden'}>${icon('close', 13)}</button>
@@ -404,6 +405,7 @@ function dialogs() {
       <label for="settings-name">Display name</label><input id="settings-name" name="name" maxlength="32" placeholder="Your name" value="${escape(settings.name)}">
       <label for="settings-engine">Search engine</label><select id="settings-engine" name="engine"><option value="duckduckgo" ${settings.engine === 'duckduckgo' ? 'selected' : ''}>DuckDuckGo</option><option value="google" ${settings.engine === 'google' ? 'selected' : ''}>Google</option></select>
       <label for="settings-motion">Ambient background motion</label><select id="settings-motion" name="motion"><option value="system" ${settings.motion === 'system' ? 'selected' : ''}>Follow device settings</option><option value="off" ${settings.motion === 'off' ? 'selected' : ''}>Off</option></select>
+      <div class="settings-backup"><span>Notes backup</span><div><button type="button" class="utility-button" id="export-notes">Export notes</button><button type="button" class="utility-button" id="import-notes">Import notes</button></div><input id="import-notes-file" type="file" accept=".json,application/json" hidden aria-label="Import notes file"><p id="notes-backup-status" class="dialog-copy" role="status"></p></div>
       <button type="submit" class="primary-button">Save settings</button>
     </form>
   </dialog>
@@ -415,6 +417,19 @@ function dialogs() {
       <label for="link-title">Tab name <span class="dialog-optional">(optional)</span></label><input id="link-title" name="title" maxlength="60">
       <p id="link-error" class="form-error" role="alert" hidden></p>
       <button type="submit" class="primary-button">Save link</button>
+    </form>
+  </dialog>
+  <dialog id="note-dialog" class="settings-dialog" aria-labelledby="note-dialog-title">
+    <form id="note-form">
+      <div class="settings-heading"><h2 id="note-dialog-title">New note</h2><button type="button" class="icon-button" data-action="close-dialog" aria-label="Close note editor">${icon('close')}</button></div>
+      <p class="dialog-copy">Create a note in ${escape(currentSpace().label)}. Markdown is supported.</p>
+      <label for="note-template">Template</label><select id="note-template">${NOTE_TEMPLATES.map(template => `<option value="${template.id}">${escape(template.label)}</option>`).join('')}</select>
+      <label for="note-title">Title</label><input id="note-title" name="title" maxlength="72" required placeholder="e.g. Cell division review">
+      <label for="note-body">Note text</label><textarea id="note-body" name="body" rows="7" maxlength="20000" placeholder="Write a note. Use # headings, lists and **bold** text."></textarea>
+      <div class="note-dialog-row"><div><label for="note-folder">Folder <span class="dialog-optional">(optional)</span></label><input id="note-folder" name="folder" maxlength="40" list="note-folders" placeholder="e.g. Biology"></div><div><label for="note-tags">Tags <span class="dialog-optional">(comma separated)</span></label><input id="note-tags" name="tags" maxlength="160" placeholder="revision, exam"></div></div>
+      <datalist id="note-folders">${[...new Set(notes.map(note => note.folder).filter(Boolean))].map(folder => `<option value="${escape(folder)}"></option>`).join('')}</datalist>
+      <p id="note-error" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="button" class="utility-button" data-action="close-dialog">Cancel</button><button type="submit" class="primary-button">Create note</button></div>
     </form>
   </dialog>
   <dialog id="remove-link-dialog" class="settings-dialog" aria-labelledby="remove-title">
@@ -742,6 +757,99 @@ function saveAnswer({ question, text, sources = [], spaceId = current().spaceId,
   return note;
 }
 
+function applyNoteTemplate(id) {
+  const dialog = app.querySelector('#note-dialog');
+  const template = templateById(id);
+  if (!dialog) return;
+  dialog.querySelector('#note-title').value = template.title;
+  dialog.querySelector('#note-body').value = template.body;
+}
+
+function openNoteDialog() {
+  const dialog = app.querySelector('#note-dialog');
+  if (!dialog) return;
+  dialog.querySelector('form').reset();
+  dialog.querySelector('#note-template').value = 'blank';
+  applyNoteTemplate('blank');
+  dialog.querySelector('#note-title').value = '';
+  dialog.querySelector('#note-body').value = '';
+  dialog.querySelector('#note-title').removeAttribute('aria-invalid');
+  dialog.querySelector('#note-error').hidden = true;
+  openDialog('#note-dialog', '#note-title');
+}
+
+function finishNote(form) {
+  const fields = new FormData(form);
+  let body = String(fields.get('body') || '').slice(0, 20000);
+  let title = String(fields.get('title') || '').replace(/\s+/g, ' ').trim().slice(0, 72);
+  const error = form.querySelector('#note-error');
+  if (!title && !body.trim()) {
+    error.textContent = 'Add a title or some note text.';
+    error.hidden = false;
+    form.querySelector('#note-title').focus();
+    return;
+  }
+  if (!title) title = body.trim().split(/\r?\n/)[0].slice(0, 72);
+  const id = 'note-' + crypto.randomUUID();
+  const now = Date.now();
+  const tags = parseTags(fields.get('tags'));
+  const folder = normalizeFolder(fields.get('folder'));
+  const note = {
+    id, spaceId: current().spaceId, category: 'answer-note', url: 'orbit://' + current().spaceId + '/' + id,
+    title, text: body, sources: [], tasks: [], tags, folder,
+    createdAt: now, updatedAt: now, searchText: [title, body, ...tags, folder].filter(Boolean).join('\n'),
+  };
+  notes.push(note);
+  if (!saveAnswerNotes(notes)) {
+    notes.pop();
+    error.textContent = 'This note could not be saved. Check browser storage.';
+    error.hidden = false;
+    return;
+  }
+  closeDialog(form.closest('dialog'));
+  tabFilter = '';
+  selectTab(note.spaceId, note.id);
+  showToast('Note created in ' + SPACES.find(space => space.id === note.spaceId).label + ' notes.');
+}
+
+function exportNotesFile() {
+  const status = app.querySelector('#notes-backup-status');
+  try {
+    const blob = new Blob([exportNotesJson(notes)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'orbit-notes.json';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (status) status.textContent = 'Exported ' + notes.length + (notes.length === 1 ? ' note.' : ' notes.');
+  } catch {
+    if (status) status.textContent = 'Could not export notes in this browser.';
+  }
+}
+
+async function importNotesFile(file) {
+  const status = app.querySelector('#notes-backup-status');
+  if (!file) return;
+  if (file.size > 2 * 1024 * 1024) { if (status) status.textContent = 'Keep the notes file under 2 MB.'; return; }
+  let result;
+  try { result = importNotesJson(await file.text(), { targetSpaceId: current().spaceId, existing: notes }); }
+  catch { result = { ok: false, error: 'That notes file could not be read.' }; }
+  if (!result.ok) { if (status) status.textContent = result.error; return; }
+  if (!result.added.length) { if (status) status.textContent = 'No new notes were found. ' + result.skipped + ' skipped.'; return; }
+  notes.push(...result.added);
+  if (!saveAnswerNotes(notes)) {
+    notes.splice(notes.length - result.added.length, result.added.length);
+    if (status) status.textContent = 'Storage is full. Notes were not imported.';
+    return;
+  }
+  closeDialog(app.querySelector('#settings-dialog'));
+  render();
+  showToast('Imported ' + result.added.length + (result.added.length === 1 ? ' note' : ' notes') + (result.skipped ? ' · skipped ' + result.skipped : '') + '.');
+}
+
 function openCommand() {
   if (app.querySelector('dialog[open]')) return;
   headerSearch.focus();
@@ -876,7 +984,10 @@ app.addEventListener('click', async event => {
     await toggleAudio();
     const { error } = getAudioState();
     if (error) showToast(error, 'error');
-  } else if (control.id === 'settings-toggle') openDialog('#settings-dialog', '#settings-name');
+  }   else if (control.id === 'settings-toggle') openDialog('#settings-dialog', '#settings-name');
+  else if (control.id === 'add-note') openNoteDialog();
+  else if (control.id === 'export-notes') exportNotesFile();
+  else if (control.id === 'import-notes') app.querySelector('#import-notes-file')?.click();
   else if (control.id === 'add-link') openLinkEditor();
   else if (control.id === 'edit-link') openLinkEditor(currentTab());
   else if (control.id === 'remove-link') openDialog('#remove-link-dialog');
@@ -891,10 +1002,19 @@ app.addEventListener('click', async event => {
 });
 
 app.addEventListener('cancel', event => {
-  if (!event.target.matches('#settings-dialog, #link-dialog, #remove-link-dialog')) return;
+  if (!event.target.matches('#settings-dialog, #link-dialog, #note-dialog, #remove-link-dialog')) return;
   event.preventDefault();
   closeDialog(event.target);
 }, true);
+
+app.addEventListener('change', event => {
+  if (event.target.id === 'note-template') applyNoteTemplate(event.target.value);
+  else if (event.target.id === 'import-notes-file') {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    void importNotesFile(file);
+  }
+});
 
 app.addEventListener('input', event => {
   if (event.target.id === 'tab-filter') updateTabFilter(event.target.value);
@@ -909,6 +1029,9 @@ app.addEventListener('submit', event => {
   if (form.id === 'link-form') {
     event.preventDefault();
     finishLink(form);
+  } else if (form.id === 'note-form') {
+    event.preventDefault();
+    finishNote(form);
   } else if (form.id === 'remove-link-form') {
     event.preventDefault();
     removeLink(form);

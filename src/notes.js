@@ -1,6 +1,8 @@
 import { read, save } from './state.js';
 import { sourceEntry } from './browser-tabs.js';
 import { icon } from './icons.js';
+import { formatTags, normalizeFolder, noteToMarkdown, parseTags } from './note-tools.js';
+import { renderMarkdown } from './turbo-chat-tools.js';
 
 const NOTES = 'orbit.answer-notes.v1';
 const categories = ['answer-note', 'answer-tab', 'canvas-card'];
@@ -26,16 +28,34 @@ export function loadAnswerNotes() {
   return stored.flatMap(note => {
     if (!/^note-[a-f0-9-]{36}$/.test(note?.id) || !['home', 'study', 'workshop'].includes(note.spaceId) ||
         typeof note.text !== 'string' || typeof note.title !== 'string') return [];
+    const tags = parseTags(note.tags);
+    const folder = normalizeFolder(note.folder);
+    const title = note.title.slice(0, 72);
+    const createdAt = Number.isFinite(note.createdAt) ? note.createdAt : 0;
+    const updatedAt = Number.isFinite(note.updatedAt) ? note.updatedAt : createdAt;
     return [{
-      id: note.id, spaceId: note.spaceId, title: note.title.slice(0, 72), category: isAnswer(note) ? note.category : 'answer-note',
-      tasks: planTasks(note.tasks),
+      id: note.id, spaceId: note.spaceId, title, category: isAnswer(note) ? note.category : 'answer-note',
+      tasks: planTasks(note.tasks), tags, folder, createdAt, updatedAt,
       url: 'orbit://' + note.spaceId + '/' + note.id, text: note.text,
+      searchText: [title, note.text, tags.join(' '), folder].filter(Boolean).join('\n'),
       sources: Array.isArray(note.sources) ? note.sources.slice(0, 8).map(sourceEntry).filter(Boolean) : [],
     }];
   });
 }
 
 export const saveAnswerNotes = notes => save(NOTES, notes);
+
+function downloadText(name, text, type) {
+  const blob = new Blob([text], { type });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export function noteEditor(workspace, note, { onChange, onRemove, onOpen, onJump, notify }) {
   const listeners = new AbortController();
@@ -44,9 +64,18 @@ export function noteEditor(workspace, note, { onChange, onRemove, onOpen, onJump
   const tab = note.category === 'answer-tab';
   const kind = tab ? 'tab' : canvas ? 'card' : 'note';
   const title = tab ? 'Turbo AI answer' : canvas ? 'Canvas card' : 'Turbo AI note';
+  const editable = kind === 'note';
   workspace.innerHTML = '<article class="orbit-answer-note"><header><span>' + icon(tab ? 'tabs' : canvas ? 'canvas' : 'note') +
-    ' ' + title + '</span><button type="button" class="utility-button" data-remove-note>Remove ' + kind + '</button></header>' +
-    '<h1></h1><div class="orbit-answer-body"></div><section aria-label="Saved sources"></section><p role="status"></p>' +
+    ' ' + title + '</span><div class="orbit-note-head-actions">' +
+    (editable ? '<button type="button" class="utility-button" data-preview-note aria-pressed="false">Preview</button>' +
+      '<button type="button" class="utility-button" data-export-note>Export .md</button>' : '') +
+    '<button type="button" class="utility-button" data-remove-note>Remove ' + kind + '</button></div></header>' +
+    '<h1></h1>' +
+    (editable ? '<div class="orbit-note-meta"><label>Folder<input data-note-folder maxlength="40" placeholder="e.g. Biology"></label>' +
+      '<label>Tags<input data-note-tags maxlength="160" placeholder="e.g. revision, exam"></label></div>' : '') +
+    '<div class="orbit-answer-body"></div>' +
+    (editable ? '<div class="orbit-note-preview" hidden></div><p class="orbit-note-count"></p>' : '') +
+    '<section aria-label="Saved sources"></section><p role="status"></p>' +
     '<dialog class="settings-dialog" aria-label="Remove ' + kind + '"><form method="dialog"><h2>Remove this ' + kind + '?</h2>' +
     '<div class="dialog-actions"><button value="cancel" class="utility-button" autofocus>Cancel</button>' +
     '<button value="remove" class="primary-button">Remove</button></div></form></dialog></article>';
@@ -54,7 +83,12 @@ export function noteEditor(workspace, note, { onChange, onRemove, onOpen, onJump
   const body = panel.querySelector('.orbit-answer-body');
   const status = panel.querySelector('[role="status"]');
   panel.querySelector('h1').textContent = note.title;
+  function touch() {
+    note.updatedAt = Date.now();
+    if (typeof note.searchText === 'string') note.searchText = [note.title, note.text, ...(note.tags || []), note.folder || ''].filter(Boolean).join('\n');
+  }
   function saveChanges() {
+    touch();
     status.textContent = onChange() ? 'Saved on this device' : 'Changes are only available for this session.';
   }
   if (canvas && note.tasks?.length) {
@@ -89,15 +123,63 @@ export function noteEditor(workspace, note, { onChange, onRemove, onOpen, onJump
     }
   } else if (tab || canvas) {
     const text = document.createElement('div');
-    text.className = 'orbit-answer-text';
-    text.textContent = note.text;
+    text.className = 'orbit-answer-text orbit-answer-rendered';
+    text.innerHTML = renderMarkdown(note.text);
     body.append(text);
   } else {
     const editor = document.createElement('textarea');
     editor.setAttribute('aria-label', 'Note text');
-    editor.placeholder = 'Write a note';
+    editor.placeholder = 'Write a note. Markdown works here too.';
     editor.value = note.text;
-    editor.addEventListener('input', () => { note.text = editor.value; saveChanges(); }, options);
+    const preview = panel.querySelector('.orbit-note-preview');
+    const count = panel.querySelector('.orbit-note-count');
+    const previewButton = panel.querySelector('[data-preview-note]');
+    const folder = panel.querySelector('[data-note-folder]');
+    const tags = panel.querySelector('[data-note-tags]');
+    folder.value = normalizeFolder(note.folder);
+    tags.value = formatTags(note.tags);
+    note.tags = parseTags(note.tags);
+    note.folder = normalizeFolder(note.folder);
+    function updateCount() {
+      const trimmed = note.text.trim();
+      const words = trimmed ? trimmed.split(/\s+/).length : 0;
+      count.textContent = words + (words === 1 ? ' word' : ' words') + ' · ' + note.text.length + (note.text.length === 1 ? ' character' : ' characters');
+    }
+    function renderPreview() {
+      preview.innerHTML = renderMarkdown(note.text || 'Nothing to preview yet.');
+    }
+    function updateMeta() {
+      note.folder = normalizeFolder(folder.value);
+      note.tags = parseTags(tags.value);
+    }
+    updateCount();
+    editor.addEventListener('input', () => {
+      note.text = editor.value;
+      updateCount();
+      if (!preview.hidden) renderPreview();
+      saveChanges();
+    }, options);
+    folder.addEventListener('input', () => { updateMeta(); saveChanges(); }, options);
+    tags.addEventListener('input', () => { updateMeta(); saveChanges(); }, options);
+    tags.addEventListener('blur', () => { tags.value = formatTags(note.tags); }, options);
+    previewButton.addEventListener('click', () => {
+      const show = preview.hidden;
+      preview.hidden = !show;
+      editor.hidden = show;
+      previewButton.setAttribute('aria-pressed', String(show));
+      previewButton.textContent = show ? 'Edit' : 'Preview';
+      if (show) renderPreview();
+    }, options);
+    panel.querySelector('[data-export-note]').addEventListener('click', () => {
+      try {
+        const name = (note.title || 'orbit-note').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'orbit-note';
+        downloadText(name + '.md', noteToMarkdown(note), 'text/markdown');
+        status.textContent = 'Note exported as Markdown.';
+        notify?.('Note exported as Markdown.');
+      } catch {
+        status.textContent = 'Could not export this note in this browser.';
+      }
+    }, options);
     body.append(editor);
   }
   for (const source of note.sources) {

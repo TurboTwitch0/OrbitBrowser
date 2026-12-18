@@ -1016,3 +1016,39 @@ test('coordinator runs multi-step requests with visible steps and shared evidenc
   await activity.locator('summary').click();
   assert.match(await activity.innerText(), /Coordinator · Step 4\/4: Quiz/);
 });
+
+
+test('new notes use templates, Markdown preview, folders and tags that persist and stay searchable', async t => {
+  const { page, enter, button } = await launch(t);
+  await button('New note').click();
+  await page.locator('#note-dialog[open]').waitFor();
+  await page.locator('#note-template').selectOption('study');
+  assert.equal(await page.locator('#note-title').inputValue(), 'Study guide');
+  await page.locator('#note-title').fill('Osmosis review');
+  await page.locator('#note-body').fill('## Big idea\n\nWater moves across a **membrane**.\n\n- Review diffusion');
+  await page.locator('#note-folder').fill('Biology');
+  await page.locator('#note-tags').fill('revision, cells');
+  await button('Create note').click();
+  await page.locator('.orbit-answer-note').waitFor();
+  assert.equal(await page.locator('.orbit-answer-note h1').innerText(), 'Osmosis review');
+  await button('Preview').click();
+  const preview = page.locator('.orbit-note-preview');
+  await preview.waitFor();
+  assert.match(await preview.innerText(), /Water moves across a membrane/);
+  assert.equal(await preview.locator('strong').innerText(), 'membrane');
+  assert.equal(await preview.locator('h3').innerText(), 'Big idea');
+  await page.reload();
+  const editor = page.getByRole('textbox', { name: 'Note text' });
+  assert.match(await editor.inputValue(), /Water moves/);
+  assert.equal(await page.locator('[data-note-folder]').inputValue(), 'Biology');
+  assert.equal(await page.locator('[data-note-tags]').inputValue(), 'revision, cells');
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.answer-notes.v1')));
+  assert.equal(stored.length, 1);
+  assert.deepEqual(stored[0].tags, ['revision', 'cells']);
+  assert.equal(stored[0].folder, 'Biology');
+  await page.locator('#command-input').fill('in:home is:note cells');
+  const menu = page.locator('#command-input-suggestions');
+  await menu.locator('[role=option]').first().waitFor();
+  assert.match(await menu.innerText(), /Osmosis review/);
+  await page.keyboard.press('Escape');
+});

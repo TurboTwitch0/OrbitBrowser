@@ -1,3 +1,5 @@
+import { canvasToMarkdown } from './note-tools.js';
+
 const STORAGE_KEY = 'orbit-canvas-positions-v1';
 const VIEW_STORAGE_KEY = 'orbit-canvas-view-v1';
 const CARD_WIDTH = 230;
@@ -103,8 +105,10 @@ function getLayout(spaces, viewportWidth) {
 /** Mount the tab canvas in an empty pane. Call the result before removing the pane. */
 export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, openTab, notify, focusCard }) {
   const activeSpace = spaces.find((space) => space.id === activeSpaceId) || spaces[0];
-  const positions = readStorage(STORAGE_KEY);
-  const viewSettings = readStorage(VIEW_STORAGE_KEY);
+  let positions = readStorage(STORAGE_KEY);
+  let viewSettings = readStorage(VIEW_STORAGE_KEY);
+  const history = { past: [], future: [] };
+  const MAX_HISTORY = 25;
   const motion = { x: 0, y: 0, scale: 1, fitScale: 1, fitX: 0, fitY: 0 };
   let scope = viewSettings.scope === 'current' && activeSpace ? 'current' : 'all';
   let search = !focusCard && typeof viewSettings.search === 'string' ? viewSettings.search.slice(0, 128) : '';
@@ -138,6 +142,11 @@ export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, ope
       <div class="atlas-controls">
         <div class="atlas-control-copy"><p id="atlas-hint">Drag to move <b aria-hidden="true">·</b> Scroll to zoom</p><p data-atlas-notice role="status"></p></div>
         <div class="atlas-control-actions">
+          <div class="atlas-history-group">
+            <button type="button" class="atlas-history" data-canvas-undo title="Undo layout change (Ctrl+Z)" aria-label="Undo canvas change" disabled>Undo</button>
+            <button type="button" class="atlas-history" data-canvas-redo title="Redo layout change (Ctrl+Shift+Z)" aria-label="Redo canvas change" disabled>Redo</button>
+          </div>
+          <button type="button" class="atlas-export" data-canvas-export title="Export canvas as Markdown" aria-label="Export canvas">Export</button>
           <button type="button" class="atlas-reset" data-canvas-reset title="Reset layout" aria-label="Reset layout">${icon('reset')}<span>Reset layout</span></button>
           <div class="atlas-zoom" role="group" aria-label="Canvas zoom">
             <button type="button" data-canvas-zoom="out" aria-label="Zoom out" title="Zoom out (−)">${icon('minus')}</button>
@@ -165,6 +174,8 @@ export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, ope
   const zoomOutput = root.querySelector('[data-atlas-zoom-display]');
   const zoomOut = root.querySelector('[data-canvas-zoom="out"]');
   const zoomIn = root.querySelector('[data-canvas-zoom="in"]');
+  const undoButton = root.querySelector('[data-canvas-undo]');
+  const redoButton = root.querySelector('[data-canvas-redo]');
   const markers = new Map();
   const controls = new AbortController();
   const options = { signal: controls.signal };
@@ -180,6 +191,67 @@ export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, ope
     zoomOut.disabled = !empty.hidden || motion.scale <= motion.fitScale * MIN_ZOOM + 0.005;
     zoomIn.disabled = !empty.hidden || motion.scale >= motion.fitScale * MAX_ZOOM - 0.005;
     zoomFit.disabled = !empty.hidden;
+    undoButton.disabled = !history.past.length;
+    redoButton.disabled = !history.future.length;
+  }
+
+  function snapshot() {
+    return { positions: JSON.parse(JSON.stringify(positions)), viewSettings: JSON.parse(JSON.stringify(viewSettings)) };
+  }
+
+  function recordHistory(before) {
+    history.past.push(before || snapshot());
+    if (history.past.length > MAX_HISTORY) history.past.shift();
+    history.future = [];
+    updateView();
+  }
+
+  function applyHistory(state) {
+    positions = state.positions;
+    viewSettings = state.viewSettings;
+    writeStorage(STORAGE_KEY, positions);
+    writeStorage(VIEW_STORAGE_KEY, viewSettings);
+    render();
+  }
+
+  function undo() {
+    if (!history.past.length) return;
+    history.future.push(snapshot());
+    applyHistory(history.past.pop());
+    noticeText('Undid the last layout change.');
+  }
+
+  function redo() {
+    if (!history.future.length) return;
+    history.past.push(snapshot());
+    applyHistory(history.future.pop());
+    noticeText('Redid the layout change.');
+  }
+
+  function noticeText(message) {
+    if (notify) notify(message, 'success');
+    else {
+      notice.textContent = message;
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => { notice.textContent = ''; }, 2400);
+    }
+  }
+
+  function exportOutline() {
+    try {
+      const blob = new Blob([canvasToMarkdown(spaces)], { type: 'text/markdown' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'orbit-canvas.md';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      noticeText('Canvas exported as Markdown.');
+    } catch {
+      noticeText('Could not export Canvas in this browser.');
+    }
   }
 
   function rememberView(immediate = false) {
@@ -340,6 +412,7 @@ export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, ope
   }
 
   function resetLayout() {
+    recordHistory();
     const prefix = positionPrefix();
     for (const key of Object.keys(positions)) {
       if (key.startsWith(prefix)) delete positions[key];
@@ -373,6 +446,7 @@ export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, ope
     if (hold.dragging) {
       if (hold.marker) {
         hold.marker.button.classList.remove('atlas-card-dragging');
+        if (hold.history) recordHistory(hold.history);
         persist(hold.marker);
       } else rememberView(true);
       viewport.classList.remove('atlas-panning');
@@ -397,6 +471,9 @@ export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, ope
     }
     if (target.hasAttribute('data-canvas-clear-search')) clearQuery();
     if (target.hasAttribute('data-canvas-reset')) resetLayout();
+    if (target.hasAttribute('data-canvas-undo')) undo();
+    if (target.hasAttribute('data-canvas-redo')) redo();
+    if (target.hasAttribute('data-canvas-export')) exportOutline();
     if (target.dataset.canvasZoom === 'in') zoom(1.2);
     if (target.dataset.canvasZoom === 'out') zoom(1 / 1.2);
     if (target.dataset.canvasZoom === 'fit') fitEverything();
@@ -437,7 +514,7 @@ export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, ope
   viewport.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || hold || !empty.hidden) return;
     const marker = search ? null : markers.get(event.target.closest('[data-canvas-card]'));
-    hold = { id: event.pointerId, marker, startX: event.clientX, startY: event.clientY, x: marker?.x ?? motion.x, y: marker?.y ?? motion.y, dragging: false };
+    hold = { id: event.pointerId, marker, history: marker ? snapshot() : null, startX: event.clientX, startY: event.clientY, x: marker?.x ?? motion.x, y: marker?.y ?? motion.y, dragging: false };
   }, options);
 
   viewport.addEventListener('pointermove', (event) => {
@@ -481,7 +558,14 @@ export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, ope
   }, options);
 
   root.addEventListener('keydown', (event) => {
-    if (event.target === searchField || event.metaKey || event.ctrlKey || !empty.hidden) return;
+    if (event.target === searchField) return;
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'z' && !search && empty.hidden) {
+      event.preventDefault();
+      if (event.shiftKey) redo();
+      else undo();
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || !empty.hidden) return;
     const marker = markers.get(event.target.closest('[data-canvas-card]'));
     const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     const direction = directions[event.key];

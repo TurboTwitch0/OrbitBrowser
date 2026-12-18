@@ -277,3 +277,9 @@
   .atlas-filtered button.atlas-card, .atlas-empty { animation: none; }
   .atlas button.atlas-card:hover, .atlas button.atlas-card:active, .atlas button.atlas-card-dragging { transform: none; }
 }
+
+/* Canvas history and export */
+.atlas-export, .atlas-history { display: inline-flex; align-items: center; gap: 5px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.04); color: inherit; border-radius: 9px; padding: 6px 10px; font: inherit; font-size: .74rem; cursor: pointer; }
+.atlas-export:hover, .atlas-history:hover:not(:disabled) { border-color: rgba(255,150,80,.5); color: #ffd4ad; }
+.atlas-history:disabled { opacity: .4; cursor: default; }
+.atlas-control-actions .atlas-history-group { display: inline-flex; gap: 5px; margin-right: 4px; }
