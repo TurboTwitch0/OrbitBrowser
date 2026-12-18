@@ -1312,3 +1312,14 @@ test('Reader find-in-page highlights every match and cycles through them', async
   await find.fill('');
   assert.equal(await status.innerText(), '');
 });
+
+
+test('Reader shows reading progress for the full document', async t => {
+  const { page, enter, button } = await launch(t);
+  await enter('#command-input', 'example.com');
+  await button('Open in Reader View').click();
+  await page.locator('.orbit-reader-progress').waitFor();
+  assert.equal(await page.locator('.orbit-reader-progress').getAttribute('role'), 'progressbar');
+  assert.equal(await page.locator('.orbit-reader-progress').getAttribute('aria-valuenow'), '100');
+  assert.equal(await page.locator('.orbit-reader-progress span').evaluate(node => node.style.width), '100%');
+});

@@ -711,3 +711,15 @@ test('high contrast setting normalizes and applies the document attribute safely
   assert.equal(attrs.has('data-orbit-contrast'), false);
   assert.equal(themes.applyContrast('neon', root), 'standard');
 });
+
+
+test('reading progress handles short, long and edge-case scroll positions', async () => {
+  const { readingPercent } = await import('../src/highlight.js');
+  assert.equal(readingPercent(0, 400, 800), 100);
+  assert.equal(readingPercent(0, 2400, 800), 0);
+  assert.equal(readingPercent(800, 2400, 800), 50);
+  assert.equal(readingPercent(1600, 2400, 800), 100);
+  assert.equal(readingPercent(9999, 2400, 800), 100);
+  assert.equal(readingPercent(-40, 2400, 800), 0);
+  assert.equal(readingPercent(NaN, 2400, 800), 0);
+});

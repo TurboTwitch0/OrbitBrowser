@@ -89,3 +89,13 @@ export function findReaderText(root, query, startIndex = 0) {
   } else active.startContainer.parentElement?.scrollIntoView({ block: 'center' });
   return { count: matches.length, index };
 }
+
+
+// Reading progress percent for a scroll container. A document that fits on
+// screen counts as fully read.
+export function readingPercent(scrollTop, scrollHeight, clientHeight) {
+  const max = scrollHeight - clientHeight;
+  if (!Number.isFinite(max) || max <= 1) return 100;
+  const top = Number.isFinite(scrollTop) ? scrollTop : 0;
+  return Math.max(0, Math.min(100, Math.round(100 * top / max)));
+}

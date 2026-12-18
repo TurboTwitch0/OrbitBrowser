@@ -4,7 +4,7 @@ import { publicAddress } from './state.js';
 import { currentSource } from './browser-tabs.js';
 import { getReaderPage } from './online.js';
 import { restorePosition } from './workspace-session.js';
-import { findReaderText, highlightText } from './highlight.js';
+import { findReaderText, highlightText, readingPercent } from './highlight.js';
 import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
 import { getReading, removeReading, saveReading } from './readings.js';
 import { addHighlight, highlightsFor, removeHighlight } from './highlights.js';
@@ -83,6 +83,17 @@ function Reader({ source, title, paragraphs, excerpt, truncated, offset, onScrol
   const initial = useRef(true);
   const [findText, setFindText] = useState('');
   const [found, setFound] = useState({ count: 0, index: -1 });
+  const [progress, setProgress] = useState(0);
+  function updateProgress(element) {
+    if (!element) return;
+    setProgress(readingPercent(element.scrollTop, element.scrollHeight, element.clientHeight));
+  }
+  useEffect(() => {
+    updateProgress(reader.current);
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => updateProgress(reader.current)) : null;
+    if (observer) observer.observe(reader.current);
+    return () => observer?.disconnect();
+  }, [paragraphs, title]);
   useEffect(() => () => { globalThis.CSS?.highlights?.delete('orbit-reader-find'); }, []);
   function search(value, start = 0) {
     const result = findReaderText(reader.current, value, start);
@@ -99,7 +110,10 @@ function Reader({ source, title, paragraphs, excerpt, truncated, offset, onScrol
   }, [passage]);
   return (
     <article ref={reader} className="orbit-remote-reader" aria-labelledby="orbit-remote-reader-title"
-      onScroll={event => onScroll(event.currentTarget.scrollTop)}>
+      onScroll={event => { onScroll(event.currentTarget.scrollTop); updateProgress(event.currentTarget); }}>
+      <div className="orbit-reader-progress" role="progressbar" aria-label="Reading progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+        <span style={{ width: progress + '%' }} />
+      </div>
       <div className="orbit-remote-reader-inner">
         <div className="orbit-reader-topline">
           <span className="orbit-remote-reader-label"><Icon name="note" size={14} /> {excerpt ? 'Source excerpt' : 'Reader View'}</span>
