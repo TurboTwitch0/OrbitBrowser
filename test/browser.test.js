@@ -1078,3 +1078,19 @@ test('memory settings search, filter by type and pin without duplicating items',
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.memory.v1')));
   assert.equal(stored.filter(item => item.pinned).length, 1);
 });
+
+
+test('finance and science instant answers appear in search without network calls', async t => {
+  const { page, calls } = await launch(t);
+  const input = page.locator('#hero-search-input');
+  await input.fill('monthly payment on $250,000 at 6.5% for 30 years');
+  const card = page.locator('[data-instant="loan"]');
+  await card.waitFor();
+  assert.match(await card.innerText(), /\$1,580\.17 \/ month/);
+  assert.match(await card.innerText(), /\$318,861\.22 total interest/);
+  await input.fill('compound interest on 10000 at 5% for 10 years');
+  await page.locator('[data-instant="compound"]').getByText('$16,288.95').waitFor();
+  await input.fill('speed of light in km/s');
+  await page.locator('[data-instant="constant"]').getByText('299,792.458 km/s').waitFor();
+  assert.deepEqual(calls, []);
+});

@@ -116,6 +116,118 @@ function color(text) {
   return null;
 }
 
+function rateText(value) {
+  return Number(value).toLocaleString('en-US', { maximumFractionDigits: 4 });
+}
+
+function termMonths(value, unit) {
+  const number = Number(value);
+  const months = /^y/i.test(unit) ? Math.round(number * 12) : Math.round(number);
+  return Number.isInteger(months) && months >= 1 && months <= 720 ? months : null;
+}
+
+function loan(text) {
+  const clean = text.replace(/,/g, '').replace(/\s+/g, ' ');
+  if (!/\b(?:monthly\s+payment|payment|loan|mortgage|emi|borrow(?:ing)?|repayment|financ(?:e|ing))\b/i.test(clean)) return null;
+  const principalMatch = /(?:monthly\s+payment|payment|loan|mortgage|emi|borrow(?:ing)?|repayment|financ(?:e|ing))\s*(?:of|for|on)?\s*([$£€]?)\s*(\d+(?:\.\d+)?)\s*(k|thousand)?/i.exec(clean);
+  const rateMatch = /(\d+(?:\.\d+)?)\s*%/.exec(clean);
+  const termMatch = /(\d+(?:\.\d+)?)[-\s]*(years?|yrs?|months?|mos?)\b/i.exec(clean);
+  if (!principalMatch || !rateMatch || !termMatch) return null;
+  const symbol = principalMatch[1] || '$';
+  let principal = Number(principalMatch[2]);
+  if (/^(?:k|thousand)$/i.test(principalMatch[3] || '')) principal *= 1000;
+  const rate = Number(rateMatch[1]);
+  const months = termMonths(termMatch[1], termMatch[2]);
+  if (!Number.isFinite(principal) || principal <= 0 || principal > 1e12 || !Number.isFinite(rate) || rate < 0 || rate > 100 || !months) return null;
+  const monthlyRate = rate / 1200;
+  const payment = monthlyRate === 0 ? principal / months : principal * monthlyRate / (1 - Math.pow(1 + monthlyRate, -months));
+  const total = payment * months;
+  if (!Number.isFinite(payment) || payment > 1e15) return null;
+  const term = months % 12 === 0 ? months / 12 + (months === 12 ? ' year' : ' years') : months + (months === 1 ? ' month' : ' months');
+  return { kind: 'loan', label: 'Loan payment', value: money(symbol, Math.round(payment * 100) / 100) + ' / month',
+    detail: money(symbol, principal) + ' at ' + rateText(rate) + '% for ' + term + ' · ' + money(symbol, Math.round((total - principal) * 100) / 100) + ' total interest · ' + money(symbol, Math.round(total * 100) / 100) + ' total paid' };
+}
+
+const compoundFrequencies = { annually: 1, yearly: 1, annual: 1, semiannually: 2, 'semi-annually': 2, quarterly: 4, monthly: 12, weekly: 52, daily: 365 };
+
+function compound(text) {
+  const clean = text.replace(/,/g, '').replace(/\s+/g, ' ');
+  if (!/\b(?:compound(?:ed)?\s+interest|interest\s+compounded|compounded\s+(?:annually|yearly|quarterly|monthly|weekly|daily|semiannually|semi-annually)|investment|savings)\b/i.test(clean)) return null;
+  if (/\b(?:loan|mortgage|monthly payment|emi)\b/i.test(clean) || !/%/.test(clean)) return null;
+  const principalMatch = /(?:compound(?:ed)?\s+interest|interest\s+(?:on|of)|invest(?:ment|ing)?|savings|deposit(?:ed)?)\s*(?:of|on|for)?\s*([$£€]?)\s*(\d+(?:\.\d+)?)\s*(k|thousand)?/i.exec(clean)
+    || /([$£€]?)\s*(\d+(?:\.\d+)?)\s*(k|thousand)?/.exec(clean);
+  const rateMatch = /(\d+(?:\.\d+)?)\s*%/.exec(clean);
+  const termMatch = /(\d+(?:\.\d+)?)[-\s]*(years?|yrs?|months?|mos?)\b/i.exec(clean);
+  if (!principalMatch || !rateMatch || !termMatch) return null;
+  const symbol = principalMatch[1] || '$';
+  let principal = Number(principalMatch[2]);
+  if (/^(?:k|thousand)$/i.test(principalMatch[3] || '')) principal *= 1000;
+  const rate = Number(rateMatch[1]);
+  const rawTerm = Number(termMatch[1]);
+  const years = /^y/i.test(termMatch[2]) ? rawTerm : rawTerm / 12;
+  if (!Number.isFinite(principal) || principal <= 0 || principal > 1e12 || !Number.isFinite(rate) || rate < 0 || rate > 100 || !Number.isFinite(years) || years <= 0 || years > 100) return null;
+  const frequencyMatch = /\bcompounded\s+(annually|yearly|annual|semiannually|semi-annually|quarterly|monthly|weekly|daily)\b/i.exec(clean);
+  const frequencyLabel = frequencyMatch ? frequencyMatch[1].toLowerCase() : 'annually';
+  const periods = compoundFrequencies[frequencyLabel];
+  const total = principal * Math.pow(1 + rate / 100 / periods, periods * years);
+  if (!Number.isFinite(total) || total > 1e15) return null;
+  const roundedTotal = Math.round(total * 100) / 100;
+  const interest = Math.round((roundedTotal - principal) * 100) / 100;
+  const term = /^y/i.test(termMatch[2]) ? rawTerm + (rawTerm === 1 ? ' year' : ' years') : rawTerm + (rawTerm === 1 ? ' month' : ' months');
+  return { kind: 'compound', label: 'Compound interest', value: money(symbol, roundedTotal),
+    detail: money(symbol, principal) + ' at ' + rateText(rate) + '% for ' + term + ' · ' + money(symbol, interest) + ' interest · compounded ' + frequencyLabel };
+}
+
+function change(text) {
+  let match = /^(?:(\d+(?:\.\d+)?)\s*(?:%|percent)\s+(increase|decrease|more|less)\s+(?:of|on|from)?\s*([$£€]?)(\d+(?:\.\d+)?))$/.exec(text);
+  let direction, rateRaw, symbol, baseRaw;
+  if (match) [, rateRaw, direction, symbol, baseRaw] = match;
+  else {
+    match = /^(increase|decrease|reduce|raise|lower)\s+([$£€]?)(\d+(?:\.\d+)?)\s+by\s+(\d+(?:\.\d+)?)\s*(?:%|percent)$/.exec(text);
+    if (match) [, direction, symbol, baseRaw, rateRaw] = match;
+    else {
+      match = /^([$£€]?)(\d+(?:\.\d+)?)\s+(increase[ds]?|decrease[ds]?|less|more|plus|minus)\s+(?:by\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)$/.exec(text);
+      if (!match) return null;
+      [, symbol, baseRaw, direction, rateRaw] = match;
+    }
+  }
+  const rate = Number(rateRaw), base = Number(baseRaw);
+  if (!Number.isFinite(rate) || rate < 0 || rate > 1e6 || !Number.isFinite(base) || base <= 0 || base > 1e12) return null;
+  const up = /increase|raise|more|plus/i.test(direction);
+  const delta = Math.round(base * rate) / 100;
+  const result = up ? base + delta : base - delta;
+  if (!Number.isFinite(result)) return null;
+  const sign = up ? '+' : '−';
+  return { kind: 'change', label: 'Percentage', value: money(symbol, result),
+    detail: (baseRaw.includes('.') || symbol ? money(symbol, base) : format(base)) + ' ' + (up ? 'increased' : 'decreased') + ' by ' + rateText(rate) + '% · ' + sign + money(symbol, delta) };
+}
+
+function format(value) {
+  return Number(value).toLocaleString('en-US', { maximumFractionDigits: 4 });
+}
+
+const constants = [
+  [/^(?:what is (?:the )?)?(?:speed of light|light speed)(?: in (?:a )?vacuum)?(?: in (km\/s|km\/h|mph|m\/s|mi\/s))?$/, (unit) => {
+    const values = { 'km/s': 299792.458, 'km/h': 1079252848.8, mph: 670616629.384, 'm/s': 299792458, 'mi/s': 186282.397 };
+    return { label: 'Constant', value: (values[unit] ?? values['m/s']).toLocaleString('en-US', { maximumFractionDigits: 3 }) + ' ' + (unit || 'm/s'), detail: 'Exact speed of light in vacuum · c' };
+  }],
+  [/^(?:what is (?:the )?)?planck(?:'s|’s)? constant$/, () => ({ label: 'Constant', value: '6.62607015 × 10⁻³⁴ J·s', detail: 'Exact Planck constant · h' })],
+  [/^(?:what is (?:the )?)?avogadro(?:'s|’s)? (?:constant|number)$/, () => ({ label: 'Constant', value: '6.02214076 × 10²³ mol⁻¹', detail: 'Exact Avogadro constant · N_A' })],
+  [/^(?:what is (?:the )?)?(?:acceleration due to gravity|standard gravity|gravity on earth|earth gravity)$/, () => ({ label: 'Constant', value: '9.80665 m/s²', detail: 'Standard gravity · g₀' })],
+  [/^(?:what is (?:the )?)?gravitational constant$/, () => ({ label: 'Constant', value: '6.67430 × 10⁻¹¹ m³·kg⁻¹·s⁻²', detail: 'Gravitational constant · G · CODATA' })],
+  [/^(?:what is (?:the )?)?boltzmann(?:'s|’s)? constant$/, () => ({ label: 'Constant', value: '1.380649 × 10⁻²³ J/K', detail: 'Exact Boltzmann constant · k_B' })],
+  [/^(?:what is (?:the )?)?(?:ideal )?gas constant$/, () => ({ label: 'Constant', value: '8.314462618 J/(mol·K)', detail: 'Exact molar gas constant · R' })],
+  [/^(?:what is (?:the )?)?electron mass$/, () => ({ label: 'Constant', value: '9.1093837139 × 10⁻³¹ kg', detail: 'Electron rest mass · mₑ · CODATA' })],
+];
+
+function constant(text) {
+  for (const [pattern, build] of constants) {
+    const match = pattern.exec(text);
+    if (match) return { kind: 'constant', ...build(match[1]) };
+  }
+  return null;
+}
+
 export function extraInstant(text) {
-  return tip(text) || split(text) || count(text) || color(text) || null;
+  return tip(text) || split(text) || loan(text) || compound(text) || change(text) || constant(text) || count(text) || color(text) || null;
 }

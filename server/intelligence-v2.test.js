@@ -517,3 +517,35 @@ test('memory search, type filters, pinning and context scoring prioritize releva
   assert.equal(toggleMemoryPin(vocab.id).item.pinned, false);
   clearMemories();
 });
+
+
+test('extra instant answers cover loan payments, compound interest, percentage change and scientific constants', async () => {
+  const { extraInstant } = await import('../src/instant-extra.js');
+  const mortgage = extraInstant('monthly payment on $250,000 at 6.5% for 30 years');
+  assert.equal(mortgage.kind, 'loan');
+  assert.match(mortgage.value, /^\$1,580\.17 \/ month$/);
+  assert.match(mortgage.detail, /\$318,861\.22 total interest/);
+  assert.match(mortgage.detail, /30 years/);
+  assert.match(extraInstant('car loan 30000 at 4.5% for 60 months').value, /^\$559\.29 \/ month$/);
+  assert.match(extraInstant('mortgage of 200k at 0% for 20 years').value, /^\$833\.33 \/ month$/);
+  assert.equal(extraInstant('loan at 5% for 10 years'), null);
+  assert.equal(extraInstant('loan 1000 at 500% for 5 years'), null);
+  const growth = extraInstant('compound interest on 10000 at 5% for 10 years');
+  assert.equal(growth.kind, 'compound');
+  assert.match(growth.value, /^\$16,288\.95$/);
+  assert.match(growth.detail, /\$6,288\.95 interest/);
+  assert.match(extraInstant('investment of $1,000 at 7% for 20 years compounded monthly').value, /^\$4,038\.74$/);
+  assert.match(extraInstant('$5000 at 4% compounded quarterly for 5 years').detail, /compounded quarterly/);
+  assert.equal(extraInstant('loan 5000 at 4% compounded quarterly for 5 years').kind, 'loan');
+  const raise = extraInstant('15% increase of 80');
+  assert.equal(raise.kind, 'change');
+  assert.equal(raise.value, '$92.00');
+  assert.match(raise.detail, /\+\$12\.00/);
+  assert.equal(extraInstant('decrease 200 by 12.5%').value, '$175.00');
+  assert.match(extraInstant('$80 less 25%').value, /^\$60\.00$/);
+  assert.equal(extraInstant('speed of light').value, '299,792,458 m/s');
+  assert.equal(extraInstant('speed of light in km/s').value, '299,792.458 km/s');
+  assert.match(extraInstant("avogadro's number").value, /6\.02214076/);
+  assert.match(extraInstant('acceleration due to gravity').detail, /Standard gravity/);
+  assert.equal(extraInstant('what is my loan application password'), null);
+});
