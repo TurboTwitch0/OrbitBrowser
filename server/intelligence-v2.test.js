@@ -4,7 +4,7 @@ import { runWorkflow, chooseWorkflow } from '../src/workflows.js';
 import { referenceAnswer } from '../src/evidence.js';
 import { solveMath } from '../src/math-solver.js';
 import { improveWriting, writeAnswer } from '../src/writer.js';
-import { addMemory, clearMemories, deleteMemory, exportMemories, importMemories, listMemories, memoryCommandAnswer, memoryEnabled, memoryPrompt, setMemoryEnabled, updateMemory } from '../src/memory.js';
+import { addMemory, clearMemories, deleteMemory, exportMemories, importMemories, listMemories, memoryCommandAnswer, memoryEnabled, memoryPrompt, memoryStats, searchMemories, setMemoryEnabled, toggleMemoryPin, updateMemory } from '../src/memory.js';
 import { todayOverview } from '../src/today.js';
 import { AGENT_MENU, agentById, suggestions } from '../src/intent.js';
 import { clearStudyProgress, dueQuestions, prioritizeCards, recordAttempt, studySummary, subjectProgress, weakQuestions } from '../src/study-progress.js';
@@ -490,4 +490,30 @@ test('notes support templates, tags, folders, Markdown export and validated impo
   assert.match(outline, /- \*\*Plan\*\* — canvas card/);
   assert.match(outline, /  - \[x\] Read notes/);
   assert.match(outline, /  - \[ \] Quiz/);
+});
+
+
+test('memory search, type filters, pinning and context scoring prioritize relevant items', t => {
+  useStorage(t);
+  const now = 1766000000000;
+  const pref = addMemory('I prefer concise answers with examples', { now }).item;
+  addMemory('Building a biology revision project about cells', { now: now + 1 });
+  const vocab = addMemory('I am learning Spanish vocabulary', { now: now + 2 }).item;
+  addMemory('My workflow is draft then review each morning', { now: now + 3 });
+  assert.equal(memoryStats(now).total, 4);
+  assert.equal(searchMemories({ query: 'Spanish', now }).length, 1);
+  assert.equal(searchMemories({ query: 'Spanish', now })[0].text, 'I am learning Spanish vocabulary');
+  assert.equal(searchMemories({ type: 'workflow', now }).length, 1);
+  assert.equal(searchMemories({ type: 'workflow', query: 'Spanish', now }).length, 0);
+  assert.equal(searchMemories({ type: 'bogus', now }).length, 4);
+  assert.equal(toggleMemoryPin(vocab.id).item.pinned, true);
+  assert.equal(memoryStats(now).pinned, 1);
+  assert.equal(searchMemories({ now })[0].id, vocab.id);
+  assert.equal(searchMemories({ now })[0].pinned, true);
+  const prompt = memoryPrompt('Explain this concisely with an example');
+  assert.match(prompt, /\[preference\] I prefer concise answers/);
+  assert.match(memoryPrompt('I am learning Spanish for my exam'), /\[learning\] I am learning Spanish/);
+  assert.equal(memoryPrompt('What is the capital of France?'), '');
+  assert.equal(toggleMemoryPin(vocab.id).item.pinned, false);
+  clearMemories();
 });

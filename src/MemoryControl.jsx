@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { addMemory, clearMemories, deleteMemory, exportMemories, importMemories, listMemories, memoryEnabled, setMemoryEnabled, updateMemory } from './memory.js';
+import { addMemory, clearMemories, deleteMemory, exportMemories, importMemories, listMemories, memoryEnabled, memoryStats, searchMemories, setMemoryEnabled, toggleMemoryPin, updateMemory } from './memory.js';
 
-// Memory settings: inspect, add, edit, disable and delete memories. Everything
-// stays in this browser and only explicit user requests are stored.
+// Memory settings: inspect, search, add, edit, pin, disable and delete memories.
+// Everything stays in this browser and only explicit user requests are stored.
 export function MemoryControl({ notify }) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState(() => listMemories());
@@ -10,6 +10,8 @@ export function MemoryControl({ notify }) {
   const [draft, setDraft] = useState('');
   const [expiry, setExpiry] = useState('');
   const [editing, setEditing] = useState(null);
+  const [query, setQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState('all');
   const [note, setNote] = useState('');
   const dialog = useRef(null);
   const importer = useRef(null);
@@ -84,6 +86,13 @@ export function MemoryControl({ notify }) {
     changed();
   }
 
+  function pin(item) {
+    const result = toggleMemoryPin(item.id);
+    if (!result.ok) { setNote(result.error); return; }
+    setNote(item.pinned ? 'Memory unpinned.' : 'Memory pinned. Pinned items get extra priority when relevant.');
+    changed();
+  }
+
   function remove(id) {
     if (!deleteMemory(id)) { setNote('That memory was already removed.'); return; }
     setNote('Memory deleted.');
@@ -98,6 +107,11 @@ export function MemoryControl({ notify }) {
     changed();
   }
 
+  const stats = memoryStats();
+  const visible = searchMemories({ query, type: typeFilter });
+  const types = ['all', ...Object.keys(stats.types).sort((a, b) => stats.types[b] - stats.types[a])];
+  const filtering = Boolean(query.trim()) || typeFilter !== 'all';
+
   return <>
     <button type="button" className="orbit-memory-open" onClick={() => setOpen(true)} aria-haspopup="dialog">
       Memory{items.length ? ' · ' + items.length : ''}
@@ -105,7 +119,7 @@ export function MemoryControl({ notify }) {
     {open && <div className="orbit-memory-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setOpen(false); }}>
       <section className="orbit-memory" role="dialog" aria-modal="true" aria-label="Memory settings" tabIndex={-1} ref={dialog}>
         <header>
-          <div><strong>Memory</strong><small>Stored only in this browser</small></div>
+          <div><strong>Memory</strong><small>Stored only in this browser · {stats.total} saved{stats.pinned ? ' · ' + stats.pinned + ' pinned' : ''}</small></div>
           <button type="button" onClick={() => setOpen(false)} aria-label="Close memory settings">×</button>
         </header>
         <label className="orbit-memory-toggle">
@@ -125,10 +139,21 @@ export function MemoryControl({ notify }) {
           </select>
           <button type="submit" disabled={!draft.trim()}>Add</button>
         </form>}
+        {items.length > 0 && <div className="orbit-memory-controls">
+          <input className="orbit-memory-search" value={query} onChange={event => setQuery(event.target.value)} type="search"
+            placeholder="Search memories" aria-label="Search memories" maxLength={80} />
+          <div className="orbit-memory-filters" role="group" aria-label="Filter memories by type">
+            {types.map(type => <button key={type} type="button" className={typeFilter === type ? 'active' : ''}
+              aria-pressed={typeFilter === type} onClick={() => setTypeFilter(type)}>
+              {type === 'all' ? 'All' : type} {type === 'all' ? stats.total : stats.types[type]}
+            </button>)}
+          </div>
+        </div>}
         {note && <p className="orbit-memory-note" role="status">{note}</p>}
         <div className="orbit-memory-list">
           {!items.length && <p className="orbit-memory-empty">No memories yet.</p>}
-          {items.map(item => <article key={item.id} className="orbit-memory-item">
+          {items.length > 0 && !visible.length && <p className="orbit-memory-empty">No memories match this search.</p>}
+          {visible.map(item => <article key={item.id} className={'orbit-memory-item' + (item.pinned ? ' orbit-memory-pinned' : '')}>
             {editing?.id === item.id ? <>
               <input value={editing.text} maxLength={260} aria-label="Edit memory"
                 onChange={event => setEditing({ id: item.id, text: event.target.value })} />
@@ -137,10 +162,11 @@ export function MemoryControl({ notify }) {
                 <button type="button" onClick={() => setEditing(null)}>Cancel</button>
               </div>
             </> : <>
-              <p><span className="orbit-memory-type">{item.type}</span>{item.text}
+              <p><span className="orbit-memory-type">{item.type}</span>{item.pinned && <span className="orbit-memory-pin-mark">Pinned</span>}{item.text}
                 {item.expiresAt && <small className="orbit-memory-expiry">Until {new Date(item.expiresAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</small>}
               </p>
               <div>
+                <button type="button" aria-pressed={item.pinned} onClick={() => pin(item)}>{item.pinned ? 'Unpin' : 'Pin'}</button>
                 <button type="button" onClick={() => { setEditing({ id: item.id, text: item.text }); setNote(''); }}>Edit</button>
                 <button type="button" onClick={() => remove(item.id)}>Delete</button>
               </div>
@@ -148,7 +174,7 @@ export function MemoryControl({ notify }) {
           </article>)}
         </div>
         <footer>
-          <span>{items.length} saved {items.length === 1 ? 'memory' : 'memories'}</span>
+          <span>{filtering ? visible.length + ' of ' + items.length : items.length} saved {items.length === 1 ? 'memory' : 'memories'}</span>
           <div className="orbit-memory-tools">
             <button type="button" onClick={download} disabled={!items.length}>Export</button>
             <button type="button" onClick={() => importer.current?.click()}>Import</button>

@@ -1052,3 +1052,29 @@ test('new notes use templates, Markdown preview, folders and tags that persist a
   assert.match(await menu.innerText(), /Osmosis review/);
   await page.keyboard.press('Escape');
 });
+
+
+test('memory settings search, filter by type and pin without duplicating items', async t => {
+  const { page } = await launch(t, '/#orbit-dashboard');
+  await page.locator('.orbit-memory-open').click();
+  await page.locator('.orbit-memory').waitFor();
+  const addInput = page.getByLabel('New memory');
+  for (const text of ['I prefer concise answers with examples', 'I am learning Spanish vocabulary', 'Building a biology revision project about cells']) {
+    await addInput.fill(text);
+    await page.locator('.orbit-memory-add button[type=submit]').click();
+  }
+  assert.equal(await page.locator('.orbit-memory-item').count(), 3);
+  await page.getByLabel('Search memories').fill('Spanish');
+  assert.equal(await page.locator('.orbit-memory-item').count(), 1);
+  assert.match(await page.locator('.orbit-memory-item').innerText(), /Spanish vocabulary/);
+  await page.getByLabel('Search memories').fill('');
+  await page.getByRole('button', { name: /^preference 1$/ }).click();
+  assert.equal(await page.locator('.orbit-memory-item').count(), 1);
+  assert.match(await page.locator('.orbit-memory-item').innerText(), /concise answers/);
+  await page.locator('.orbit-memory-item').getByRole('button', { name: 'Pin' }).click();
+  assert.equal(await page.locator('.orbit-memory-item').getByRole('button', { name: 'Unpin' }).getAttribute('aria-pressed'), 'true');
+  await page.getByRole('button', { name: /^All 3$/ }).click();
+  assert.match(await page.locator('.orbit-memory-item').first().innerText(), /concise answers/);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.memory.v1')));
+  assert.equal(stored.filter(item => item.pinned).length, 1);
+});

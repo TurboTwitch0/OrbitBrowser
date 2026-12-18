@@ -307,3 +307,14 @@
   .orbit-memory-tools { gap: 5px; }
   .orbit-memory-tools button { padding: 5px 8px; font-size: .78rem; }
 }
+
+/* Memory search and filters */
+.orbit-memory-controls { display: flex; flex-direction: column; gap: 7px; }
+.orbit-memory-search { width: 100%; box-sizing: border-box; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.14); border-radius: 9px; padding: 8px 10px; color: inherit; font: inherit; font-size: .84rem; }
+.orbit-memory-search:focus { outline: none; border-color: rgba(255,138,61,.6); box-shadow: 0 0 0 3px rgba(255,138,61,.16); }
+.orbit-memory-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.orbit-memory-filters button { padding: 4px 9px; border-radius: 999px; font-size: .74rem; text-transform: capitalize; }
+.orbit-memory-filters button.active { background: rgba(255,138,61,.18); border-color: rgba(255,138,61,.5); color: #ffd4ad; }
+.orbit-memory-pinned { border-color: rgba(255,138,61,.32); }
+.orbit-memory-pin-mark { display: inline-block; margin-right: 7px; padding: 1px 6px; border-radius: 999px; font-size: .64rem; letter-spacing: .04em; text-transform: uppercase; color: #ffd4ad; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); }
+.orbit-memory-item button[aria-pressed="true"] { border-color: rgba(255,138,61,.5); color: #ffd4ad; }
