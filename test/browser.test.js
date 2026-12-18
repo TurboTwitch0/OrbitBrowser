@@ -960,3 +960,39 @@ test('a follow-up switches dimensions within a cited article, highlights the evi
   assert.match(await turns.nth(2).innerText(), /couldn’t find a supporting passage/);
   assert.deepEqual(requests, [{ query: 'the radio tower', kind: 'reference' }, { url: source.url }]);
 });
+
+
+test('Turbo chat supports branching, editing in a branch, history search and safe Markdown replies', async t => {
+  const { page, enter } = await launch(t, '/#turbo-search');
+  await enter('#turbo-input', 'Photosynthesis');
+  await page.locator('.turbo-search-card').first().waitFor();
+  await page.locator('[data-edit-message]').first().waitFor();
+  await page.locator('[data-reply="branch"]').click();
+  assert.equal(await page.locator('.turbo-thread').count(), 2);
+  assert.match(await page.locator('.turbo-branch, .turbo-thread[aria-current="true"]').first().innerText(), /Photosynthesis/);
+  await page.locator('[data-edit-message]').first().click();
+  assert.equal(await page.locator('#turbo-input').inputValue(), 'Photosynthesis');
+  assert.equal(await page.locator('.turbo-thread').count(), 3);
+  const query = page.locator('#turbo-thread-query');
+  await query.fill('Photosynthesis');
+  assert.equal(await page.locator('.turbo-thread').count(), 2);
+  assert.match(await page.locator('.turbo-rail-label').innerText(), /Search results · 2 of 3/);
+  await query.fill('no such conversation anywhere');
+  assert.match(await page.locator('.turbo-rail-empty').innerText(), /No chats match/);
+  await query.fill('');
+  await page.evaluate(() => localStorage.setItem('orbit.turbo.conversations.v1', JSON.stringify({
+    threads: [{ id: 'markdown-thread', agent: 'general', provider: 'local', created: 1, updated: 2, messages: [
+      { role: 'user', text: 'Explain tables' },
+      { role: 'assistant', text: '# Comparing cells\n\n- **Light** reaction\n- Calvin cycle\n\n| Step | Where |\n| --- | --- |\n| Light | Thylakoid |\n\n<img src=x onerror="alert(1)">' },
+    ] }], active: 'markdown-thread', agent: 'general', provider: 'local',
+  })));
+  await page.goto(page.url().split('#')[0] + '#turbo-ai');
+  await page.reload();
+  await page.locator('.turbo-md table').waitFor();
+  assert.equal(await page.locator('.turbo-md table th').count(), 2);
+  assert.equal(await page.locator('.turbo-md h2').innerText(), 'Comparing cells');
+  assert.equal(await page.locator('.turbo-md img').count(), 0);
+  assert.match(await page.locator('.turbo-md').innerText(), /<img src=x/);
+  assert.equal(await page.locator('.turbo-message[data-role="assistant"] [data-reply="regenerate"]').count(), 1);
+  assert.equal(await page.locator('.turbo-message[data-role="assistant"] [data-reply="branch"]').count(), 1);
+});

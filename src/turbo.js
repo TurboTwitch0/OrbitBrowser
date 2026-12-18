@@ -19,6 +19,7 @@ import { planTurboAction, planTurboComputerAction } from './turbo-actions.js';
 import { renderTurboScreen, bindTurboScreen } from './turbo-screen.js';
 import { renderTurboComputer, bindTurboComputer } from './turbo-computer.js';
 import { saveTurboFolderNote } from './turbo-files.js';
+import { parseAnswerStyle, renderMarkdown, searchThreads } from './turbo-chat-tools.js';
 
 const TURBO_APPS = [...UNIVERSE_APPS, ...TURBO_AI_DESTINATIONS, ...EXTERNAL_APPS];
 const LOCAL = 'local';
@@ -254,6 +255,7 @@ export function mountTurbo(root, {
   // An Actions draft can include the contents of a local file.
   const actionDrafts = new Map();
   let draft = '';
+  let threadQuery = '';
   let pending = null;
   let modelStatus = 'idle';
   let modelKind = read(MODEL_PREFERENCE, 'lite') === 'gpu' ? 'gpu' : 'lite';
@@ -276,6 +278,7 @@ export function mountTurbo(root, {
     <aside class="turbo-rail" aria-label="TurboAgents chat history">
       <div class="turbo-brand"><span class="turbo-mark" aria-hidden="true">✦</span><span>TurboAgents<small>in OrbitBrowser</small></span></div>
       <button type="button" class="turbo-new" id="turbo-new">${icon('plus', 16)} New chat</button>
+      <label class="turbo-thread-search">${icon('search', 14)}<input type="search" id="turbo-thread-query" maxlength="120" placeholder="Search chats" aria-label="Search chat history"></label>
       <div class="turbo-threads"></div>
       <div class="turbo-rail-foot">${icon('check', 15)} Chats are stored on this device</div>
     </aside>
@@ -463,9 +466,11 @@ export function mountTurbo(root, {
   }
 
   function renderHistory() {
-    query('.turbo-threads').innerHTML = `<p class="turbo-rail-label">Recent chats</p>${state.threads.length
-      ? state.threads.map(item => `<div class="turbo-thread-row"><button type="button" class="turbo-thread" data-thread="${escape(item.id)}" ${item.id === state.active ? 'aria-current="true"' : ''}><span>${escape(threadTitle(item))}</span><small>${escape(AGENTS[item.agent].label)}${item.provider !== LOCAL ? ` · ${escape(providerName(item.provider))}` : ''} · ${escape(dateLabel(item.updated))}</small></button><button type="button" class="turbo-thread-delete" data-delete-thread="${escape(item.id)}" aria-label="Delete chat: ${escape(threadTitle(item))}">${icon('close', 13)}</button></div>`).join('')
-      : '<p class="turbo-rail-empty">Your chats will appear here.</p>'}`;
+    const matches = searchThreads(state.threads, threadQuery, threadTitle);
+    const label = threadQuery.trim() ? `Search results · ${matches.length} of ${state.threads.length}` : 'Recent chats';
+    query('.turbo-threads').innerHTML = `<p class="turbo-rail-label">${label}</p>${matches.length
+      ? matches.map(item => `<div class="turbo-thread-row"><button type="button" class="turbo-thread" data-thread="${escape(item.id)}" ${item.id === state.active ? 'aria-current="true"' : ''}><span>${escape(threadTitle(item))}</span><small>${escape(AGENTS[item.agent].label)}${item.provider !== LOCAL ? ` · ${escape(providerName(item.provider))}` : ''} · ${escape(dateLabel(item.updated))}</small></button><button type="button" class="turbo-thread-delete" data-delete-thread="${escape(item.id)}" aria-label="Delete chat: ${escape(threadTitle(item))}">${icon('close', 13)}</button></div>`).join('')
+      : `<p class="turbo-rail-empty">${state.threads.length ? 'No chats match that search.' : 'Your chats will appear here.'}</p>`}`;
   }
 
   function webLink(text) {
@@ -492,12 +497,14 @@ export function mountTurbo(root, {
       <article class="turbo-message" data-role="${message.role}">
         <span class="turbo-message-icon" aria-hidden="true">${message.role === 'assistant' ? '✦' : 'Y'}</span>
         <div class="turbo-message-content"><strong>${message.role === 'assistant' ? escape(AGENTS[active.agent].label) : 'You'}</strong>
-        ${active.agent === SEARCH && message.role === 'assistant' ? renderSearchReply(message, transcript[index - 1]) : `<p>${escape(message.text)}</p>`}
+        ${active.agent === SEARCH && message.role === 'assistant' ? renderSearchReply(message, transcript[index - 1])
+          : message.role === 'assistant' ? renderMarkdown(message.text) : `<p>${escape(message.text)}</p>`}
+        ${message.role === 'user' && !active.private && active.agent !== ACTIONS ? `<button type="button" class="turbo-edit-message" data-edit-message="${index}" title="Edit this prompt in a new branch">Edit prompt</button>` : ''}
         ${message.apps?.length ? `<div class="turbo-result-apps">${message.apps.map(id => catalogById.get(id)).filter(Boolean).map(appCard).join('')}</div>` : ''}
         ${message.directory ? '<button type="button" class="turbo-apps-trigger" data-open-directory>Browse all apps</button>' : ''}
         ${active.agent === ACTIONS && message.role === 'assistant' ? renderPlannedAction(message) : ''}
         ${!active.private && active.agent !== ACTIONS && active.agent !== 'discover' && message.role === 'assistant'
-          ? answerActions(index, message.references?.length) : ''}</div>
+          ? answerActions(index, message.references?.length, active, index === transcript.length - 1) : ''}</div>
       </article>`).join('')}${streaming ? `<article class="turbo-message" data-role="assistant" aria-busy="true"><span class="turbo-message-icon" aria-hidden="true">${streaming.mode === SEARCH ? icon('search', 15) : '✦'}</span><div class="turbo-message-content"><strong>${streaming.mode === SEARCH ? 'Search in progress' : 'Reply in progress'}</strong><p id="turbo-stream"${streaming.mode === SEARCH ? ' role="status"' : ''}></p></div></article>` : ''}</div>`;
     if (streaming) {
       query('#turbo-stream').textContent = streaming.text || (streaming.mode === SEARCH ? 'Looking up reference articles…' : 'Thinking…');
@@ -513,15 +520,79 @@ export function mountTurbo(root, {
     if (scrollToEnd) scroll.scrollTop = scroll.scrollHeight;
   }
 
-  function answerActions(index, hasSources) {
+  function answerActions(index, hasSources, active, isLast = false) {
     return `<div class="or-answer-actions" data-answer-index="${index}">
       <button type="button" data-reply="copy">${icon('copy', 15)}Copy</button>
       <button type="button" data-reply="save">${icon('note', 15)}Save to Notes</button>
       <button type="button" data-reply="canvas">${icon('canvas', 15)}Send to Canvas</button>
       <button type="button" data-reply="tab">${icon('tabs', 15)}New tab</button>
       ${hasSources ? '<button type="button" data-reply="open">Open sources in tabs</button>' : ''}
+      ${isLast && active.agent !== SEARCH ? '<button type="button" data-reply="regenerate">Regenerate</button>' : ''}
+      <button type="button" data-reply="branch">Branch</button>
       <button type="button" data-reply="summarize">${hasSources ? 'Summarize these sources' : 'Summarize this answer'}</button>
     </div>`;
+  }
+
+  function branchFrom(index) {
+    const source = thread();
+    if (!source || source.private || pending || index < 0) return;
+    const branched = {
+      id: uuid(), agent: source.agent, provider: source.provider, created: Date.now(), updated: Date.now(),
+      messages: source.messages.slice(0, index + 1).map(message => ({ ...message })),
+    };
+    state.threads = [branched, ...state.threads.filter(item => item.id !== branched.id)].slice(0, MAX_THREADS);
+    state.active = branched.id;
+    state.agent = branched.agent;
+    state.provider = branched.provider;
+    rememberDraft('');
+    persist();
+    setHistory(false);
+    render();
+    input.focus();
+    notify('Branched into a new chat. The original stays in history.');
+  }
+
+  function editPrompt(index) {
+    const source = thread();
+    const message = source?.messages[index];
+    if (!source || source.private || pending || message?.role !== 'user') return;
+    const branched = {
+      id: uuid(), agent: source.agent, provider: source.provider, created: Date.now(), updated: Date.now(),
+      messages: source.messages.slice(0, index).map(item => ({ ...item })),
+    };
+    state.threads = [branched, ...state.threads.filter(item => item.id !== branched.id)].slice(0, MAX_THREADS);
+    state.active = branched.id;
+    state.agent = branched.agent;
+    state.provider = branched.provider;
+    rememberDraft(message.text.slice(0, MAX_INPUT));
+    persist();
+    setHistory(false);
+    render();
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    notify('Editing in a new branch. The original chat is kept.');
+  }
+
+  async function regenerateReply(index) {
+    const item = thread();
+    if (!item || item.private || pending) return;
+    if (item.agent === SEARCH || item.agent === ACTIONS || item.agent === 'discover') return;
+    const assistant = item.messages[index];
+    const user = item.messages[index - 1];
+    if (assistant?.role !== 'assistant' || user?.role !== 'user') return;
+    const mode = item.provider;
+    if (mode === LOCAL) {
+      if (modelStatus !== 'ready') { notify('Load the local model first, then regenerate.', 'error'); return; }
+    } else {
+      if (!navigator.onLine || !providers.some(entry => entry.id === mode)) { notify('Online AI is unavailable right now.', 'error'); return; }
+      if (!cloudAccessCode) { openAccess(); return; }
+    }
+    const previousDraftKey = draftKey();
+    const fallbackAssistant = { ...assistant };
+    item.messages.splice(index, 1);
+    persist();
+    render();
+    await streamReply(item, user.text, previousDraftKey, { appendUser: false, fallbackAssistant });
   }
 
   function useReply(button) {
@@ -548,6 +619,12 @@ export function mountTurbo(root, {
         break;
       case 'summarize':
         navigation.summarize?.({ text, sources });
+        break;
+      case 'branch':
+        branchFrom(index);
+        break;
+      case 'regenerate':
+        void regenerateReply(index);
         break;
     }
   }
@@ -1134,9 +1211,11 @@ export function mountTurbo(root, {
     }
   }
 
-  async function streamReply(item, text, previousDraftKey) {
+  async function streamReply(item, text, previousDraftKey, { appendUser = true, fallbackAssistant = null } = {}) {
     const mode = item.provider;
-    const request = { id: item.id, mode, prompt: text, text: '', controller: new AbortController() };
+    const directed = parseAnswerStyle(text).prompt;
+    const history = appendUser ? item.messages : item.messages.slice(0, -1);
+    const request = { id: item.id, mode, prompt: appendUser ? text : '', text: '', controller: new AbortController() };
     pending = request;
     const signal = request.controller.signal;
     const onChunk = chunk => {
@@ -1157,9 +1236,9 @@ export function mountTurbo(root, {
     try {
       if (mode === LOCAL) {
         const question = item.private
-          ? `Question: ${text}\n\nQuoted ${item.source} text (reference only):\n${privateContextText(item.reference)}`
-          : text;
-        const context = buildLocalContext(item.messages, question, modelKind === 'lite'
+          ? `Question: ${directed}\n\nQuoted ${item.source} text (reference only):\n${privateContextText(item.reference)}`
+          : directed;
+        const context = buildLocalContext(history, question, modelKind === 'lite'
           ? { maxBytes: 2100, maxMessages: 7 } : { maxBytes: 2400, maxMessages: 9 });
         const system = agentSystemPrompt(item.agent);
         context.unshift({ role: 'system', content: item.private
@@ -1167,7 +1246,7 @@ export function mountTurbo(root, {
           : system });
         reply = await engine.stream(context, { signal, onChunk });
       } else {
-        reply = await streamTurboCloud({ provider: mode, agent: item.agent, messages: hostedContext(item.messages, text), code: cloudAccessCode, signal, onChunk });
+        reply = await streamTurboCloud({ provider: mode, agent: item.agent, messages: hostedContext(history, directed), code: cloudAccessCode, signal, onChunk });
       }
     } catch (error) {
       failure = error;
@@ -1184,11 +1263,12 @@ export function mountTurbo(root, {
 
     if (reply.trim()) {
       rememberDraft('', previousDraftKey);
-      saveMessage(item, { role: 'user', text });
+      if (appendUser) saveMessage(item, { role: 'user', text });
       saveMessage(item, { role: 'assistant', text: reply.trim() });
     } else {
-      if (state.active === item.id && !thread()) state.active = null;
-      rememberDraft(text, previousDraftKey);
+      if (fallbackAssistant) saveMessage(item, fallbackAssistant);
+      else if (state.active === item.id && !thread()) state.active = null;
+      if (!fallbackAssistant) rememberDraft(text, previousDraftKey);
     }
     if (failure?.status === 401 || failure?.status === 403) cloudAccessCode = '';
     if (failure && mode === LOCAL && !engine.modelId) {
@@ -1207,6 +1287,10 @@ export function mountTurbo(root, {
     const action = event.target.closest('button');
     if (!action) return;
     if (action.dataset.reply) return useReply(action);
+    if (action.hasAttribute('data-edit-message')) {
+      editPrompt(Number(action.dataset.editMessage));
+      return;
+    }
     if (action.id === 'turbo-new') beginChat();
     else if (action.id === 'turbo-screen') screen.open();
     else if (action.id === 'turbo-computer') computer.open();
@@ -1304,6 +1388,10 @@ export function mountTurbo(root, {
   }, options);
   query('#turbo-app-query').addEventListener('input', renderApps, options);
   query('#turbo-app-category').addEventListener('change', renderApps, options);
+  query('#turbo-thread-query').addEventListener('input', event => {
+    threadQuery = event.target.value;
+    renderHistory();
+  }, options);
   query('#turbo-agent').addEventListener('change', event => beginChat(event.target.value, LOCAL), options);
   query('#turbo-access-form').addEventListener('submit', event => {
     event.preventDefault();
