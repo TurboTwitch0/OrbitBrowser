@@ -5,10 +5,15 @@ import { studySummary } from './study-progress.js';
 // statistics or activity. Missing data simply yields fewer sections.
 const clean = value => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
 
-export function todayOverview(space, { pageState = {}, notes = [], webTabs = [], recent = {}, limit = 4 } = {}) {
+const localKey = date => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+
+export function todayOverview(space, { pageState = {}, notes = [], webTabs = [], recent = {}, limit = 4, now = new Date() } = {}) {
   const tabs = [...(space?.tabs || []), ...(Array.isArray(webTabs) ? webTabs.filter(tab => tab?.spaceId === space?.id) : [])];
   const state = pageState || {};
   const unfinished = [];
+  const upcoming = [];
+  const today = localKey(now);
+  const weekEnd = localKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7));
   for (const tab of space?.tabs || []) {
     if (!['canvas-card', 'checklist', 'schedule'].includes(tab?.category)) continue;
     let records = [];
@@ -18,8 +23,13 @@ export function todayOverview(space, { pageState = {}, notes = [], webTabs = [],
       const label = clean(record.title || record.task);
       if (!label) continue;
       unfinished.push({ task: label, detail: clean(record.detail || record.date || tab.title), tabId: tab.id, spaceId: space.id, category: tab.category });
+      const date = typeof record.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(record.date) && Number.isFinite(Date.parse(record.date + 'T00:00:00Z')) ? record.date : null;
+      if (date && date >= today && date <= weekEnd) {
+        upcoming.push({ task: label, detail: clean(record.detail), time: clean(record.start), date, tabId: tab.id, spaceId: space.id, category: tab.category });
+      }
     }
   }
+  upcoming.sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || '') || a.task.localeCompare(b.task));
   const recentIds = Array.isArray(recent?.[space?.id]) ? recent[space.id] : [];
   const recentTabs = recentIds.map(id => tabs.find(tab => tab.id === id) || notes.find(note => note.id === id)).filter(Boolean)
     .filter(tab => tab.category !== 'dashboard' && tab.id !== 'turboagents')
@@ -44,5 +54,5 @@ export function todayOverview(space, { pageState = {}, notes = [], webTabs = [],
   add('Summarize my open tabs', 'Summarize my open tabs', 'summarize');
   const progress = studySummary();
   const study = progress.attempted > 0 ? progress : null;
-  return { tasks: unfinished.slice(0, limit), notes: recentNotes, recent: recentTabs, suggestions, study, counts: { tasks: unfinished.length } };
+  return { tasks: unfinished.slice(0, limit), upcoming: upcoming.slice(0, limit * 2), notes: recentNotes, recent: recentTabs, suggestions, study, counts: { tasks: unfinished.length, upcoming: upcoming.length } };
 }

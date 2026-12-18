@@ -476,3 +476,12 @@ dialog::backdrop { background: #07080bb5; backdrop-filter: blur(5px); }
 /* Saved link folders */
 .saved-link-folder { display: inline-flex; align-items: center; gap: 6px; margin: -8px 0 14px; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.04); color: #d9d2e4; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
 .saved-link-folder svg { color: #ffb38a; }
+
+/* Upcoming plans on Orbit Today */
+.today-upcoming-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.today-upcoming-list button { width: 100%; display: flex; align-items: flex-start; gap: 9px; padding: 7px 8px; margin: 0 -4px; border: 0; border-radius: 10px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.today-upcoming-list button:hover { background: rgba(255,255,255,.06); }
+.today-upcoming-date { flex: 0 0 56px; padding-top: 1px; font-size: .68rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #ffb88a; }
+.today-upcoming-list button > span:last-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.today-upcoming-list strong { font-size: .86rem; font-weight: 550; line-height: 1.35; }
+.today-upcoming-list small { font-size: .73rem; color: rgba(255,235,215,.55); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

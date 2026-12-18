@@ -1230,3 +1230,38 @@ test('saved links keep optional folders that are searchable and editable', async
   assert.match(await menu.innerText(), /Biology notes site/);
   await page.keyboard.press('Escape');
 });
+
+
+test('Orbit Today shows upcoming plans and spaced review counts', async t => {
+  const { page } = await launch(t);
+  await page.evaluate(() => {
+    const now = new Date();
+    const key = offset => {
+      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+      return [day.getFullYear(), String(day.getMonth() + 1).padStart(2, '0'), String(day.getDate()).padStart(2, '0')].join('-');
+    };
+    localStorage.setItem('orbit.pages', JSON.stringify({ planDays: {
+      [key(1)]: { title: 'Review cell transport', subject: 'Biology', start: '10:00', end: '11:00', done: false },
+      [key(0)]: { title: 'Practice equations', subject: 'Maths', start: '16:00', end: '17:00', done: false },
+    } }));
+    localStorage.setItem('orbit.study-progress.v1', JSON.stringify({ version: 1, attempts: 1, correct: 0, days: [key(0)],
+      subjects: { biology: { subject: 'Biology', attempts: 1, correct: 0, updated: Date.now(), questions: {
+        q1: { question: 'What is osmosis?', answer: 'Water movement across a membrane.', attempts: 1, correct: 0, wrong: 1, interval: 0, streak: 0, due: Date.now() - 1000, lastSeen: Date.now() - 1000 },
+      } } } }));
+  });
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await page.locator('[data-space="study"]').click();
+  await page.locator('.dashboard[data-today-space="study"]').waitFor();
+  const upcoming = page.locator('.today-upcoming-list');
+  await upcoming.waitFor();
+  assert.match(await upcoming.innerText(), /Practice equations/);
+  assert.match(await upcoming.innerText(), /Review cell transport/);
+  assert.match(await upcoming.innerText(), /16:00/);
+  const order = await upcoming.locator('strong').allTextContents();
+  assert.deepEqual(order.slice(0, 2), ['Practice equations', 'Review cell transport']);
+  const studyPanel = page.locator('.today-panel', { hasText: 'Study progress' });
+  assert.match(await studyPanel.innerText(), /1\s*due to review/i);
+  await upcoming.getByRole('button', { name: /Practice equations/ }).click();
+  await page.locator('.page-schedule').waitFor();
+});

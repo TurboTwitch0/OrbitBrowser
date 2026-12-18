@@ -675,3 +675,24 @@ test('reader highlights validate URLs and quotes, dedupe, bound pages and suppor
   hl.clearHighlights();
   assert.equal(hl.loadHighlights().length, 0);
 });
+
+
+test('Orbit Today lists upcoming plans for the next week in date order and excludes finished or distant items', async () => {
+  const schedule = { id: 'planner', title: 'Planner', category: 'schedule' };
+  const space = { id: 'study', label: 'Study', tabs: [schedule] };
+  const pageState = { planDays: {
+    '2026-12-17': { title: 'Past review', start: '09:00', end: '10:00', done: false },
+    '2026-12-18': { title: 'Today cells', subject: 'Biology', start: '14:00', end: '15:00', done: false },
+    '2026-12-20': { title: 'Weekend quiz', subject: 'Chemistry', start: '10:00', end: '11:00', done: false },
+    '2026-12-19': { title: 'Finished essay', start: '08:00', end: '09:00', done: true },
+    '2026-12-25': { title: 'Next week', start: '12:00', end: '13:00', done: false },
+    '2026-12-26': { title: 'Too far', start: '12:00', end: '13:00', done: false },
+  } };
+  const overview = todayOverview(space, { pageState, notes: [], recent: {}, now: new Date(2026, 11, 18, 9, 0) });
+  assert.deepEqual(overview.upcoming.map(item => item.task), ['Today cells', 'Weekend quiz', 'Next week']);
+  assert.match(overview.upcoming[0].detail, /14:00/);
+  assert.match(overview.upcoming[0].detail, /Biology/);
+  assert.deepEqual(overview.upcoming.map(item => item.date), ['2026-12-18', '2026-12-20', '2026-12-25']);
+  assert.equal(overview.counts.upcoming, 3);
+  assert.ok(overview.tasks.some(task => task.task === 'Past review'));
+});
