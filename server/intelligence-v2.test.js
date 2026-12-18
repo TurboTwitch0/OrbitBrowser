@@ -626,3 +626,18 @@ test('theme accents and ambient moods normalize safely and apply to the document
   assert.equal(attrs.has('data-orbit-accent'), false);
   assert.equal(themes.applyAccent('unknown', root), 'ember');
 });
+
+
+test('deployment config sends baseline security headers without breaking app routes', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const config = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
+  assert.equal(config.outputDirectory, 'dist');
+  const headers = Object.fromEntries(config.headers.flatMap(group => group.headers.map(item => [item.key, item.value])));
+  assert.equal(headers['X-Content-Type-Options'], 'nosniff');
+  assert.equal(headers['X-Frame-Options'], 'DENY');
+  assert.match(headers['Permissions-Policy'], /camera=\(\)/);
+  assert.match(headers['Permissions-Policy'], /microphone=\(\)/);
+  assert.match(headers['Permissions-Policy'], /geolocation=\(\)/);
+  assert.match(headers['Referrer-Policy'], /strict-origin/);
+  assert.equal(config.headers[0].source, '/(.*)');
+});
