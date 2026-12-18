@@ -1289,3 +1289,26 @@ test('skip link reaches the workspace and high contrast setting persists with ke
   await button('Save settings').click();
   await page.waitForFunction(() => !document.documentElement.hasAttribute('data-orbit-contrast'));
 });
+
+
+test('Reader find-in-page highlights every match and cycles through them', async t => {
+  const { page, enter, button } = await launch(t);
+  await enter('#command-input', 'example.com');
+  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-reader').waitFor();
+  const find = page.getByLabel('Find in Reader');
+  await find.fill('the');
+  const status = page.locator('.orbit-reader-find-status');
+  await page.waitForFunction(() => document.querySelector('.orbit-reader-find-status')?.textContent === '1 of 2');
+  assert.equal(await status.innerText(), '1 of 2');
+  await page.waitForFunction(() => CSS.highlights.get('orbit-reader-find')?.size === 2);
+  await button('Next match').click();
+  await page.waitForFunction(() => document.querySelector('.orbit-reader-find-status')?.textContent === '2 of 2');
+  await button('Next match').click();
+  await page.waitForFunction(() => document.querySelector('.orbit-reader-find-status')?.textContent === '1 of 2');
+  await find.fill('zzzz');
+  await page.waitForFunction(() => document.querySelector('.orbit-reader-find-status')?.textContent === 'No matches');
+  assert.equal(await button('Next match').isDisabled(), true);
+  await find.fill('');
+  assert.equal(await status.innerText(), '');
+});

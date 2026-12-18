@@ -4,7 +4,7 @@ import { publicAddress } from './state.js';
 import { currentSource } from './browser-tabs.js';
 import { getReaderPage } from './online.js';
 import { restorePosition } from './workspace-session.js';
-import { highlightText } from './highlight.js';
+import { findReaderText, highlightText } from './highlight.js';
 import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
 import { getReading, removeReading, saveReading } from './readings.js';
 import { addHighlight, highlightsFor, removeHighlight } from './highlights.js';
@@ -81,6 +81,14 @@ function Reader({ source, title, paragraphs, excerpt, truncated, offset, onScrol
   const wikipedia = source.hostname === 'wikipedia.org' || source.hostname.endsWith('.wikipedia.org');
   const reader = useRef(null);
   const initial = useRef(true);
+  const [findText, setFindText] = useState('');
+  const [found, setFound] = useState({ count: 0, index: -1 });
+  useEffect(() => () => { globalThis.CSS?.highlights?.delete('orbit-reader-find'); }, []);
+  function search(value, start = 0) {
+    const result = findReaderText(reader.current, value, start);
+    setFound(result);
+    return result;
+  }
   useLayoutEffect(() => {
     const restore = initial.current;
     initial.current = false;
@@ -93,7 +101,15 @@ function Reader({ source, title, paragraphs, excerpt, truncated, offset, onScrol
     <article ref={reader} className="orbit-remote-reader" aria-labelledby="orbit-remote-reader-title"
       onScroll={event => onScroll(event.currentTarget.scrollTop)}>
       <div className="orbit-remote-reader-inner">
-        <span className="orbit-remote-reader-label"><Icon name="note" size={14} /> {excerpt ? 'Source excerpt' : 'Reader View'}</span>
+        <div className="orbit-reader-topline">
+          <span className="orbit-remote-reader-label"><Icon name="note" size={14} /> {excerpt ? 'Source excerpt' : 'Reader View'}</span>
+          {!excerpt && <form className="orbit-reader-find" onSubmit={event => { event.preventDefault(); search(findText, found.count ? found.index + 1 : 0); }}>
+            <input type="search" value={findText} maxLength={120} placeholder="Find in Reader" aria-label="Find in Reader"
+              onChange={event => { setFindText(event.target.value); search(event.target.value); }} />
+            <span className="orbit-reader-find-status" role="status">{findText.trim().length >= 2 ? (found.count ? (found.index + 1) + ' of ' + found.count : 'No matches') : ''}</span>
+            <button type="submit" disabled={!found.count}>Next match</button>
+          </form>}
+        </div>
         <h2 id="orbit-remote-reader-title">{title}</h2>
         {paragraphs.map((paragraph, index) => <p key={index} className="orbit-remote-excerpt">{paragraph}</p>)}
         {truncated && <p className="orbit-remote-credit">This is a shortened view. Open the original for the full page.</p>}
