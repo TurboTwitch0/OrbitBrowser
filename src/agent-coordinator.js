@@ -93,7 +93,7 @@ export async function runCoordinator(steps, {
     // steps already collected. This avoids duplicate lookups and keeps every
     // answer traceable to the same evidence.
     if ((step.kind === 'study' || step.kind === 'quiz') && collected.length) {
-      const ordered = step.kind === 'quiz' && collected.length > 1 ? [...collected.slice(1), collected[0]] : collected;
+      const ordered = collected;
       const subject = topic || collected[0].title;
       onStep(`Coordinator · Building ${step.label.toLowerCase()} from ${Math.min(3, ordered.length)} collected sources`);
       result = studyResult({

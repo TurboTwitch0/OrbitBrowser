@@ -293,3 +293,17 @@
 .or-coordinator-body p { margin: 0 0 5px; }
 .or-coordinator-body p:last-child { margin-bottom: 0; }
 .or-coordinator-body .or-coordinator-fail { color: #ffb3b3; }
+
+/* Keep the memory dialog inside narrow phone viewports. */
+.orbit-memory { width: min(560px, calc(100vw - 36px)); max-width: calc(100vw - 36px); box-sizing: border-box; }
+.orbit-memory-list { min-height: 0; }
+@media (max-width: 480px) {
+  .orbit-memory { padding: 14px; gap: 10px; max-height: min(82vh, 680px); }
+  .orbit-memory header, .orbit-memory footer { flex-wrap: wrap; }
+  .orbit-memory-add { flex-wrap: wrap; }
+  .orbit-memory-add input { flex: 1 1 100%; }
+  .orbit-memory-add select { flex: 1 1 auto; min-width: 0; }
+  .orbit-memory-add button { flex: 1 1 auto; }
+  .orbit-memory-tools { gap: 5px; }
+  .orbit-memory-tools button { padding: 5px 8px; font-size: .78rem; }
+}
