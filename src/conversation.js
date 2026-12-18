@@ -5,6 +5,7 @@ import { namedTab, noteTypes, scanWorkspace, workspaceRequest } from './workspac
 import { recallQuestion } from './router.js';
 import { publicAddress } from './state.js';
 import { digest } from './evidence.js';
+import { weakQuestions } from './study-progress.js';
 
 const practice = /\b(?:quiz (?:me|us)|(?:make|create|give me|build|generate|do)\s+(?:me\s+)?(?:a\s+|some\s+|an?\s+)?(?:quiz|test|flash\s?cards?)(?:\s+(?:from|on|about|covering|of))?|practice questions?|flash\s?cards?|test (?:me|us)|self[- ]test)\b/i;
 const brief = /\b(?:shorter|shorten|one sentence|one line|briefly|tl;?dr)\b/i;
@@ -212,17 +213,20 @@ function revisionPlan(last, question) {
   if (!questions.length) return unavailable('There are no quiz questions to revise yet.');
   const minutes = durationInMinutes(question);
   const budget = minutes > 0 ? minutes : 25;
-  const items = questions.slice(0, 6).map((item, index) => ({
+  const missed = weakQuestions(last.study?.subject);
+  const source = missed.length ? missed : questions.slice(0, 6);
+  const items = source.slice(0, 6).map((item, index) => ({
     ...(item.target || { title: last.study?.subject || 'Study', space: 'Study', spaceId: 'study', tabId: 'study' }),
     task: 'Review: ' + (item.question || `Question ${index + 1}`).replace(/^Fill in the blank · /, 'Fill in the blank: ').slice(0, 140),
-    detail: 'Answer: ' + String(item.answer || '').slice(0, 120),
+    detail: 'Answer: ' + String(item.answer || '').slice(0, 120) + (item.wrong ? ' · missed ' + item.wrong + (item.wrong === 1 ? ' time' : ' times') : ''),
     weight: index < 2 ? 3 : 2,
   }));
   const result = timePlan([], budget, items);
   if (!result) return unavailable('I couldn’t build a revision plan from this quiz.');
   result.label = 'Study';
   result.heading = budget + '-minute revision plan for ' + (last.study?.subject || 'your quiz');
-  result.intro = 'Focus on the questions you found hardest first. ' + result.intro;
+  result.intro = (missed.length ? 'Built from the ' + missed.length + (missed.length === 1 ? ' answer' : ' answers') + ' you got wrong on this device. ' : 'Focus on the questions you found hardest first. ') + result.intro;
+  result.weak = missed.length > 0;
   result.text = [result.heading, result.intro, ...result.items.map((item, i) => (i + 1) + '. ' + item.task + ' (' + item.minutes + ' min)\n' + item.detail)].join('\n\n');
   return result;
 }

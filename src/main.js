@@ -349,7 +349,15 @@ function todayInsight(space) {
     overview.notes.map(note => '<li><button type="button" data-tab="' + escape(note.id) + '" data-tab-space="' + escape(note.spaceId) + '">' +
       icon('note', 15) + '<span><strong>' + escape(note.title) + '</strong><small>' + escape(note.category === 'canvas-card' ? 'Canvas item' : 'Saved note') + '</small></span></button></li>').join('') +
     '</ul></section>' : '';
-  const panels = tasks || notePanel ? '<div class="today-panels">' + tasks + notePanel + '</div>' : '';
+  const study = overview.study ? '<section class="today-panel" aria-labelledby="today-study-title">' +
+    '<h3 id="today-study-title">Study progress</h3><div class="today-study-stats">' +
+    '<span><strong>' + overview.study.accuracy + '%</strong><small>accuracy</small></span>' +
+    '<span><strong>' + overview.study.streak + '</strong><small>' + (overview.study.streak === 1 ? 'day streak' : 'day streak') + '</small></span>' +
+    '<span><strong>' + overview.study.attempted + '</strong><small>answers</small></span></div>' +
+    (overview.study.weak.length ? '<p class="today-weak-label">Weak topics</p><ul class="today-weak-list">' +
+      overview.study.weak.slice(0, 3).map(item => '<li>' + escape(item.question.replace(/^Fill in the blank · /, '').slice(0, 90)) + '</li>').join('') +
+      '</ul>' : '<p class="today-weak-empty">No weak topics yet. Start a quiz to track progress.</p>') + '</section>' : '';
+  const panels = tasks || notePanel || study ? '<div class="today-panels">' + tasks + notePanel + study + '</div>' : '';
   const asks = overview.suggestions.length ? '<section class="today-asks" aria-label="Suggested questions">' +
     '<span class="today-asks-label">' + icon('sparkles', 14) + 'Ask Turbo AI</span><div role="group" aria-label="Suggested questions">' +
     overview.suggestions.map(item => '<button type="button" data-ask="' + escape(item.question) + '" data-ask-workflow="' + escape(item.workflow) + '">' +

@@ -4,9 +4,10 @@ import { runWorkflow, chooseWorkflow } from '../src/workflows.js';
 import { referenceAnswer } from '../src/evidence.js';
 import { solveMath } from '../src/math-solver.js';
 import { improveWriting, writeAnswer } from '../src/writer.js';
-import { addMemory, clearMemories, deleteMemory, listMemories, memoryCommandAnswer, memoryEnabled, memoryPrompt, setMemoryEnabled, updateMemory } from '../src/memory.js';
+import { addMemory, clearMemories, deleteMemory, exportMemories, importMemories, listMemories, memoryCommandAnswer, memoryEnabled, memoryPrompt, setMemoryEnabled, updateMemory } from '../src/memory.js';
 import { todayOverview } from '../src/today.js';
 import { AGENT_MENU, agentById, suggestions } from '../src/intent.js';
+import { clearStudyProgress, dueQuestions, prioritizeCards, recordAttempt, studySummary, subjectProgress, weakQuestions } from '../src/study-progress.js';
 
 const Store = new Map();
 function useStorage(t) {
@@ -238,4 +239,113 @@ test('TurboAgents menu exposes the new specialized agents and maps them to workf
     const result = suggestions('', [{ id: 'home', label: 'Home', tabs: [] }], [], agent);
     assert.equal(result.groups[0].items[0].workflow, agent.id);
   }
+});
+
+test('extra instant answers cover tip, split bill, text counts and color conversion locally', async () => {
+  const { extraInstant } = await import('../src/instant-extra.js');
+  assert.deepEqual(extraInstant('tip 20% on 45'), { kind: 'tip', label: 'Tip', value: '$9.00 tip · $54.00 total', detail: '20% on $45.00' });
+  assert.match(extraInstant('20% tip on $30.50').value, /\$6\.10 tip · \$36\.60 total/);
+  assert.match(extraInstant('split $60 between 4 people').value, /\$15\.00 each/);
+  assert.equal(extraInstant('split 90 among 3').value, '$30.00 each');
+  assert.equal(extraInstant('how many words in hello brave new world').value, '4 words');
+  assert.match(extraInstant('character count: hello world').value, /^11 characters \(10 without spaces\)$/);
+  assert.equal(extraInstant('#ff8800 to rgb').value, 'rgb(255, 136, 0)');
+  assert.equal(extraInstant('rgb(255, 136, 0) to hex').value, '#FF8800');
+  assert.equal(extraInstant('#336699 to hsl').value, 'hsl(210, 50%, 40%)');
+  assert.equal(extraInstant('split $60 between 0'), null);
+  assert.equal(extraInstant('tip 200% on 30'), null);
+  assert.equal(extraInstant('plain text'), null);
+});
+
+test('study progress records attempts, schedules review, finds weak topics and builds real revision plans', t => {
+  useStorage(t);
+  const day = 86400000;
+  const now = new Date('2026-12-18T10:00:00Z');
+  recordAttempt({ subject: 'Reaction rates', question: 'Fill in the blank · ____ provides a path with lower activation energy.', answer: 'A catalyst', correct: false, now });
+  recordAttempt({ subject: 'Reaction rates', question: 'Fill in the blank · ____ must collide with enough energy to react.', answer: 'Particles', correct: true, now });
+  recordAttempt({ subject: 'Reaction rates', question: 'Fill in the blank · ____ must collide with enough energy to react.', answer: 'Particles', correct: true, now: new Date(now.getTime() + day) });
+  const progress = subjectProgress('Reaction rates');
+  assert.equal(progress.attempts, 3);
+  assert.equal(progress.correct, 2);
+  assert.equal(weakQuestions('Reaction rates').length, 1);
+  assert.match(weakQuestions('Reaction rates')[0].question, /activation energy/);
+  assert.equal(dueQuestions('Reaction rates', now).length, 1);
+  assert.equal(dueQuestions('Reaction rates', new Date(now.getTime() + 2 * day)).length, 1);
+  assert.equal(dueQuestions('Reaction rates', new Date(now.getTime() + 5 * day)).length, 2);
+  const summary = studySummary(new Date(now.getTime() + day));
+  assert.equal(summary.attempted, 3);
+  assert.equal(summary.accuracy, 67);
+  assert.equal(summary.streak, 2);
+  assert.equal(summary.weak.length, 1);
+  const cards = [{ question: 'Fill in the blank · ____ must collide with enough energy to react.', missing: 'Particles' }, { question: 'Fill in the blank · ____ provides a path with lower activation energy.', missing: 'A catalyst' }];
+  assert.match(prioritizeCards(cards, 'Reaction rates', new Date(now.getTime() + 2 * day))[0].question, /activation energy/);
+  clearStudyProgress();
+  assert.equal(studySummary(now).attempted, 0);
+});
+
+test('revision plans use recorded wrong answers for the quiz subject', async t => {
+  useStorage(t);
+  const now = new Date();
+  recordAttempt({ subject: 'Reaction rates', question: 'Fill in the blank · ____ provides a path with lower activation energy.', answer: 'A catalyst', correct: false, now });
+  const quiz = { kind: 'study', label: 'Study', agent: 'study', private: true, text: 'quiz',
+    study: { subject: 'Reaction rates', questions: [
+      { question: 'Fill in the blank · ____ must collide with enough energy to react.', answer: 'Particles' },
+      { question: 'Fill in the blank · ____ provides a path with lower activation energy.', answer: 'A catalyst' },
+    ] } };
+  const context = { spaceId: 'home', tabId: 'today', spaces: [{ id: 'home', label: 'Home', tabs: [] }] };
+  const result = await runWorkflow('Create a revision plan based on what I got wrong.', { workflow: 'study', context, previous: { result: quiz }, signal: signals() });
+  assert.equal(result.kind, 'workspace');
+  assert.equal(result.items.length, 1);
+  assert.match(result.items[0].task, /activation energy/);
+  assert.match(result.intro, /1 answer you got wrong on this device/);
+});
+
+test('memory supports expiry, export and safe merge import', t => {
+  useStorage(t);
+  const now = Date.parse('2026-12-18T10:00:00Z');
+  const temp = addMemory('Temporary project note about physics revision', { expiresInDays: 7, now });
+  assert.ok(temp.item.expiresAt > now);
+  assert.equal(listMemories(now).length, 1);
+  assert.equal(listMemories(now + 8 * 86400000).length, 0);
+  addMemory('I prefer bullet points', { now });
+  const exported = exportMemories();
+  const parsed = JSON.parse(exported);
+  assert.equal(parsed.kind, 'orbit-memory');
+  assert.ok(parsed.memories.length >= 2);
+  clearMemories();
+  const merged = importMemories(exported, { now });
+  assert.equal(merged.ok, true);
+  assert.equal(merged.added, 2);
+  assert.equal(listMemories(now).length, 2);
+  const again = importMemories(exported, { now });
+  assert.equal(again.added, 0);
+  assert.equal(again.skipped, 2);
+  const hostile = JSON.stringify({ memories: [
+    { text: 'my password is hunter2' }, { text: 'Valid imported memory' }, { text: 'Valid imported memory' },
+  ] });
+  const imported = importMemories(hostile, { mode: 'replace', now });
+  assert.equal(imported.ok, true);
+  assert.equal(imported.added, 1);
+  assert.equal(imported.skipped, 2);
+  assert.equal(listMemories(now).length, 1);
+  assert.equal(importMemories('not json').ok, false);
+  assert.equal(importMemories('{"memories":"no"}').ok, false);
+  const command = memoryCommandAnswer('Remember that my chemistry exam is on Friday for 7 days');
+  assert.match(command.text, /forgotten after/);
+});
+
+test('recent tab activity boosts matching open tabs without changing fresh ordering', t => {
+  useStorage(t);
+  const spaces = [{ id: 'study', label: 'Study', tabs: [
+    { id: 'a', title: 'Physics notes', category: 'notes' },
+    { id: 'b', title: 'Physics revision', category: 'notes' },
+    { id: 'c', title: 'Physics formulas', category: 'notes' },
+  ] }];
+  const fresh = suggestions('Physics', spaces, [], null);
+  const base = fresh.groups.find(group => group.title === 'Open tabs').items.map(item => item.tabId);
+  Store.set('orbit.recent-tabs.v1', JSON.stringify({ study: ['c'] }));
+  const boosted = suggestions('Physics', spaces, [], null);
+  const after = boosted.groups.find(group => group.title === 'Open tabs').items.map(item => item.tabId);
+  assert.equal(after[0], 'c');
+  assert.deepEqual([...after].sort(), [...base].sort());
 });

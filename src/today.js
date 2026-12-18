@@ -1,4 +1,5 @@
 import { taskRecords } from './pages.js';
+import { studySummary } from './study-progress.js';
 
 // Pure Orbit Today model. It only uses real workspace data and never invents
 // statistics or activity. Missing data simply yields fewer sections.
@@ -41,5 +42,7 @@ export function todayOverview(space, { pageState = {}, notes = [], webTabs = [],
   }
   add('Continue where I left off', 'Continue where I left off', 'tabs');
   add('Summarize my open tabs', 'Summarize my open tabs', 'summarize');
-  return { tasks: unfinished.slice(0, limit), notes: recentNotes, recent: recentTabs, suggestions, counts: { tasks: unfinished.length } };
+  const progress = studySummary();
+  const study = progress.attempted > 0 ? progress : null;
+  return { tasks: unfinished.slice(0, limit), notes: recentNotes, recent: recentTabs, suggestions, study, counts: { tasks: unfinished.length } };
 }

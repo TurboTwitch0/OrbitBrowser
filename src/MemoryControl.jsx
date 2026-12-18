@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { addMemory, clearMemories, deleteMemory, listMemories, memoryEnabled, setMemoryEnabled, updateMemory } from './memory.js';
+import { addMemory, clearMemories, deleteMemory, exportMemories, importMemories, listMemories, memoryEnabled, setMemoryEnabled, updateMemory } from './memory.js';
 
 // Memory settings: inspect, add, edit, disable and delete memories. Everything
 // stays in this browser and only explicit user requests are stored.
@@ -8,9 +8,11 @@ export function MemoryControl({ notify }) {
   const [items, setItems] = useState(() => listMemories());
   const [enabled, setEnabled] = useState(() => memoryEnabled());
   const [draft, setDraft] = useState('');
+  const [expiry, setExpiry] = useState('');
   const [editing, setEditing] = useState(null);
   const [note, setNote] = useState('');
   const dialog = useRef(null);
+  const importer = useRef(null);
 
   function refresh() {
     setItems(listMemories());
@@ -40,10 +42,37 @@ export function MemoryControl({ notify }) {
 
   function add(event) {
     event.preventDefault();
-    const result = addMemory(draft);
+    const result = addMemory(draft, expiry ? { expiresInDays: Number(expiry) } : {});
     if (!result.ok) { setNote(result.error); return; }
     setDraft('');
+    setExpiry('');
     setNote(result.duplicate ? 'That memory already exists.' : 'Memory saved on this device.');
+    changed();
+  }
+
+  function download() {
+    try {
+      const blob = new Blob([exportMemories()], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'orbit-memories.json';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNote('Exported ' + items.length + (items.length === 1 ? ' memory.' : ' memories.'));
+    } catch { setNote('Could not export memories in this browser.'); }
+  }
+
+  async function loadFile(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 200000) { setNote('Keep the import file under 200 KB.'); return; }
+    const result = importMemories(await file.text());
+    if (!result.ok) { setNote(result.error); return; }
+    setNote('Imported ' + result.added + ' ' + (result.added === 1 ? 'memory' : 'memories') + (result.skipped ? ' · skipped ' + result.skipped : '') + '.');
     changed();
   }
 
@@ -91,6 +120,9 @@ export function MemoryControl({ notify }) {
         {enabled && <form className="orbit-memory-add" onSubmit={add}>
           <input value={draft} onChange={event => setDraft(event.target.value)} maxLength={260}
             placeholder="e.g. I prefer concise answers with examples" aria-label="New memory" />
+          <select value={expiry} onChange={event => setExpiry(event.target.value)} aria-label="Memory expiry">
+            <option value="">Keep</option><option value="7">7 days</option><option value="30">30 days</option><option value="365">1 year</option>
+          </select>
           <button type="submit" disabled={!draft.trim()}>Add</button>
         </form>}
         {note && <p className="orbit-memory-note" role="status">{note}</p>}
@@ -105,7 +137,9 @@ export function MemoryControl({ notify }) {
                 <button type="button" onClick={() => setEditing(null)}>Cancel</button>
               </div>
             </> : <>
-              <p><span className="orbit-memory-type">{item.type}</span>{item.text}</p>
+              <p><span className="orbit-memory-type">{item.type}</span>{item.text}
+                {item.expiresAt && <small className="orbit-memory-expiry">Until {new Date(item.expiresAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</small>}
+              </p>
               <div>
                 <button type="button" onClick={() => { setEditing({ id: item.id, text: item.text }); setNote(''); }}>Edit</button>
                 <button type="button" onClick={() => remove(item.id)}>Delete</button>
@@ -115,7 +149,12 @@ export function MemoryControl({ notify }) {
         </div>
         <footer>
           <span>{items.length} saved {items.length === 1 ? 'memory' : 'memories'}</span>
-          <button type="button" onClick={clearAll} disabled={!items.length}>Delete all</button>
+          <div className="orbit-memory-tools">
+            <button type="button" onClick={download} disabled={!items.length}>Export</button>
+            <button type="button" onClick={() => importer.current?.click()}>Import</button>
+            <input ref={importer} type="file" accept=".json,application/json" onChange={loadFile} hidden aria-label="Import memories from a JSON file" />
+            <button type="button" onClick={clearAll} disabled={!items.length}>Delete all</button>
+          </div>
         </footer>
       </section>
     </div>}

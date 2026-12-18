@@ -4,6 +4,7 @@ import { followUps } from './follow-ups.js';
 import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
 import { copyAnswer } from './copy-answer.js';
 import { Practice, practiceCards } from './Practice.jsx';
+import { subjectProgress } from './study-progress.js';
 import './orbit-results.css';
 import './intelligence.css';
 
@@ -195,17 +196,22 @@ function StudyResult({ result, sources, ...actions }) {
   const questions = Array.isArray(study.questions) ? study.questions.filter(item => typeof item?.question === 'string' && typeof item?.answer === 'string') : [];
   const sourceFor = id => sources.find(source => source.id === id);
   const cards = practiceCards(questions);
+  const subject = study.subject || result.query || 'Study notes';
+  const progress = subjectProgress(subject);
   function read(item) {
     const source = sourceFor(item.sourceId);
     if (source) onOpenSource({ ...source, quote: item.answer || item.text });
     else if (item.target) jumpTo({ ...item.target, quote: item.answer || item.text }, actions);
   }
-  if (practice && cards.length) return <Practice cards={cards} onRead={read} onExit={() => setPractice(false)} />;
+  if (practice && cards.length) return <Practice cards={cards} subject={subject} onRead={read} onExit={() => setPractice(false)} />;
   return <>
-    <section className="or-study-intro"><h2>{study.subject || result.query || 'Study notes'}</h2>
+    <section className="or-study-intro"><h2>{subject}</h2>
       {cards.length > 0 && <button type="button" className="or-practice-start" onClick={() => setPractice(true)}>
         <Icon name="book" size={16} /> Start quiz · {cards.length} {cards.length === 1 ? 'question' : 'questions'}
       </button>}
+      {progress.attempts > 0 && <p className="or-study-progress">
+        {progress.attempts} {progress.attempts === 1 ? 'answer' : 'answers'} saved · {Math.round(100 * progress.correct / progress.attempts)}% correct
+      </p>}
     </section>
     {notes.length ? <section className="or-study-notes" aria-label="Sourced study notes">
       <div className="or-section-label"><span>Study notes</span></div>

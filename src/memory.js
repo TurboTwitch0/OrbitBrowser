@@ -41,15 +41,17 @@ export function isSensitive(text) {
   return sensitive.test(value) || longDigits.test(value) || tokenLike.test(value);
 }
 
-export function listMemories() {
+export function listMemories(now = Date.now()) {
   const stored = read(MEMORY_KEY, []);
   if (!Array.isArray(stored)) return [];
   return stored.flatMap(item => {
     if (typeof item?.text !== 'string' || !item.text.trim() || typeof item.id !== 'string') return [];
+    const expiresAt = Number.isFinite(item.expiresAt) && item.expiresAt > 0 ? item.expiresAt : null;
+    if (expiresAt && expiresAt <= now) return [];
     return [{
       id: item.id.slice(0, 80), text: item.text.slice(0, MAX_LENGTH), type: typeof item.type === 'string' ? item.type.slice(0, 20) : 'note',
       created: Number.isFinite(item.created) ? item.created : 0, updated: Number.isFinite(item.updated) ? item.updated : 0,
-      pinned: item.pinned === true,
+      pinned: item.pinned === true, ...(expiresAt ? { expiresAt } : {}),
     }];
   }).slice(0, LIMIT);
 }
@@ -58,20 +60,54 @@ function persist(items) {
   return save(MEMORY_KEY, items.slice(0, LIMIT));
 }
 
-export function addMemory(rawText, { type } = {}) {
+const validExpiry = days => Number.isFinite(Number(days)) && Number(days) >= 1 && Number(days) <= 3650 ? Math.round(Number(days)) : null;
+
+export function addMemory(rawText, { type, expiresInDays, now = Date.now() } = {}) {
   const text = cleanText(String(rawText || '').replace(/^(?:please\s+)?remember\s+(?:that\s+)?/i, '').replace(/^(?:that|this)\s+/i, ''));
   if (!text || text.length < 3) return { ok: false, error: 'Add a short sentence for me to remember.' };
   if (isSensitive(text)) return { ok: false, sensitive: true, error: 'For privacy, I don’t store passwords, tokens, payment details or other credentials.' };
-  const items = listMemories();
+  const items = listMemories(now);
   const key = fold(text);
   const duplicate = items.find(item => fold(item.text) === key);
   if (duplicate) return { ok: true, item: duplicate, duplicate: true };
-  const now = Date.now();
+  const days = validExpiry(expiresInDays);
   const item = { id: 'mem-' + (crypto.randomUUID?.() ?? now + '-' + Math.random().toString(36).slice(2)),
-    text, type: type || classify(text), created: now, updated: now, pinned: false };
+    text, type: type || classify(text), created: now, updated: now, pinned: false, ...(days ? { expiresAt: now + days * 86400000 } : {}) };
   const next = [item, ...items].slice(0, LIMIT);
   if (!persist(next)) return { ok: false, error: 'This browser could not save memory. Check site storage.' };
   return { ok: true, item };
+}
+
+export function exportMemories() {
+  const memories = listMemories().map(item => ({ text: item.text, type: item.type, pinned: item.pinned,
+    created: item.created, updated: item.updated, ...(item.expiresAt ? { expiresAt: item.expiresAt } : {}) }));
+  return JSON.stringify({ app: 'Orbit Browser', kind: 'orbit-memory', version: 1, exported: new Date().toISOString(), memories }, null, 2);
+}
+
+export function importMemories(payload, { mode = 'merge', now = Date.now() } = {}) {
+  let data;
+  try { data = typeof payload === 'string' ? JSON.parse(payload) : payload; } catch { return { ok: false, error: 'That file is not valid JSON.' }; }
+  const rows = Array.isArray(data) ? data : data?.memories;
+  if (!Array.isArray(rows)) return { ok: false, error: 'This file does not contain Orbit memories.' };
+  if (rows.length > 1000) return { ok: false, error: 'Import up to 1,000 memories at a time.' };
+  const items = mode === 'replace' ? [] : listMemories(now);
+  const seen = new Set(items.map(item => fold(item.text)));
+  let added = 0, skipped = 0;
+  for (const row of rows) {
+    const text = cleanText(typeof row === 'string' ? row : row?.text);
+    const expiresAt = Number.isFinite(row?.expiresAt) && row.expiresAt > 0 ? row.expiresAt : null;
+    if (!text || text.length < 3 || isSensitive(text) || (expiresAt && expiresAt <= now) || seen.has(fold(text)) || items.length >= LIMIT) { skipped += 1; continue; }
+    const created = Number.isFinite(row?.created) && row.created > 0 ? row.created : now;
+    items.push({ id: 'mem-' + (crypto.randomUUID?.() ?? now + '-' + Math.random().toString(36).slice(2)), text,
+      type: typeof row?.type === 'string' && row.type.trim() ? row.type.trim().slice(0, 20) : classify(text),
+      created, updated: Number.isFinite(row?.updated) && row.updated > 0 ? row.updated : created,
+      pinned: row?.pinned === true, ...(expiresAt ? { expiresAt } : {}) });
+    seen.add(fold(text));
+    added += 1;
+  }
+  if (mode === 'replace' && !added && rows.length) return { ok: false, error: 'No valid memories were found to import.' };
+  if (!persist(items)) return { ok: false, error: 'This browser could not save memory. Check site storage.' };
+  return { ok: true, added, skipped, total: items.length, replaced: mode === 'replace' };
 }
 
 export function updateMemory(id, rawText) {
@@ -143,7 +179,17 @@ export function parseMemoryCommand(text) {
   const trimmed = text.trim();
   if (listCommand.test(trimmed)) return { action: 'list' };
   const remember = rememberCommand.exec(trimmed);
-  if (remember && remember[1].trim().length >= 3) return { action: 'save', text: remember[1].trim() };
+  if (remember && remember[1].trim().length >= 3) {
+    let text = remember[1].trim();
+    let expiresInDays;
+    const expiry = /^(.+?)\s+for\s+(\d{1,4})\s+(day|days|week|weeks|month|months)$/i.exec(text);
+    if (expiry) {
+      text = expiry[1].trim();
+      const unit = expiry[3].toLowerCase();
+      expiresInDays = Number(expiry[2]) * (unit.startsWith('week') ? 7 : unit.startsWith('month') ? 30 : 1);
+    }
+    return { action: 'save', text, ...(expiresInDays ? { expiresInDays } : {}) };
+  }
   const forget = forgetCommand.exec(trimmed);
   if (forget && forget[1].trim().length >= 2) return { action: 'forget', query: forget[1].trim().replace(/[?.!]+$/, '') };
   return null;
@@ -177,10 +223,11 @@ export function memoryCommandAnswer(text) {
   if (command.action === 'save') {
     if (!memoryEnabled()) return { kind: 'unavailable', label, private: true, sources: [], heading: 'Memory is off',
       text: 'Memory is turned off. Open Memory settings in the header to enable it first, then ask again.' };
-    const saved = addMemory(command.text);
+    const saved = addMemory(command.text, { expiresInDays: command.expiresInDays });
     if (!saved.ok) return { kind: 'unavailable', label, private: true, sources: [], heading: 'Not saved', text: saved.error };
+    const until = saved.item.expiresAt ? ' It will be forgotten after ' + new Date(saved.item.expiresAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) + '.' : '';
     return { kind: 'local', label, agent: 'general', private: true, heading: saved.duplicate ? 'Already remembered' : 'Saved to memory', sources: [],
-      text: (saved.duplicate ? 'I already remember: ' : 'I’ll remember: ') + '“' + saved.item.text + '”\n\nSaved on this device. Manage or delete it in Memory settings.',
+      text: (saved.duplicate ? 'I already remember: ' : 'I’ll remember: ') + '“' + saved.item.text + '”' + (saved.duplicate ? '' : until) + '\n\nSaved on this device. Manage or delete it in Memory settings.',
       memory: { action: 'save', id: saved.item.id } };
   }
   return null;

@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { fold } from './match.js';
+import { prioritizeCards, recordAttempt, subjectProgress } from './study-progress.js';
 
 export function practiceCards(questions) {
   return questions.flatMap(item => {
@@ -16,14 +17,15 @@ function normalize(value) {
   return fold(value).replace(/[.?!]$/, '').replace(/[‐‑–—]/g, '-').trim();
 }
 
-export function Practice({ cards, onRead, onExit }) {
-  const [round, setRound] = useState(cards);
+export function Practice({ cards, subject = 'General', onRead, onExit }) {
+  const [round, setRound] = useState(() => prioritizeCards(cards, subject));
   const [index, setIndex] = useState(0);
   const [missed, setMissed] = useState([]);
   const [answer, setAnswer] = useState('');
   const [hint, setHint] = useState(false);
   const [checked, setChecked] = useState(null);
   const [reviewing, setReviewing] = useState(false);
+  const [progress, setProgress] = useState(() => subjectProgress(subject));
   const input = useRef(null);
   const card = round[index];
   function check(value) {
@@ -31,6 +33,8 @@ export function Practice({ cards, onRead, onExit }) {
     const correct = normalize(value) === normalize(card.missing);
     setChecked(correct);
     if (!correct) setMissed(items => [...items, card]);
+    recordAttempt({ subject, question: card.question, answer: card.missing, correct, sourceId: card.sourceId, target: card.target });
+    setProgress(subjectProgress(subject));
   }
   function advance() {
     setChecked(null);
@@ -46,10 +50,14 @@ export function Practice({ cards, onRead, onExit }) {
     setMissed([]);
     requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
   }
+  const savedLine = progress.attempts > 0
+    ? 'Saved on this device · ' + Math.round(100 * progress.correct / progress.attempts) + '% correct across ' + progress.attempts + (progress.attempts === 1 ? ' answer' : ' answers')
+    : '';
   if (!card) return <section className="or-drill or-drill-complete" aria-label="Quiz results">
     <small>{reviewing ? 'Review complete' : 'Round complete'}</small>
     <h3>{round.length - missed.length} of {round.length} correct</h3>
     <p>{missed.length ? 'Practice just the blanks you missed in this round.' : 'You recalled every missing answer in this round.'}</p>
+    {savedLine && <p className="or-drill-progress">{savedLine}</p>}
     <div className="or-drill-actions">
       <button type="button" className="or-primary" onClick={restart}>{missed.length ? 'Review missed questions' : 'Practice again'}</button>
       <button type="button" onClick={onExit}>Study notes</button>
@@ -58,6 +66,7 @@ export function Practice({ cards, onRead, onExit }) {
   return <section className="or-drill" aria-label="Practice quiz">
     <header><small>{reviewing ? 'Review' : 'Recall'} · {index + 1} of {round.length}</small>
       <button type="button" onClick={onExit}>Study notes</button></header>
+    {savedLine && <p className="or-drill-progress">{savedLine}</p>}
     <progress aria-label="Quiz progress" max={round.length} value={index + Number(checked !== null)} />
     <p className="or-drill-question" aria-live="polite">{card.before}
       <strong>{checked === null ? '____' : card.missing}</strong>{card.after}</p>

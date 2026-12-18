@@ -266,3 +266,11 @@
   .or-table th, .or-table td { padding: 7px 9px; }
   .orbit-memory-item { flex-direction: column; }
 }
+
+/* Saved study progress */
+.or-study-progress, .or-drill-progress { margin: 8px 0 0; font-size: .78rem; color: rgba(255,235,215,.62); }
+.or-drill-progress { margin: 0 0 8px; }
+.orbit-memory-add select { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); border-radius: 9px; padding: 8px 6px; color: inherit; font: inherit; font-size: .8rem; }
+.orbit-memory-expiry { display: block; margin-top: 4px; font-size: .7rem; color: rgba(255,214,170,.7); }
+.orbit-memory-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.orbit-memory footer { flex-wrap: wrap; }

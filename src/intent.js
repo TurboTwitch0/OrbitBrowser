@@ -1,4 +1,5 @@
 import { instantPreview } from './instant.js';
+import { objectFromStorage } from './state.js';
 import { fold, matchScore } from './match.js';
 import { workspaceRequest } from './workspace-answers.js';
 import { textMatch } from './passages.js';
@@ -151,6 +152,14 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
     subtitle: 'Switch space', match: term === 'orbit://' + space.id ? 100 : matchScore(space.label, target) }))
     .filter(item => item.match).sort(ranked);
   const tabs = matchingTabs(spaces, target);
+  // Personalize open-tab ranking with real recent activity in each Space.
+  const recentBySpace = objectFromStorage('orbit.recent-tabs.v1');
+  for (const tab of tabs) {
+    const history = Array.isArray(recentBySpace[tab.spaceId]) ? recentBySpace[tab.spaceId] : [];
+    const index = history.indexOf(tab.tabId);
+    if (index >= 0) tab.match += Math.max(4, 18 - index * 2);
+  }
+  tabs.sort(ranked);
   const provider = engine === 'google' ? 'Google' : 'DuckDuckGo';
   const recent = history.map(item => ({
     type: 'recent', workflow: item.workflow, icon: 'clock', title: item.query, match: matchScore(item.query, term),

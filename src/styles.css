@@ -463,3 +463,12 @@ dialog::backdrop { background: #07080bb5; backdrop-filter: blur(5px); }
 .today-asks button:hover { border-color: rgba(255,138,61,.55); background: rgba(255,138,61,.09); transform: translateY(-1px); }
 .today-asks button svg { opacity: .65; }
 @media (max-width: 640px) { .today-panels { grid-template-columns: 1fr; } }
+
+/* Study progress panel on Orbit Today */
+.today-study-stats { display: flex; gap: 18px; margin: 2px 0 10px; }
+.today-study-stats span { display: flex; flex-direction: column; gap: 1px; }
+.today-study-stats strong { font-size: 1.18rem; font-weight: 600; color: #fff3e6; letter-spacing: -.02em; }
+.today-study-stats small { font-size: .7rem; letter-spacing: .04em; text-transform: uppercase; color: rgba(255,235,215,.55); }
+.today-weak-label { margin: 0 0 4px; font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; color: rgba(255,235,215,.55); }
+.today-weak-list { margin: 0; padding-left: 17px; display: flex; flex-direction: column; gap: 3px; font-size: .84rem; line-height: 1.4; color: rgba(255,243,230,.86); }
+.today-weak-empty { margin: 0; font-size: .82rem; color: rgba(255,235,215,.55); }

@@ -3,6 +3,7 @@ import { glossary, snippetFor } from './instant-library.js';
 import { getInstantData } from './online.js';
 import { read, save } from './state.js';
 import { timeAnswer } from './time-answers.js';
+import { extraInstant } from './instant-extra.js';
 import snapshot from './ecb-rates.json' with { type: 'json' };
 
 // Multipliers convert to a common base within each dimension. Temperatures
@@ -129,7 +130,7 @@ export function instantPreview(input) {
   const query = input.trim().replace(/\s+/g, ' ').toLowerCase();
   if (query.length < 2 || query.length > 256 || /[\r\n]/.test(input)) return {};
   const term = query.replace(/^(?:what(?:'s| is)|how much is)\s+/, '').replace(/[?？]$/, '').trim();
-  const answer = timeAnswer(term) || percentage(term) || math(term) || snippetFor(term);
+  const answer = timeAnswer(term) || percentage(term) || math(term) || snippetFor(term) || extraInstant(term);
   if (answer) return { answer };
   const converted = convert(term);
   if (converted) return converted;

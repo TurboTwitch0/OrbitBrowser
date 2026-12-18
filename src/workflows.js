@@ -300,7 +300,7 @@ export async function runWorkflow(question, {
       await refreshInstant(request, signal);
       answer = instantPreview(question).answer || answer;
     }
-    if (answer && (workflow !== 'research' || ['unit', 'currency', 'math'].includes(answer.kind))) {
+    if (answer && (workflow !== 'research' || ['unit', 'currency', 'math', 'tip', 'split', 'count', 'color'].includes(answer.kind))) {
       onStep(answer.label + ' on this device');
       return { ...instantResult(answer), private: browse === 'off' };
     }

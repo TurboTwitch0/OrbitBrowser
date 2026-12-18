@@ -1,0 +1,167 @@
+import { read, save } from './state.js';
+import { fold } from './match.js';
+
+// Local learning progress. It remembers quiz attempts to schedule spaced
+// review and to find weak topics. Nothing leaves this browser.
+export const STUDY_KEY = 'orbit.study-progress.v1';
+const DAY = 86400000;
+const INTERVALS = [1, 3, 7, 14, 30, 60];
+const clean = (value, limit = 160) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, limit) : '');
+
+function dayKey(date) {
+  const value = date instanceof Date ? date : new Date(date);
+  return [value.getFullYear(), value.getMonth() + 1, value.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+}
+
+function hash(text) {
+  let value = 2166136261;
+  for (const char of fold(text)) {
+    value ^= char.codePointAt(0);
+    value = Math.imul(value, 16777619) >>> 0;
+  }
+  return value.toString(36);
+}
+
+function subjectKey(subject) {
+  return fold(clean(subject, 80) || 'General').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'general';
+}
+
+function emptyState() {
+  return { version: 1, subjects: {}, days: [], attempts: 0, correct: 0 };
+}
+
+function sanitize(raw) {
+  const state = emptyState();
+  if (!raw || typeof raw !== 'object') return state;
+  state.attempts = Number.isFinite(raw.attempts) && raw.attempts >= 0 ? Math.min(raw.attempts, 1e9) : 0;
+  state.correct = Number.isFinite(raw.correct) && raw.correct >= 0 ? Math.min(raw.correct, state.attempts) : 0;
+  state.days = Array.isArray(raw.days) ? [...new Set(raw.days.filter(day => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)))].sort().slice(-400) : [];
+  const subjects = raw.subjects && typeof raw.subjects === 'object' ? raw.subjects : {};
+  for (const [key, bucket] of Object.entries(subjects).slice(0, 80)) {
+    if (!bucket || typeof bucket !== 'object' || !bucket.questions || typeof bucket.questions !== 'object') continue;
+    const questions = {};
+    for (const [id, item] of Object.entries(bucket.questions).slice(0, 400)) {
+      if (!item || typeof item !== 'object') continue;
+      const question = clean(item.question, 400);
+      const answer = clean(item.answer, 400);
+      if (!question || !answer) continue;
+      const attempts = Number.isFinite(item.attempts) && item.attempts > 0 ? Math.min(Math.floor(item.attempts), 1e6) : 0;
+      const correct = Number.isFinite(item.correct) ? Math.min(Math.max(Math.floor(item.correct), 0), attempts) : 0;
+      questions[id] = {
+        question, answer, attempts, correct, wrong: attempts - correct,
+        interval: Number.isFinite(item.interval) && item.interval > 0 ? Math.min(item.interval, 3650) : 0,
+        streak: Number.isFinite(item.streak) && item.streak >= 0 ? Math.min(Math.floor(item.streak), 1000) : 0,
+        due: Number.isFinite(item.due) ? item.due : 0,
+        lastSeen: Number.isFinite(item.lastSeen) ? item.lastSeen : 0,
+        sourceId: clean(item.sourceId, 160), target: item.target && typeof item.target === 'object' ? item.target : undefined,
+      };
+    }
+    state.subjects[key] = {
+      subject: clean(bucket.subject, 120) || key,
+      attempts: Number.isFinite(bucket.attempts) && bucket.attempts > 0 ? Math.min(Math.floor(bucket.attempts), 1e8) : 0,
+      correct: Number.isFinite(bucket.correct) && bucket.correct > 0 ? Math.min(Math.floor(bucket.correct), 1e8) : 0,
+      updated: Number.isFinite(bucket.updated) ? bucket.updated : 0,
+      questions,
+    };
+  }
+  return state;
+}
+
+export function loadStudyProgress() {
+  return sanitize(read(STUDY_KEY, null));
+}
+
+function persist(state) {
+  return save(STUDY_KEY, state);
+}
+
+export function recordAttempt({ subject, question, answer, correct, sourceId, target, now = new Date() } = {}) {
+  const q = clean(question, 400);
+  const a = clean(answer, 400);
+  if (!q || !a) return null;
+  const state = loadStudyProgress();
+  const key = subjectKey(subject);
+  const bucket = state.subjects[key] || { subject: clean(subject, 120) || 'General', attempts: 0, correct: 0, updated: 0, questions: {} };
+  const id = hash(q);
+  const previous = bucket.questions[id] || { question: q, answer: a, attempts: 0, correct: 0, wrong: 0, interval: 0, streak: 0, due: 0, lastSeen: 0 };
+  const time = (now instanceof Date ? now : new Date(now)).getTime();
+  const passed = Boolean(correct);
+  const streak = passed ? Math.min((previous.streak || 0) + 1, INTERVALS.length) : 0;
+  const interval = passed ? INTERVALS[Math.max(0, streak - 1)] : 0;
+  const item = {
+    ...previous, question: q, answer: a, sourceId: clean(sourceId, 160) || previous.sourceId, target: target && typeof target === 'object' ? target : previous.target,
+    attempts: previous.attempts + 1, correct: previous.correct + (passed ? 1 : 0), wrong: previous.wrong + (passed ? 0 : 1),
+    streak, interval, lastSeen: time, due: passed ? time + interval * DAY : time,
+  };
+  bucket.questions[id] = item;
+  bucket.attempts += 1;
+  if (passed) bucket.correct += 1;
+  bucket.updated = time;
+  state.subjects[key] = bucket;
+  state.attempts += 1;
+  if (passed) state.correct += 1;
+  const keyDay = dayKey(now);
+  if (!state.days.includes(keyDay)) state.days = [...state.days, keyDay].sort().slice(-400);
+  persist(state);
+  return { subject: bucket.subject, item, key };
+}
+
+export function subjectProgress(subject) {
+  const state = loadStudyProgress();
+  return state.subjects[subjectKey(subject)] || { subject: clean(subject, 120) || 'General', attempts: 0, correct: 0, updated: 0, questions: {} };
+}
+
+export function weakQuestions(subject, limit = 6) {
+  const bucket = subjectProgress(subject);
+  return Object.values(bucket.questions).filter(item => item.wrong > 0)
+    .sort((a, b) => b.wrong - a.wrong || b.attempts - a.attempts || b.lastSeen - a.lastSeen).slice(0, limit);
+}
+
+export function dueQuestions(subject, now = new Date()) {
+  const time = (now instanceof Date ? now : new Date(now)).getTime();
+  const bucket = subjectProgress(subject);
+  return Object.values(bucket.questions).filter(item => item.attempts > 0 && item.due <= time)
+    .sort((a, b) => a.due - b.due || b.wrong - a.wrong);
+}
+
+export function prioritizeCards(cards, subject, now = new Date()) {
+  if (!Array.isArray(cards)) return [];
+  const time = (now instanceof Date ? now : new Date(now)).getTime();
+  const bucket = subjectProgress(subject);
+  if (!bucket.attempts) return [...cards];
+  return cards.map((card, index) => {
+    const item = bucket.questions[hash(card.question)];
+    const score = item ? (item.due <= time ? 3 : 0) + (item.wrong > 0 ? 2 : 0) + Math.max(0, 1 - (time - item.lastSeen) / (30 * DAY)) : 0;
+    return { card, index, score };
+  }).sort((a, b) => b.score - a.score || a.index - b.index).map(row => row.card);
+}
+
+export function studySummary(now = new Date()) {
+  const state = loadStudyProgress();
+  const today = dayKey(now);
+  const days = new Set(state.days);
+  let streak = 0;
+  for (let offset = 0; offset < 400; offset += 1) {
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+    if (days.has(dayKey(date))) streak += 1;
+    else if (offset === 0) continue;
+    else break;
+  }
+  const subjects = Object.values(state.subjects).map(bucket => ({
+    subject: bucket.subject, attempts: bucket.attempts, correct: bucket.correct,
+    accuracy: bucket.attempts ? Math.round(100 * bucket.correct / bucket.attempts) : 0,
+    weak: Object.values(bucket.questions).filter(item => item.wrong > 0).length,
+    due: Object.values(bucket.questions).filter(item => item.attempts > 0 && item.due <= now.getTime()).length,
+  })).sort((a, b) => b.attempts - a.attempts);
+  const weak = Object.entries(state.subjects).flatMap(([key, bucket]) => weakQuestions(bucket.subject, 6))
+    .sort((a, b) => b.wrong - a.wrong || b.lastSeen - a.lastSeen).slice(0, 4)
+    .map(item => ({ question: item.question, answer: item.answer, wrong: item.wrong }));
+  return {
+    attempted: state.attempts, correct: state.correct, accuracy: state.attempts ? Math.round(100 * state.correct / state.attempts) : 0,
+    activeDays: state.days.length, streak, subjects, weak, due: subjects.reduce((sum, item) => sum + item.due, 0),
+  };
+}
+
+export function clearStudyProgress() {
+  return save(STUDY_KEY, emptyState());
+}
