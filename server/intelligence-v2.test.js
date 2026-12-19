@@ -7,7 +7,7 @@ import { improveWriting, writeAnswer } from '../src/writer.js';
 import { addMemory, clearMemories, deleteMemory, exportMemories, importMemories, listMemories, memoryCommandAnswer, memoryEnabled, memoryPrompt, memoryStats, searchMemories, setMemoryEnabled, toggleMemoryPin, updateMemory } from '../src/memory.js';
 import { todayOverview } from '../src/today.js';
 import { AGENT_MENU, agentById, suggestions } from '../src/intent.js';
-import { clearStudyProgress, dueQuestions, prioritizeCards, recordAttempt, studySummary, subjectProgress, weakQuestions } from '../src/study-progress.js';
+import { clearStudyProgress, dueQuestions, prioritizeCards, recordAttempt, reviewForecast, studySummary, subjectProgress, weakQuestions } from '../src/study-progress.js';
 import { planCoordinator, runCoordinator } from '../src/agent-coordinator.js';
 
 const Store = new Map();
@@ -283,6 +283,14 @@ test('study progress records attempts, schedules review, finds weak topics and b
   assert.equal(summary.activity.at(-1).current, true);
   assert.equal(summary.activity[0].current, false);
   assert.ok(summary.activity.every(item => /^[A-Z][a-z]{2}$/.test(item.label)));
+  const forecast = reviewForecast(new Date(now.getTime() + day));
+  assert.equal(forecast.total, 2);
+  assert.equal(forecast.dueNow.length, 1);
+  assert.equal(forecast.days.length, 1);
+  assert.match(forecast.days[0].label, /^(Tomorrow|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), [A-Z][a-z]{2} \d+)$/);
+  assert.equal(forecast.days[0].items.length, 1);
+  assert.equal(forecast.days[0].items[0].subject, 'Reaction rates');
+  assert.ok(forecast.next);
   const cards = [{ question: 'Fill in the blank · ____ must collide with enough energy to react.', missing: 'Particles' }, { question: 'Fill in the blank · ____ provides a path with lower activation energy.', missing: 'A catalyst' }];
   assert.match(prioritizeCards(cards, 'Reaction rates', new Date(now.getTime() + 2 * day))[0].question, /activation energy/);
   clearStudyProgress();

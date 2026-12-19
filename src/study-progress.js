@@ -178,6 +178,35 @@ export function studySummary(now = new Date()) {
   };
 }
 
+// Real due dates grouped into local calendar days for the coach and Study page.
+export function reviewForecast(now = new Date(), windowDays = 7) {
+  const date = now instanceof Date ? now : new Date(now);
+  const time = date.getTime();
+  const state = loadStudyProgress();
+  const items = Object.entries(state.subjects).flatMap(([key, bucket]) =>
+    Object.values(bucket.questions).filter(item => item.attempts > 0).map(item => ({ ...item, subject: bucket.subject, key })))
+    .sort((a, b) => a.due - b.due || a.subject.localeCompare(b.subject));
+  const startOfDay = value => Date.UTC(value.getFullYear(), value.getMonth(), value.getDate());
+  const today = startOfDay(date);
+  const dueNow = items.filter(item => item.due <= time);
+  const scheduled = new Map();
+  const later = [];
+  for (const item of items.filter(row => row.due > time)) {
+    const dueDate = new Date(item.due);
+    const offset = Math.round((startOfDay(dueDate) - today) / DAY);
+    if (offset < 0 || offset > windowDays) { later.push(item); continue; }
+    if (!scheduled.has(offset)) scheduled.set(offset, { offset, date: dueDate, items: [] });
+    scheduled.get(offset).items.push(item);
+  }
+  const days = [...scheduled.values()].sort((a, b) => a.offset - b.offset).map(day => ({
+    ...day,
+    label: day.offset === 0 ? 'Today' : day.offset === 1 ? 'Tomorrow'
+      : day.date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }),
+  }));
+  return { dueNow, days, later, total: items.length, next: items.find(item => item.due > time) || null,
+    subjects: Object.keys(state.subjects).length };
+}
+
 export function clearStudyProgress() {
   return save(STUDY_KEY, emptyState());
 }

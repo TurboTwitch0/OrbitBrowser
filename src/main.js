@@ -7,7 +7,7 @@ import './canvas.css';
 import './motion.css';
 import './themes.css';
 import { icon } from './icons.js';
-import { SPACES, renderPage, pageReference, bindPageActions, addStudioNote } from './pages.js';
+import { SPACES, renderPage, pageReference, bindPageActions, addStudioNote, libraryShelf } from './pages.js';
 import { mountCanvas } from './canvas.js';
 import { getAudioState, subscribeAudio, toggleAudio } from './audio.js';
 import { mountAmbient } from './ambient.js';
@@ -343,14 +343,73 @@ function refreshToday() {
   if (link.innerHTML !== resume) link.innerHTML = resume;
 }
 
+function studyHubPanels(overview, savedReadings, savedHighlights) {
+  const progress = overview.progress;
+  const forecast = overview.reviews;
+  const now = new Date();
+  const todayKey = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+  const action = (iconName, title, note, question, workflow) =>
+    '<button type="button" class="today-action" data-ask="' + escape(question) + '" data-ask-workflow="' + escape(workflow) + '">' +
+    icon(iconName, 16) + '<span><strong>' + escape(title) + '</strong><small>' + escape(note) + '</small></span></button>';
+  const tools = '<section class="today-panel today-study-actions" aria-labelledby="today-study-tools-title">' +
+    '<h3 id="today-study-tools-title">Study tools</h3><div class="today-action-grid">' +
+    action('sparkles', 'Ask the study coach', 'Plan from your real progress', 'What should I study today?', 'study') +
+    action('bolt', 'Review due questions', 'Practice saved questions now', 'Review my due questions', 'study') +
+    action('clock', 'Review schedule', 'See the next seven days', 'Show my review schedule', 'study') +
+    action('play', '30-minute session', 'Make room to focus', 'Create a 30-minute study session', 'tabs') +
+    '<button type="button" class="today-action" data-tab="study-plan" data-tab-space="study">' + icon('note', 16) + '<span><strong>Open planner</strong><small>Edit this week’s plans</small></span></button>' +
+    '<button type="button" class="today-action" data-tab="chemistry" data-tab-space="study">' + icon('study', 16) + '<span><strong>Open notes</strong><small>Reaction rates field guide</small></span></button>' +
+    '</div></section>';
+  const todayPlans = overview.upcoming.filter(item => item.date === todayKey);
+  const plan = todayPlans.length ? '<section class="today-panel today-plan-panel" aria-labelledby="today-plan-title">' +
+    '<h3 id="today-plan-title">Today’s plan <span>' + todayPlans.length + '</span></h3><ul class="today-plan-list">' +
+    todayPlans.map(item => '<li><button type="button" data-tab="study-plan" data-tab-space="study">' +
+      '<span class="today-plan-time">' + escape((item.time || '') + (item.end ? '–' + item.end : '')) + '</span>' +
+      '<span><strong>' + escape(item.task) + '</strong>' + (item.subject ? '<small>' + escape(item.subject) + '</small>' : '') + '</span></button></li>').join('') +
+    '</ul></section>' : '';
+  const subjects = progress.subjects || [];
+  const subjectPanel = '<section class="today-panel today-subject-panel" aria-labelledby="today-subjects-title">' +
+    '<h3 id="today-subjects-title">Subjects <span>' + subjects.length + '</span></h3>' +
+    (subjects.length ? '<ul class="today-subject-list">' + subjects.slice(0, 5).map(row =>
+      '<li><div class="today-subject-head"><strong>' + escape(row.subject) + '</strong><small>' + row.correct + ' of ' + row.attempts + ' correct</small></div>' +
+      '<div class="today-subject-track" role="img" aria-label="' + row.accuracy + '% accuracy"><i style="width:' + row.accuracy + '%"></i></div>' +
+      '<div class="today-subject-foot"><span>' + row.accuracy + '%</span>' +
+      (row.due ? '<em class="today-subject-tag is-due">' + row.due + ' due</em>' : '') +
+      (row.weak ? '<em class="today-subject-tag is-weak">' + row.weak + ' missed</em>' : '') + '</div></li>').join('') + '</ul>'
+      : '<p class="today-weak-empty">No quiz results yet. Ask “Quiz me on …” in Ask Turbo AI to start your first subject.</p>') + '</section>';
+  const reviewRow = (when, count, subjectNames, kind, question) => '<li class="today-review-row' + (kind ? ' is-' + kind : '') + '">' +
+    '<button type="button" data-ask="' + escape(question) + '" data-ask-workflow="study">' +
+    '<span class="today-review-when">' + escape(when) + '</span><span><strong>' + count + (count === 1 ? ' question' : ' questions') + '</strong>' +
+    '<small>' + escape(subjectNames.join(' · ')) + '</small></span></button></li>';
+  const reviewRows = [];
+  if (forecast.dueNow.length) reviewRows.push(reviewRow('Now', forecast.dueNow.length, [...new Set(forecast.dueNow.map(item => item.subject))].slice(0, 3), 'due', 'Review my due questions'));
+  for (const day of forecast.days.slice(0, 4)) reviewRows.push(reviewRow(day.label, day.items.length, [...new Set(day.items.map(item => item.subject))].slice(0, 3), '', 'Show my review schedule'));
+  if (forecast.later.length) reviewRows.push(reviewRow('Later', forecast.later.length, ['more than 7 days away'], 'later', 'Show my review schedule'));
+  const reviewPanel = '<section class="today-panel today-review-panel" aria-labelledby="today-reviews-title">' +
+    '<h3 id="today-reviews-title">Coming reviews <span>' + forecast.total + '</span></h3>' +
+    (forecast.total ? '<ul class="today-review-list">' + reviewRows.join('') + '</ul>'
+      : '<p class="today-weak-empty">No reviews scheduled yet. Finish a quiz to add questions here.</p>') + '</section>';
+  const shelf = libraryShelf();
+  const savedBooks = Object.values(pageState.savedBooks || {}).filter(Boolean).length;
+  const shelfPanel = '<section class="today-panel today-shelf-panel" aria-labelledby="today-shelf-title">' +
+    '<h3 id="today-shelf-title">Study shelf</h3><ul class="today-resource-list">' +
+    shelf.slice(0, 3).map(book => '<li><button type="button" data-tab="library" data-tab-space="study">' + icon('bookmark', 15) +
+      '<span><strong>' + escape(book.title) + '</strong><small>' + escape(book.sub || book.description) + '</small></span></button></li>').join('') +
+    '</ul><p class="today-shelf-counts">' + shelf.length + ' books in the library' + (savedBooks ? ' · ' + savedBooks + ' saved' : '') +
+    ' · ' + savedReadings.length + ' offline ' + (savedReadings.length === 1 ? 'reading' : 'readings') +
+    ' · ' + savedHighlights.length + ' ' + (savedHighlights.length === 1 ? 'highlight' : 'highlights') + '</p></section>';
+  return { tools, extras: plan + subjectPanel + reviewPanel + shelfPanel };
+}
+
 function todayInsight(space) {
   const overview = todayOverview(space, {
     pageState, notes, webTabs: orbitWorkspace.sources(),
     recent: objectFromStorage('orbit.recent-tabs.v1'),
   });
-  const tasks = overview.tasks.length ? '<section class="today-panel" aria-labelledby="today-tasks-title">' +
-    '<h3 id="today-tasks-title">Unfinished tasks <span>' + overview.counts.tasks + '</span></h3><ul class="today-task-list">' +
-    overview.tasks.map(task => '<li><button type="button" data-tab="' + escape(task.tabId) + '" data-tab-space="' + escape(task.spaceId) + '">' +
+  const taskRows = space.id === 'study' ? overview.tasks.filter(task => task.category !== 'schedule') : overview.tasks;
+  const tasks = taskRows.length ? '<section class="today-panel" aria-labelledby="today-tasks-title">' +
+    '<h3 id="today-tasks-title">Unfinished tasks <span>' + taskRows.length + '</span></h3><ul class="today-task-list">' +
+    taskRows.map(task => '<li><button type="button" data-tab="' + escape(task.tabId) + '" data-tab-space="' + escape(task.spaceId) + '">' +
       '<span class="today-task-dot" aria-hidden="true"></span><span><strong>' + escape(task.task) + '</strong>' +
       (task.detail && task.detail !== task.task ? '<small>' + escape(task.detail) + '</small>' : '') + '</span></button></li>').join('') +
     '</ul></section>' : '';
@@ -367,7 +426,7 @@ function todayInsight(space) {
     overview.notes.map(note => '<li><button type="button" data-tab="' + escape(note.id) + '" data-tab-space="' + escape(note.spaceId) + '">' +
       icon('note', 15) + '<span><strong>' + escape(note.title) + '</strong><small>' + escape(note.category === 'canvas-card' ? 'Canvas item' : 'Saved note') + '</small></span></button></li>').join('') +
     '</ul></section>' : '';
-  const study = overview.study ? '<section class="today-panel" aria-labelledby="today-study-title">' +
+  const study = overview.study ? '<section class="today-panel today-progress-panel" aria-labelledby="today-study-title">' +
     '<h3 id="today-study-title">Study progress</h3><div class="today-study-stats">' +
     '<span><strong>' + overview.study.accuracy + '%</strong><small>accuracy</small></span>' +
     '<span><strong>' + overview.study.streak + '</strong><small>' + (overview.study.streak === 1 ? 'day streak' : 'day streak') + '</small></span>' +
@@ -395,7 +454,11 @@ function todayInsight(space) {
       '<span><strong>' + escape(item.quote) + '</strong><small>' + escape(item.title) + ' · ' + escape(new URL(item.url).hostname) +
       (item.note ? ' · Note: ' + escape(item.note.slice(0, 120)) : '') + '</small></span></button></li>').join('') +
     '</ul></section>' : '';
-  const panels = tasks || upcomingPanel || notePanel || study || readingsPanel || highlightsPanel ? '<div class="today-panels">' + tasks + upcomingPanel + notePanel + study + readingsPanel + highlightsPanel + '</div>' : '';
+  const studyHub = space.id === 'study' ? studyHubPanels(overview, savedReadings, savedHighlights) : { tools: '', extras: '' };
+  const panelBody = space.id === 'study'
+    ? studyHub.tools + study + studyHub.extras + tasks + upcomingPanel + notePanel + readingsPanel + highlightsPanel
+    : tasks + upcomingPanel + notePanel + study + readingsPanel + highlightsPanel;
+  const panels = panelBody ? '<div class="today-panels">' + panelBody + '</div>' : '';
   const asks = overview.suggestions.length ? '<section class="today-asks" aria-label="Suggested questions">' +
     '<span class="today-asks-label">' + icon('sparkles', 14) + 'Ask Turbo AI</span><div role="group" aria-label="Suggested questions">' +
     overview.suggestions.map(item => '<button type="button" data-ask="' + escape(item.question) + '" data-ask-workflow="' + escape(item.workflow) + '">' +

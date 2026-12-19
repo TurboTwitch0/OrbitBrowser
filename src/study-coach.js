@@ -1,5 +1,6 @@
-import { dueQuestions, loadStudyProgress, studySummary, weakQuestions } from './study-progress.js';
+import { dueQuestions, loadStudyProgress, reviewForecast, studySummary, weakQuestions } from './study-progress.js';
 import { fold } from './match.js';
+import { read } from './state.js';
 
 // Local study coaching from real saved quiz results. No model or network call.
 const DAY = 86400000;
@@ -9,6 +10,9 @@ const planCommands = [
   /^what(?:'s|’s| is) (?:due(?: for review)?|next to (?:review|study|revise)|up for review)[?.!]*$/i,
   /^what are my (?:weakest|weak) (?:topics?|subjects?|areas?)[?.!]*$/i,
   /^what do i need to (?:revise|review|study)(?: next| today)?[?.!]*$/i,
+  /^how should i (?:study|revise|review)(?: today| now)?[?.!]*$/i,
+  /^plan my (?:study|revision) (?:session|time|day|today)[?.!]*$/i,
+  /^(?:make|create) (?:me )?(?:a )?study plan(?: for today)?[?.!]*$/i,
 ];
 
 function cleanSubject(value) {
@@ -43,9 +47,33 @@ function emptyAnswer() {
     text: 'No quiz answers are saved on this device yet. Ask “Quiz me on …” or “Make a multiple-choice exam on …” in Ask Turbo AI, then ask me again for a plan based on your real results.' };
 }
 
+function todayPlans(now) {
+  const state = read('orbit.pages', {});
+  const plans = state && typeof state.planDays === 'object' && state.planDays ? state.planDays : {};
+  const date = now instanceof Date ? now : new Date(now);
+  const key = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+  return Object.entries(plans).filter(([day, plan]) => day === key && plan && typeof plan.title === 'string' && plan.title.trim())
+    .map(([, plan]) => ({ title: String(plan.title).trim().slice(0, 100), subject: String(plan.subject ?? '').trim().slice(0, 80),
+      start: String(plan.start ?? '').slice(0, 5), end: String(plan.end ?? '').slice(0, 5), done: plan.done === true }))
+    .sort((a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
+}
+
+function planLine(plan) {
+  const time = plan.start && plan.end ? plan.start + '–' + plan.end + ' · ' : '';
+  return '• ' + time + plan.title + (plan.subject ? ' (' + plan.subject + ')' : '') + (plan.done ? ' ✓' : '');
+}
+
 function planAnswer(now) {
   const summary = studySummary(now);
-  if (!summary.attempted) return emptyAnswer();
+  const plans = todayPlans(now);
+  if (!summary.attempted) {
+    if (!plans.length) return emptyAnswer();
+    const topic = plans.find(plan => plan.subject)?.subject || plans[0].title;
+    return { kind: 'local', label: 'Study', agent: 'study', private: true, sources: [], heading: 'Today’s study plan',
+      coach: { empty: true, plans: plans.length },
+      text: ['You have ' + plans.length + (plans.length === 1 ? ' plan' : ' plans') + ' today:', plans.map(planLine).join('\n'), '',
+        'No quiz answers are saved yet. After your session, ask “Quiz me on ' + topic + '” to save results. Then ask me what to study next.'].join('\n') };
+  }
   const state = loadStudyProgress();
   const subjects = Object.entries(state.subjects).map(([, bucket]) => ({
     subject: bucket.subject, weak: weakQuestions(bucket.subject, 3), due: dueQuestions(bucket.subject, now),
@@ -75,10 +103,11 @@ function planAnswer(now) {
       : 'Next step: keep your streak with a fresh quiz on ' + topic + '.';
   const body = [
     'Study progress on this device', lines.join('\n'),
+    plans.length ? '\nToday’s plan\n' + plans.map(planLine).join('\n') : '',
     focusLines.length ? '\nReview these first\n' + focusLines.join('\n') : '', '\n' + nextStep,
   ].filter(Boolean).join('\n');
   return { kind: 'local', label: 'Study', agent: 'study', private: true, sources: [],
-    heading: 'What to study next', coach: { due: summary.due, weak: summary.weak.length, subjects: subjects.length }, text: body };
+    heading: 'What to study next', coach: { due: summary.due, weak: summary.weak.length, subjects: subjects.length, plans: plans.length }, text: body };
 }
 
 function overviewAnswer(now) {
@@ -167,43 +196,25 @@ function nextReviewAnswer(now) {
 }
 
 function scheduleAnswer(now) {
-  const time = (now instanceof Date ? now : new Date(now)).getTime();
-  const state = loadStudyProgress();
-  const items = Object.entries(state.subjects).flatMap(([key, bucket]) =>
-    Object.values(bucket.questions).filter(item => item.attempts > 0).map(item => ({ ...item, subject: bucket.subject, key })))
-    .sort((a, b) => a.due - b.due || a.subject.localeCompare(b.subject));
-  if (!items.length) return { ...emptyAnswer(), heading: 'No reviews scheduled' };
-  const startOfDay = date => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
-  const today = startOfDay(now instanceof Date ? now : new Date(now));
-  const dueNow = items.filter(item => item.due <= time);
-  const days = new Map();
-  const later = [];
-  for (const item of items.filter(row => row.due > time)) {
-    const dueDate = new Date(item.due);
-    const offset = Math.round((startOfDay(dueDate) - today) / DAY);
-    if (offset < 0 || offset > 7) { later.push(item); continue; }
-    if (!days.has(offset)) days.set(offset, { date: dueDate, items: [] });
-    days.get(offset).items.push(item);
-  }
+  const forecast = reviewForecast(now);
+  if (!forecast.total) return { ...emptyAnswer(), heading: 'No reviews scheduled' };
+  const { dueNow, days, later, next } = forecast;
   const lines = [];
   if (dueNow.length) {
     lines.push('• Due now — ' + dueNow.length + (dueNow.length === 1 ? ' question' : ' questions') + ': ' +
       dueNow.slice(0, 2).map(item => item.question.replace(/^Fill in the blank · /, '').slice(0, 100) + ' (' + item.subject + ')').join('; '));
   }
-  for (const offset of [...days.keys()].sort((a, b) => a - b)) {
-    const { date, items: rows } = days.get(offset);
-    const label = offset === 0 ? 'Today' : offset === 1 ? 'Tomorrow' : date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-    lines.push('• ' + label + ' — ' + rows.length + (rows.length === 1 ? ' question' : ' questions') + ': ' +
-      rows.slice(0, 2).map(item => item.question.replace(/^Fill in the blank · /, '').slice(0, 100) + ' (' + item.subject + ')').join('; '));
+  for (const day of days) {
+    lines.push('• ' + day.label + ' — ' + day.items.length + (day.items.length === 1 ? ' question' : ' questions') + ': ' +
+      day.items.slice(0, 2).map(item => item.question.replace(/^Fill in the blank · /, '').slice(0, 100) + ' (' + item.subject + ')').join('; '));
   }
   if (later.length) lines.push('• Later than 7 days — ' + later.length + (later.length === 1 ? ' question' : ' questions'));
-  const next = items.find(item => item.due > time);
   const step = dueNow.length ? 'Next step: ask “Review my due questions” to clear what is due now.'
     : next ? 'Next step: ask “When is my next review?” for the first scheduled date.'
       : 'Next step: ask “Quiz me on …” to add more questions.';
   const text = [lines.join('\n'), '', step].join('\n');
   return { kind: 'local', label: 'Study', agent: 'study', private: true, sources: [], heading: 'Review schedule',
-    coach: { due: dueNow.length, scheduled: items.length, subjects: Object.keys(state.subjects).length }, text };
+    coach: { due: dueNow.length, scheduled: forecast.total, subjects: forecast.subjects }, text };
 }
 
 export function studyCoachAnswer(text, { now = new Date() } = {}) {

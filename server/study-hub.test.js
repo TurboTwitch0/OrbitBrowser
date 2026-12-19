@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { todayOverview } from '../src/today.js';
+import { clearStudyProgress, recordAttempt } from '../src/study-progress.js';
+import { studyCoachAnswer, studyCoachRequest } from '../src/study-coach.js';
+import { libraryShelf, taskRecords } from '../src/pages.js';
+
+function useStorage(t) {
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: key => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, String(value)),
+    removeItem: key => store.delete(key),
+  };
+  t.after(() => { delete globalThis.localStorage; });
+  return store;
+}
+
+test('Study overview combines real progress, reviews, plans and study suggestions', t => {
+  const store = useStorage(t);
+  clearStudyProgress();
+  const now = new Date(2026, 11, 19, 12, 0, 0);
+  const key = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+  recordAttempt({ subject: 'Biology', question: 'Fill in the blank · Cells need ____ to make energy.', answer: 'glucose', correct: false, now });
+  recordAttempt({ subject: 'Chemistry', question: 'Fill in the blank · A catalyst lowers ____ energy.', answer: 'activation', correct: true, now });
+  const schedule = { id: 'study-plan', title: 'This week, thoughtfully', category: 'schedule' };
+  const space = { id: 'study', label: 'Study', tabs: [schedule] };
+  const pageState = { planDays: { [key]: { title: 'Practice equations', subject: 'Maths', start: '16:00', end: '17:00', done: false } } };
+  const overview = todayOverview(space, { pageState, notes: [], recent: {}, now });
+  assert.equal(overview.progress.attempted, 2);
+  assert.equal(overview.progress.subjects.length, 2);
+  assert.equal(overview.reviews.total, 2);
+  assert.equal(overview.reviews.dueNow.length, 1);
+  assert.equal(overview.upcoming[0].task, 'Practice equations');
+  assert.equal(overview.upcoming[0].time, '16:00');
+  assert.equal(overview.upcoming[0].end, '17:00');
+  assert.equal(overview.upcoming[0].subject, 'Maths');
+  assert.deepEqual(overview.suggestions.slice(0, 3).map(item => item.question),
+    ['Review my due questions', 'What should I study today?', 'Show my review schedule']);
+  const record = taskRecords(schedule, pageState)[0];
+  assert.equal(record.start, '16:00');
+  assert.equal(record.end, '17:00');
+  assert.equal(record.subject, 'Maths');
+  assert.ok(store.get('orbit.study-progress.v1'));
+});
+
+test('study coach uses today’s planner even before the first quiz result', t => {
+  useStorage(t);
+  clearStudyProgress();
+  const now = new Date(2026, 11, 19, 9, 0, 0);
+  const key = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+  localStorage.setItem('orbit.pages', JSON.stringify({ planDays: {
+    [key]: { title: 'Practice equations', subject: 'Maths', start: '16:00', end: '17:00', done: false },
+    '2026-12-20': { title: 'Tomorrow task', subject: 'Biology', start: '09:00', end: '10:00', done: false },
+  } }));
+  for (const prompt of ['What should I study today?', 'How should I study today?', 'Plan my study session', 'Make me a study plan for today']) {
+    assert.deepEqual(studyCoachRequest(prompt), { mode: 'plan' }, prompt);
+  }
+  const answer = studyCoachAnswer('How should I study today?', { now });
+  assert.equal(answer.heading, 'Today’s study plan');
+  assert.equal(answer.private, true);
+  assert.match(answer.text, /You have 1 plan today/);
+  assert.match(answer.text, /16:00–17:00 · Practice equations \(Maths\)/);
+  assert.doesNotMatch(answer.text, /Tomorrow task/);
+  assert.match(answer.text, /Quiz me on Maths/);
+
+  recordAttempt({ subject: 'Maths', question: 'Fill in the blank · 2 + 2 = ____.', answer: '4', correct: false, now });
+  const plan = studyCoachAnswer('What should I study today?', { now });
+  assert.match(plan.text, /Study progress on this device/);
+  assert.match(plan.text, /Today’s plan/);
+  assert.match(plan.text, /Practice equations \(Maths\)/);
+});
+
+test('library shelf exposes the built-in books without page markup', () => {
+  const shelf = libraryShelf();
+  assert.equal(shelf.length, 3);
+  assert.ok(shelf.every(book => book.id && book.title && book.sub));
+  assert.ok(shelf.some(book => /Everyday wonders/.test(book.title)));
+});

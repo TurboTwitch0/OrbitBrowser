@@ -186,6 +186,7 @@ export function taskRecords(tab, state) {
   preparePlans(copy);
   return Object.entries(copy.planDays).filter(([, plan]) => plan?.title).sort(([a], [b]) => a.localeCompare(b))
     .map(([date, plan]) => ({ date, title: plan.title, done: Boolean(plan.done),
+      start: plan.start || '', end: plan.end || '', subject: plan.subject || '',
       detail: [date, plan.start, plan.subject, plan.note].filter(Boolean).join(' · ') }));
 }
 
@@ -214,6 +215,10 @@ export function pageReference(category, state) {
       .map(book => book.title + ' ' + book.description).join(' ');
   }
   return '';
+}
+
+export function libraryShelf() {
+  return BOOKS.map(({ id, title, sub, description }) => ({ id, title, sub, description }));
 }
 
 export function renderPage(tab, context = {}) {
