@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { studyReportAnswer, studyReportRequest, studyWeek } from '../src/study-report.js';
-import { clearStudyProgress, recordAttempt } from '../src/study-progress.js';
+import { STUDY_KEY, clearStudyProgress, loadStudyProgress, recordAttempt } from '../src/study-progress.js';
 import { followUps } from '../src/follow-ups.js';
 
 function useStorage(t) {
@@ -80,4 +80,16 @@ test('study report is honest when a week has no saved answers', t => {
   assert.equal(empty.heading, 'No study activity this week');
   assert.match(empty.text, /Quiz me on/);
   assert.equal(studyReportAnswer('Quiz me on my notes', { now }), null);
+});
+
+test('saved progress is reused until the stored record changes', t => {
+  const store = useStorage(t);
+  clearStudyProgress();
+  assert.equal(loadStudyProgress().attempts, 0);
+  recordAttempt({ subject: 'Biology', question: 'Fill in the blank · Cells need ____.', answer: 'glucose', correct: true, now });
+  assert.equal(loadStudyProgress().attempts, 1);
+  // A second tab can replace the record. The next read must see its value.
+  store.set(STUDY_KEY, JSON.stringify({ version: 1, subjects: {}, days: [], daily: {}, attempts: 7, correct: 7 }));
+  assert.equal(loadStudyProgress().attempts, 7);
+  assert.equal(studyWeek(now).attempts, 0);
 });

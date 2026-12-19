@@ -1,4 +1,4 @@
-import { publicAddress, read, save } from './state.js';
+import { publicAddress, save } from './state.js';
 import { fold } from './match.js';
 
 // Local learning progress. It remembers quiz attempts to schedule spaced
@@ -84,8 +84,25 @@ function sanitize(raw) {
   return state;
 }
 
+// The whole progress record is cleaned once per stored value. Several views ask
+// for it in a row, so a raw cache avoids repeating the same cleanup work.
+let cachedRaw;
+let cachedState;
+
+function storedRaw() {
+  try { return globalThis.localStorage?.getItem(STUDY_KEY) ?? null; } catch { return null; }
+}
+
 export function loadStudyProgress() {
-  return sanitize(read(STUDY_KEY, null));
+  const raw = storedRaw();
+  if (raw !== cachedRaw || !cachedState) {
+    let parsed = null;
+    try { parsed = raw === null ? null : JSON.parse(raw); } catch { parsed = null; }
+    cachedState = sanitize(parsed);
+    cachedRaw = raw;
+  }
+  // Readers must not change the record. recordAttempt copies it before writing.
+  return cachedState;
 }
 
 function persist(state) {
@@ -96,7 +113,7 @@ export function recordAttempt({ subject, question, answer, correct, sourceId, so
   const q = clean(question, 400);
   const a = clean(answer, 400);
   if (!q || !a) return null;
-  const state = loadStudyProgress();
+  const state = structuredClone(loadStudyProgress());
   const key = subjectKey(subject);
   const bucket = state.subjects[key] || { subject: clean(subject, 120) || 'General', attempts: 0, correct: 0, updated: 0, questions: {} };
   const id = hash(q);
@@ -133,17 +150,25 @@ export function subjectProgress(subject) {
   return state.subjects[subjectKey(subject)] || { subject: clean(subject, 120) || 'General', attempts: 0, correct: 0, updated: 0, questions: {} };
 }
 
-export function weakQuestions(subject, limit = 6) {
-  const bucket = subjectProgress(subject);
+export function weakFromBucket(bucket, limit = 6) {
+  if (!bucket?.questions) return [];
   return Object.values(bucket.questions).filter(item => item.wrong > 0)
     .sort((a, b) => b.wrong - a.wrong || b.attempts - a.attempts || b.lastSeen - a.lastSeen).slice(0, limit);
 }
 
-export function dueQuestions(subject, now = new Date()) {
+export function dueFromBucket(bucket, now = new Date()) {
+  if (!bucket?.questions) return [];
   const time = (now instanceof Date ? now : new Date(now)).getTime();
-  const bucket = subjectProgress(subject);
   return Object.values(bucket.questions).filter(item => item.attempts > 0 && item.due <= time)
     .sort((a, b) => a.due - b.due || b.wrong - a.wrong);
+}
+
+export function weakQuestions(subject, limit = 6) {
+  return weakFromBucket(subjectProgress(subject), limit);
+}
+
+export function dueQuestions(subject, now = new Date()) {
+  return dueFromBucket(subjectProgress(subject), now);
 }
 
 export function prioritizeCards(cards, subject, now = new Date()) {
@@ -175,13 +200,23 @@ export function studySummary(now = new Date()) {
     const day = dayKey(date);
     activity.push({ day, label: date.toLocaleDateString('en-US', { weekday: 'short' }), active: days.has(day), current: offset === 0 });
   }
-  const subjects = Object.values(state.subjects).map(bucket => ({
-    subject: bucket.subject, attempts: bucket.attempts, correct: bucket.correct,
-    accuracy: bucket.attempts ? Math.round(100 * bucket.correct / bucket.attempts) : 0,
-    weak: Object.values(bucket.questions).filter(item => item.wrong > 0).length,
-    due: Object.values(bucket.questions).filter(item => item.attempts > 0 && item.due <= now.getTime()).length,
-  })).sort((a, b) => b.attempts - a.attempts);
-  const weak = Object.entries(state.subjects).flatMap(([key, bucket]) => weakQuestions(bucket.subject, 6))
+  const time = now.getTime();
+  const weakCandidates = [];
+  const subjects = Object.values(state.subjects).map(bucket => {
+    let weak = 0;
+    let due = 0;
+    for (const item of Object.values(bucket.questions)) {
+      if (item.wrong > 0) weak += 1;
+      if (item.attempts > 0 && item.due <= time) due += 1;
+    }
+    weakCandidates.push(...weakFromBucket(bucket, 6));
+    return {
+      subject: bucket.subject, attempts: bucket.attempts, correct: bucket.correct,
+      accuracy: bucket.attempts ? Math.round(100 * bucket.correct / bucket.attempts) : 0,
+      weak, due,
+    };
+  }).sort((a, b) => b.attempts - a.attempts);
+  const weak = weakCandidates
     .sort((a, b) => b.wrong - a.wrong || b.lastSeen - a.lastSeen).slice(0, 4)
     .map(item => ({ question: item.question, answer: item.answer, wrong: item.wrong }));
   return {

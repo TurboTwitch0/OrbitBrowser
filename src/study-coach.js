@@ -1,4 +1,4 @@
-import { dueQuestions, loadStudyProgress, reviewForecast, studySummary, weakQuestions } from './study-progress.js';
+import { dueFromBucket, dueQuestions, loadStudyProgress, reviewForecast, studySummary, weakFromBucket, weakQuestions } from './study-progress.js';
 import { fold } from './match.js';
 import { read } from './state.js';
 
@@ -83,8 +83,8 @@ function planAnswer(now) {
         'No quiz answers are saved yet. After your session, ask “Quiz me on ' + topic + '” to save results. Then ask me what to study next.'].join('\n') };
   }
   const state = loadStudyProgress();
-  const subjects = Object.entries(state.subjects).map(([, bucket]) => ({
-    subject: bucket.subject, weak: weakQuestions(bucket.subject, 3), due: dueQuestions(bucket.subject, now),
+  const subjects = Object.values(state.subjects).map(bucket => ({
+    subject: bucket.subject, weak: weakFromBucket(bucket, 3), due: dueFromBucket(bucket, now),
     attempts: bucket.attempts, correct: bucket.correct,
   })).filter(row => row.attempts > 0)
     .sort((a, b) => (b.due.length * 2 + b.weak.length * 3) - (a.due.length * 2 + a.weak.length * 3) ||
@@ -151,8 +151,8 @@ function subjectAnswer(name, now) {
       text: 'No quiz results are saved for “' + name + '” on this device yet. Ask “Quiz me on ' + name + '” or “Make a multiple-choice exam on ' + name + '” to start.' };
   }
   const { bucket } = found;
-  const weak = weakQuestions(bucket.subject, 3);
-  const due = dueQuestions(bucket.subject, now);
+  const weak = weakFromBucket(bucket, 3);
+  const due = dueFromBucket(bucket, now);
   const accuracy = bucket.attempts ? Math.round(100 * bucket.correct / bucket.attempts) : 0;
   const text = [
     '• ' + accuracy + '% correct across ' + bucket.attempts + (bucket.attempts === 1 ? ' answer' : ' answers'),
