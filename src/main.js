@@ -20,6 +20,7 @@ import { rememberSearch } from './intent.js';
 import { isAnswer, loadAnswerNotes, noteEditor, planTasks, saveAnswerNotes } from './notes.js';
 import { todayOverview } from './today.js';
 import { nextStudyStep } from './study-next.js';
+import { studyWeek } from './study-report.js';
 import { fold, matchScore } from './match.js';
 import { markRecent, quickAccess, trackWorkspace } from './workspace-session.js';
 import { highlightText } from './highlight.js';
@@ -369,10 +370,25 @@ function studyHubPanels(overview, savedReadings, savedHighlights, savedNotes = [
     action('note', 'Quiz my notes', 'Make questions from saved notes', 'Quiz me on my notes', 'study') +
     action('bookmark', 'Quiz my highlights', 'Practice saved Reader quotes', 'Quiz me on my highlights', 'study') +
     action('refresh', 'Explain a mistake', 'See why a saved answer was wrong', 'Explain my mistake', 'study') +
+    action('search', 'Search my notes', 'Find what you saved on a topic', 'What do my notes say?', 'study') +
+    action('orbit', 'Study report', 'Your week in real numbers', 'How was my study week?', 'study') +
     action('play', '30-minute session', 'Make room to focus', 'Create a 30-minute study session', 'tabs') +
     '<button type="button" class="today-action" data-tab="study-plan" data-tab-space="study">' + icon('note', 16) + '<span><strong>Open planner</strong><small>Edit this week’s plans</small></span></button>' +
     '<button type="button" class="today-action" data-tab="chemistry" data-tab-space="study">' + icon('study', 16) + '<span><strong>Open notes</strong><small>Reaction rates field guide</small></span></button>' +
     '</div></section>';
+  const week = studyWeek(now);
+  const reportStat = (value, label) => '<span><strong>' + escape(String(value)) + '</strong><small>' + escape(label) + '</small></span>';
+  const reportPanel = '<section class="today-panel today-report-panel" aria-labelledby="today-report-title">' +
+    '<h3 id="today-report-title">This week</h3><div class="today-study-stats">' +
+    reportStat(week.attempts, 'answers') + reportStat(week.accuracy + '%', 'accuracy') + reportStat(week.activeDays + '/7', 'active days') +
+    (week.change !== null && week.change !== 0 ? reportStat((week.change > 0 ? '+' : '') + week.change, 'points vs last week') : '') + '</div>' +
+    (week.best || week.focus ? '<p class="today-report-line">' +
+      (week.best ? 'Strongest: <strong>' + escape(week.best.subject) + '</strong> ' + week.best.accuracy + '%' : '') +
+      (week.best && week.focus ? ' · ' : '') +
+      (week.focus ? 'Focus: <strong>' + escape(week.focus.subject) + '</strong> ' + week.focus.accuracy + '%' : '') + '</p>' : '') +
+    (week.attempts ? '' : '<p class="today-weak-empty">No quiz answers saved this week yet. Ask “Quiz me on …” to start.</p>') +
+    '<button type="button" class="today-report-open" data-ask="How was my study week?" data-ask-workflow="study">' +
+    'Open weekly report' + icon('right', 11) + '</button></section>';
   const plan = todayPlans.length ? '<section class="today-panel today-plan-panel" aria-labelledby="today-plan-title">' +
     '<h3 id="today-plan-title">Today’s plan <span>' + todayPlans.length + '</span></h3><ul class="today-plan-list">' +
     todayPlans.map(item => '<li><button type="button" data-tab="study-plan" data-tab-space="study">' +
@@ -412,7 +428,7 @@ function studyHubPanels(overview, savedReadings, savedHighlights, savedNotes = [
     '</ul><p class="today-shelf-counts">' + shelf.length + ' books in the library' + (savedBooks ? ' · ' + savedBooks + ' saved' : '') +
     ' · ' + savedReadings.length + ' offline ' + (savedReadings.length === 1 ? 'reading' : 'readings') +
     ' · ' + savedHighlights.length + ' ' + (savedHighlights.length === 1 ? 'highlight' : 'highlights') + '</p></section>';
-  return { tools, extras: plan + subjectPanel + reviewPanel + shelfPanel };
+  return { tools, extras: reportPanel + plan + subjectPanel + reviewPanel + shelfPanel };
 }
 
 function todayInsight(space) {

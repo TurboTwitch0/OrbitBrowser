@@ -1848,3 +1848,54 @@ test('Ask Turbo AI explains a saved mistake from the saved passage and retries i
   assert.ok(Object.values(saved.questions).some(item => item.question === 'Fill in the blank · Cells need ____ to make energy.' && item.correct === 1));
   assert.deepEqual(calls, []);
 });
+
+test('Study tab shows a real weekly report and Ask Turbo AI reads saved notes', async t => {
+  const { page, calls, enter } = await launch(t, '/#orbit-dashboard');
+  await page.evaluate(() => {
+    const now = new Date();
+    const key = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+    const time = now.getTime();
+    localStorage.setItem('orbit.study-progress.v1', JSON.stringify({ version: 1, attempts: 2, correct: 1, days: [key],
+      daily: { [key]: { attempts: 2, correct: 1 } },
+      subjects: { biology: { subject: 'Biology', attempts: 2, correct: 1, updated: time, questions: {
+        'quiz-one': { question: 'Fill in the blank · Cells need ____ to make energy.', answer: 'glucose', attempts: 2, correct: 1, wrong: 1,
+          interval: 0, streak: 0, due: time + 86400000, lastSeen: time },
+      } } } }));
+    localStorage.setItem('orbit.answer-notes.v1', JSON.stringify([
+      { id: 'note-11111111-1111-1111-1111-111111111111', spaceId: 'study', category: 'answer-note', title: 'Cell guide',
+        text: 'Mitochondria release energy from glucose in the cell. Cells also need oxygen to grow.', folder: 'Biology', tags: [], createdAt: 1, updatedAt: 2 },
+      { id: 'note-22222222-2222-2222-2222-222222222222', spaceId: 'study', category: 'answer-note', title: 'Rates guide',
+        text: 'A catalyst lowers the activation energy of a reaction. Heat also speeds up reactions.', folder: 'Chemistry', tags: [], createdAt: 2, updatedAt: 3 },
+    ]));
+  });
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await page.goto(page.url().split('#')[0]);
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await page.locator('[data-space="study"]').click();
+  await page.locator('.dashboard[data-today-space="study"]').waitFor();
+  const report = page.locator('.today-report-panel');
+  await report.waitFor();
+  const reportText = await report.innerText();
+  assert.match(reportText, /THIS WEEK/i);
+  assert.match(reportText, /2[\s\S]*ANSWERS/i);
+  assert.match(reportText, /50%/);
+  assert.match(reportText, /1\/7/);
+  assert.match(reportText, /Strongest: Biology 50%/);
+  assert.match(await page.locator('.today-study-actions').innerText(), /Study report/);
+  assert.match(await page.locator('.today-study-actions').innerText(), /Search my notes/);
+  await report.getByRole('button', { name: /Open weekly report/ }).click();
+  const weekTurn = page.locator('.orbit-agent-turn').last();
+  await weekTurn.locator('.or-kind-local').waitFor();
+  assert.match(await weekTurn.innerText(), /This week in study/);
+  assert.match(await weekTurn.innerText(), /2 answers · 50% correct/);
+  await enter('#orbit-dashboard-query', 'What do my notes say about mitochondria?');
+  await page.waitForFunction(() => document.querySelectorAll('.orbit-agent-turn').length === 2);
+  const notesTurn = page.locator('.orbit-agent-turn').last();
+  await notesTurn.locator('.or-kind-local').waitFor();
+  const noteText = await notesTurn.innerText();
+  assert.match(noteText, /From your notes: “mitochondria”/);
+  assert.match(noteText, /Mitochondria release energy from glucose in the cell\./);
+  assert.doesNotMatch(noteText, /A catalyst lowers/);
+  assert.deepEqual(calls, []);
+});

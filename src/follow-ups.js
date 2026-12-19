@@ -35,6 +35,20 @@ export function followUps(result) {
     choices.push({ question: 'Show my study progress', workflow: 'study' });
     return choices.slice(0, 3);
   }
+  if (result.report) {
+    const choices = [];
+    if (Number(result.report.due) > 0) choices.push({ question: 'Review my due questions', workflow: 'study' });
+    if (result.report.subject) choices.push({ question: 'Quiz me on ' + result.report.subject, workflow: 'study' });
+    choices.push({ question: 'Show my study progress', workflow: 'study' });
+    return choices.slice(0, 3);
+  }
+  if (result.noteSearch) {
+    const choices = [];
+    if (result.noteSearch.topic) choices.push({ question: 'Quiz me on ' + result.noteSearch.topic, workflow: 'study' });
+    choices.push({ question: 'Quiz me on my notes', workflow: 'study' });
+    choices.push({ question: 'What do my notes say?', workflow: 'study' });
+    return choices.slice(0, 3);
+  }
   if (result.help || result.highlights || result.highlightQuiz?.count === 0 || result.noteQuiz?.count === 0) return [];
   if (result.coach?.empty) return [];
   if (result.coach) {

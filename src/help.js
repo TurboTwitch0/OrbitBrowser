@@ -25,7 +25,7 @@ export function helpAnswer(text) {
     '',
     '- **Ask about your workspace.** Try “What is in my Study space?”, “Summarize my open tabs” or “Find notes about …”.',
     '- **Research with sources.** Ask a question in Research, or “Compare Earth and Mars”. Answers cite passages you can open in Reader.',
-    '- **Study and review.** “Quiz me on photosynthesis”, “Make a multiple-choice exam on cells”, “Review my due questions”, “Show my study progress”, “What should I study next?” and “Explain my mistake”.',
+    '- **Study and review.** “Quiz me on photosynthesis”, “Make a multiple-choice exam on cells”, “Review my due questions”, “Show my study progress”, “What should I study next?”, “Explain my mistake”, “What do my notes say about …” and “How was my study week?”.',
     '- **Read and mark pages.** Open Reader View to highlight text, add notes, save a page offline and find text on the page.',
     '- **Plan and organize.** “Plan my Study space in 25 minutes”, “Show my remaining tasks”, “Save that to Notes” or “Save that plan to Canvas”.',
     '- **Get instant answers.** Try “20% off $85”, “100 USD to EUR”, “255 to hex”, “atomic number of gold”, “days until July 4” or “3 pm in Tokyo to Chicago”.',

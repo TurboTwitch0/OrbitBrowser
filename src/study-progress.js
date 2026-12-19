@@ -27,7 +27,7 @@ function subjectKey(subject) {
 }
 
 function emptyState() {
-  return { version: 1, subjects: {}, days: [], attempts: 0, correct: 0 };
+  return { version: 1, subjects: {}, days: [], daily: {}, attempts: 0, correct: 0 };
 }
 
 function cleanSource(source) {
@@ -44,6 +44,14 @@ function sanitize(raw) {
   state.attempts = Number.isFinite(raw.attempts) && raw.attempts >= 0 ? Math.min(raw.attempts, 1e9) : 0;
   state.correct = Number.isFinite(raw.correct) && raw.correct >= 0 ? Math.min(raw.correct, state.attempts) : 0;
   state.days = Array.isArray(raw.days) ? [...new Set(raw.days.filter(day => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)))].sort().slice(-400) : [];
+  const daily = raw.daily && typeof raw.daily === 'object' ? raw.daily : {};
+  for (const [day, row] of Object.entries(daily).slice(0, 400)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !row || typeof row !== 'object') continue;
+    const attempts = Number.isFinite(row.attempts) && row.attempts > 0 ? Math.min(Math.floor(row.attempts), 1e6) : 0;
+    if (!attempts) continue;
+    const correct = Number.isFinite(row.correct) ? Math.min(Math.max(Math.floor(row.correct), 0), attempts) : 0;
+    state.daily[day] = { attempts, correct };
+  }
   const subjects = raw.subjects && typeof raw.subjects === 'object' ? raw.subjects : {};
   for (const [key, bucket] of Object.entries(subjects).slice(0, 80)) {
     if (!bucket || typeof bucket !== 'object' || !bucket.questions || typeof bucket.questions !== 'object') continue;
@@ -112,6 +120,10 @@ export function recordAttempt({ subject, question, answer, correct, sourceId, so
   if (passed) state.correct += 1;
   const keyDay = dayKey(now);
   if (!state.days.includes(keyDay)) state.days = [...state.days, keyDay].sort().slice(-400);
+  const day = state.daily[keyDay] || { attempts: 0, correct: 0 };
+  state.daily[keyDay] = { attempts: day.attempts + 1, correct: day.correct + (passed ? 1 : 0) };
+  const keptDays = Object.keys(state.daily).sort().slice(-400);
+  state.daily = Object.fromEntries(keptDays.map(key => [key, state.daily[key]]));
   persist(state);
   return { subject: bucket.subject, item, key };
 }

@@ -484,6 +484,11 @@ dialog::backdrop { background: #07080bb5; backdrop-filter: blur(5px); }
 .today-study-actions { grid-column: 1 / -1; }
 @media (min-width: 700px) { .today-progress-panel { grid-column: span 2; } }
 .today-progress-panel .today-study-stats { flex-wrap: wrap; gap: 8px 20px; }
+.today-report-panel .today-study-stats { flex-wrap: wrap; gap: 8px 20px; }
+.today-report-line { margin: 0 0 10px; font-size: .8rem; color: rgba(255,243,230,.82); }
+.today-report-line strong { color: #fff3e6; font-weight: 550; }
+.today-report-open { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; background: transparent; color: rgba(255,235,215,.8); font: inherit; font-size: .72rem; cursor: pointer; }
+.today-report-open:hover, .today-report-open:focus-visible { border-color: rgba(255,176,127,.55); color: #fff; background: rgba(255,138,61,.14); }
 .today-focus { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; padding: 11px 12px; border: 1px solid rgba(169,154,248,.32); border-radius: 12px; background: linear-gradient(135deg, rgba(169,154,248,.14), rgba(255,138,61,.08)); }
 .today-focus-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .today-focus-label { display: inline-flex; align-items: center; gap: 5px; font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; color: #c8bcff; }
