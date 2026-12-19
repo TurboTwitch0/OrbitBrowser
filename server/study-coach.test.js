@@ -55,7 +55,8 @@ test('study coach answers progress, subject, streak and next review questions', 
   clearStudyProgress();
   for (const phrase of ['Show my study progress', "What's my progress?", 'How am I doing?', 'How am I doing in Photosynthesis?',
     'Show my score in Photosynthesis', "What's my streak?", 'How many questions have I answered?',
-    'When is my next review?', 'When should I review?']) {
+    'When is my next review?', 'When should I review?', 'Show my review schedule', 'What reviews are coming up?',
+    'What is due this week?', 'List my upcoming reviews']) {
     assert.equal(parseStudyCoach(phrase), true, phrase);
   }
   for (const phrase of ['Show my notes', 'What is my name?', 'How are you?', 'Explain cells']) {
@@ -103,6 +104,16 @@ test('study coach answers progress, subject, streak and next review questions', 
   assert.match(streak.text, /Active study days saved: 1/);
   assert.match(streak.text, /3 · 67% correct/);
 
+  const schedule = studyCoachAnswer('Show my review schedule', { now });
+  assert.equal(schedule.heading, 'Review schedule');
+  assert.equal(schedule.private, true);
+  assert.match(schedule.text, /Due now — 1 question: Plants absorb ____\. \(Photosynthesis\)/);
+  assert.match(schedule.text, /Tomorrow — 2 questions/);
+  assert.match(schedule.text, /Plants make ____\. \(Photosynthesis\)/);
+  assert.match(schedule.text, /Mars is the ____ planet\. \(Mars\)/);
+  assert.match(schedule.text, /Review my due questions/);
+  assert.ok(followUps(schedule).some(choice => choice.question === 'Review my due questions'));
+
   const dueNow = studyCoachAnswer('When is my next review?', { now });
   assert.equal(dueNow.heading, 'Review now');
   assert.match(dueNow.text, /1 question due for review now in Photosynthesis/);
@@ -111,5 +122,6 @@ test('study coach answers progress, subject, streak and next review questions', 
   clearStudyProgress();
   assert.match(studyCoachAnswer("What's my streak?").text, /start a streak/);
   assert.equal(studyCoachAnswer('When is my next review?').heading, 'No reviews scheduled');
+  assert.equal(studyCoachAnswer('Show my review schedule').heading, 'No reviews scheduled');
   assert.deepEqual(followUps(studyCoachAnswer('What should I study next?')), []);
 });

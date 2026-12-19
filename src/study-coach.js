@@ -26,6 +26,10 @@ export function studyCoachRequest(text) {
   if (/^(?:what(?:'s|’s| is)|show|tell me)(?: me)?(?: my)? (?:study |day )?streak(?: so far)?[?.!]*$/i.test(value)) return { mode: 'streak' };
   if (/^how many (?:questions?|answers?|quizzes) (?:have|did) i (?:answer(?:ed)?|do|complete|finish)(?: so far)?[?.!]*$/i.test(value)) return { mode: 'overview' };
   if (/^when (?:is|will be) my next (?:review|quiz)[?.!]*$|^when should i (?:review|revise|study)(?: next| again)?[?.!]*$/i.test(value)) return { mode: 'next' };
+  if (/^(?:show|tell me|what(?:'s|’s| is)) (?:me )?(?:my )?(?:review |study )?(?:schedule|forecast)(?: for (?:the )?(?:next|coming) week)?[?.!]*$/i.test(value)
+    || /^(?:what|which) (?:reviews?|questions?) (?:are )?(?:coming up|scheduled)(?: (?:this|next) week| soon)?[?.!]*$/i.test(value)
+    || /^(?:what|which) (?:is|are) due (?:this|next) week[?.!]*$/i.test(value)
+    || /^(?:show|list) (?:my )?(?:upcoming|scheduled) reviews?[?.!]*$/i.test(value)) return { mode: 'schedule' };
   return null;
 }
 
@@ -162,6 +166,46 @@ function nextReviewAnswer(now) {
       'Scheduled questions: ' + items.length + '. Ask “Review my due questions” when they are due.' };
 }
 
+function scheduleAnswer(now) {
+  const time = (now instanceof Date ? now : new Date(now)).getTime();
+  const state = loadStudyProgress();
+  const items = Object.entries(state.subjects).flatMap(([key, bucket]) =>
+    Object.values(bucket.questions).filter(item => item.attempts > 0).map(item => ({ ...item, subject: bucket.subject, key })))
+    .sort((a, b) => a.due - b.due || a.subject.localeCompare(b.subject));
+  if (!items.length) return { ...emptyAnswer(), heading: 'No reviews scheduled' };
+  const startOfDay = date => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const today = startOfDay(now instanceof Date ? now : new Date(now));
+  const dueNow = items.filter(item => item.due <= time);
+  const days = new Map();
+  const later = [];
+  for (const item of items.filter(row => row.due > time)) {
+    const dueDate = new Date(item.due);
+    const offset = Math.round((startOfDay(dueDate) - today) / DAY);
+    if (offset < 0 || offset > 7) { later.push(item); continue; }
+    if (!days.has(offset)) days.set(offset, { date: dueDate, items: [] });
+    days.get(offset).items.push(item);
+  }
+  const lines = [];
+  if (dueNow.length) {
+    lines.push('• Due now — ' + dueNow.length + (dueNow.length === 1 ? ' question' : ' questions') + ': ' +
+      dueNow.slice(0, 2).map(item => item.question.replace(/^Fill in the blank · /, '').slice(0, 100) + ' (' + item.subject + ')').join('; '));
+  }
+  for (const offset of [...days.keys()].sort((a, b) => a - b)) {
+    const { date, items: rows } = days.get(offset);
+    const label = offset === 0 ? 'Today' : offset === 1 ? 'Tomorrow' : date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    lines.push('• ' + label + ' — ' + rows.length + (rows.length === 1 ? ' question' : ' questions') + ': ' +
+      rows.slice(0, 2).map(item => item.question.replace(/^Fill in the blank · /, '').slice(0, 100) + ' (' + item.subject + ')').join('; '));
+  }
+  if (later.length) lines.push('• Later than 7 days — ' + later.length + (later.length === 1 ? ' question' : ' questions'));
+  const next = items.find(item => item.due > time);
+  const step = dueNow.length ? 'Next step: ask “Review my due questions” to clear what is due now.'
+    : next ? 'Next step: ask “When is my next review?” for the first scheduled date.'
+      : 'Next step: ask “Quiz me on …” to add more questions.';
+  const text = [lines.join('\n'), '', step].join('\n');
+  return { kind: 'local', label: 'Study', agent: 'study', private: true, sources: [], heading: 'Review schedule',
+    coach: { due: dueNow.length, scheduled: items.length, subjects: Object.keys(state.subjects).length }, text };
+}
+
 export function studyCoachAnswer(text, { now = new Date() } = {}) {
   const request = studyCoachRequest(text);
   if (!request) return null;
@@ -169,5 +213,6 @@ export function studyCoachAnswer(text, { now = new Date() } = {}) {
   if (request.mode === 'overview') return overviewAnswer(now);
   if (request.mode === 'subject') return subjectAnswer(request.subject, now);
   if (request.mode === 'streak') return streakAnswer(now);
+  if (request.mode === 'schedule') return scheduleAnswer(now);
   return nextReviewAnswer(now);
 }

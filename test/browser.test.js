@@ -1581,6 +1581,14 @@ test('study coach answers from real saved quiz progress on this device', async t
   const followUp = page.locator('.orbit-agent-turn').nth(3);
   await followUp.locator('.or-drill').waitFor();
   assert.match(await followUp.locator('.or-drill-question').innerText(), /Plants absorb/);
+  await page.goto(page.url().split('#')[0] + '#orbit-dashboard');
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await enter('#orbit-dashboard-query', 'Show my review schedule');
+  const schedule = page.locator('.orbit-agent-turn').last();
+  await schedule.locator('.or-kind-local').waitFor();
+  assert.match(await schedule.innerText(), /Review schedule/);
+  assert.match(await schedule.innerText(), /Due now/);
+  assert.match(await schedule.innerText(), /Photosynthesis/);
 });
 
 test('review sessions quiz saved due and missed questions with sources', async t => {
