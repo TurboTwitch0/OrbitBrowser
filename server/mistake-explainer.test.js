@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { explainMistake, explainMistakeChatAnswer, groundingSentence, mistakeRequest } from '../src/mistake-explainer.js';
 import { clearStudyProgress, recordAttempt } from '../src/study-progress.js';
+import { followUps } from '../src/follow-ups.js';
 
 function useStorage(t) {
   const store = new Map();
@@ -52,7 +53,9 @@ test('explain mistake returns the saved answer, its passage sentence and a retry
   assert.equal(answer.study.questions[0].answer, 'Cells need glucose to make energy.');
   assert.equal(answer.study.questions[0].sourceId, 'https://example.com/cells');
 
+  assert.deepEqual(followUps(answer).map(item => item.question), ['Review my missed questions', 'Show my study progress']);
   const list = explainMistake('What did I get wrong?');
+  assert.deepEqual(followUps(list).map(item => item.question)[0], 'Explain my mistake');
   assert.equal(list.kind, 'local');
   assert.equal(list.heading, 'Your missed questions');
   assert.match(list.text, /1\. Cells need ____ to make energy/);

@@ -28,6 +28,13 @@ export function followUps(result) {
     { question: 'Summarize those notes', workflow: 'summarize' },
     { question: 'Make a 20-minute plan from those', workflow: 'tabs' },
   ];
+  if (result.mistake) {
+    const choices = [];
+    if (result.mistake.count) choices.push({ question: 'Explain my mistake', workflow: 'study' });
+    choices.push({ question: 'Review my missed questions', workflow: 'study' });
+    choices.push({ question: 'Show my study progress', workflow: 'study' });
+    return choices.slice(0, 3);
+  }
   if (result.help || result.highlights || result.highlightQuiz?.count === 0 || result.noteQuiz?.count === 0) return [];
   if (result.coach?.empty) return [];
   if (result.coach) {
