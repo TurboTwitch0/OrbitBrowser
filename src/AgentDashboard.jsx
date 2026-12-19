@@ -64,7 +64,7 @@ class AnswerBoundary extends React.Component {
 
 export function AgentDashboard({
   active, controller, snapshot, onOpenSource, openMany, onTab, onSelectSource, saveNote, notify,
-  onWorkspace, onReopen, hasSession, preparePage,
+  onWorkspace, onReopen, hasSession, preparePage, onReady,
 }) {
   const [saved] = useState(readDashboard);
   const [browse, setBrowse] = useState(saved.browse);
@@ -92,6 +92,9 @@ export function AgentDashboard({
   const loading = useRef(null);
   const selectedAgent = agentById(workflow);
   const meaning = useMeaning();
+
+  // The dashboard can load after the page. Replay early calls to its handle.
+  useEffect(() => { onReady?.(); }, [onReady]);
 
   useEffect(() => {
     const composer = pageScope ? savedDraft.current : { draft, workflow };

@@ -1255,6 +1255,10 @@ toast.querySelector('#dismiss-toast').addEventListener('click', hideToast);
 subscribeAudio(syncFocusRadio);
 render();
 if (import.meta.env.PROD) {
-  void registerTurboOffline();
-  window.addEventListener('online', () => void registerTurboOffline());
+  // Offline files are useful later, so warm them only when the page is idle.
+  // This keeps the first load and the first click fast.
+  const startOffline = () => void registerTurboOffline();
+  if ('requestIdleCallback' in window) requestIdleCallback(startOffline, { timeout: 4000 });
+  else setTimeout(startOffline, 2500);
+  window.addEventListener('online', startOffline);
 }

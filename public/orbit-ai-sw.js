@@ -34,8 +34,8 @@ async function shellIsComplete(manifest) {
   return keys.has(shellPath) && manifest.assets.every(path => keys.has(path));
 }
 
-async function fetchStatic(path) {
-  const response = await fetch(path, { cache: 'reload', credentials: 'omit', redirect: 'error' });
+async function fetchStatic(path, cache = 'reload') {
+  const response = await fetch(path, { cache, credentials: 'omit', redirect: 'error' });
   if (!response.ok || response.type !== 'basic') throw new Error('Static file unavailable.');
   return response;
 }
@@ -60,8 +60,10 @@ async function warmShell() {
   }
   const cacheName = shellPrefix + manifest.version;
   const cache = await caches.open(cacheName);
+  // Asset names include their content hash, so the HTTP cache is safe to use.
+  // It avoids a second download of files the page has just loaded.
   const outcome = await Promise.allSettled(manifest.assets.map(async path => {
-    const file = await fetchStatic(path);
+    const file = await fetchStatic(path, 'default');
     if (file.headers.get('content-type')?.includes('text/html')) throw new Error('Static file routed to HTML.');
     await cache.put(path, file);
   }));

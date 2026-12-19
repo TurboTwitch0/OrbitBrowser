@@ -1,15 +1,26 @@
-import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { RemoteView } from './RemoteView.jsx';
-import { AgentDashboard } from './AgentDashboard.jsx';
+// The AI dashboard is not needed for the first screen. Keep it in its own
+// chunk, then mount it when the page is idle or when the user asks.
+const AgentDashboard = lazy(() => import('./AgentDashboard.jsx').then(module => ({ default: module.AgentDashboard })));
 import { DOCK_STORAGE, RESUME_STORAGE, addSourceTabs, closeSourceTab, currentSource, duplicateSourceTab, navigateSource, reopenClosedSourceTab, restoreDock, sourceEntry, togglePinSourceTab } from './browser-tabs.js';
 import { read, save } from './state.js';
 import { getReaderPage } from './online.js';
 import './orbit-workspace.css';
 
 export function App({ workspace, bridge }) {
-  const [dashboard, setDashboard] = useState(() => location.hash.toLowerCase() === '#orbit-dashboard');
+  const [dashboard, setDashboardState] = useState(() => location.hash.toLowerCase() === '#orbit-dashboard');
+  const [dashboardMounted, setDashboardMounted] = useState(dashboard);
+  const setDashboard = useCallback(value => {
+    setDashboardState(value);
+    if (value) setDashboardMounted(true);
+  }, []);
+  const pendingAsk = useRef(null);
+  const pendingFocus = useRef(null);
+  const pendingRestore = useRef(null);
+  const pendingAttach = useRef(null);
   const [dock, renderDock] = useState(() => restoreDock(read(DOCK_STORAGE, null)));
   const dockRef = useRef(dock);
   const pages = useRef(new Map());
@@ -152,16 +163,50 @@ export function App({ workspace, bridge }) {
 
   function showDashboard(workflow) {
     if (location.hash.toLowerCase() !== '#orbit-dashboard') history.replaceState(null, '', location.pathname + location.search + '#orbit-dashboard');
+    pendingFocus.current = workflow;
     setDashboard(true);
-    dashboardRef.current?.focus(workflow);
+    if (dashboardRef.current) {
+      pendingFocus.current = null;
+      dashboardRef.current.focus(workflow);
+    }
   }
 
   function ask(input) {
     const request = typeof input === 'string' ? { question: input } : input;
     if (!request?.question) return;
+    pendingAsk.current = request;
     showDashboard();
-    dashboardRef.current?.ask(request);
+    if (dashboardRef.current) {
+      pendingAsk.current = null;
+      dashboardRef.current.ask(request);
+    }
   }
+
+  // The dashboard chunk can finish after an early ask, a focus call or a
+  // restored conversation. Replay those calls when its handle is ready.
+  const dashboardReady = useCallback(() => {
+    const focus = pendingFocus.current;
+    const restore = pendingRestore.current;
+    const attach = pendingAttach.current;
+    const request = pendingAsk.current;
+    pendingFocus.current = pendingRestore.current = pendingAttach.current = pendingAsk.current = null;
+    if (focus !== null) dashboardRef.current?.focus(focus);
+    if (restore) dashboardRef.current?.restore(restore);
+    if (attach) dashboardRef.current?.attachPage(attach.page, attach.selection);
+    if (request) dashboardRef.current?.ask(request);
+  }, []);
+
+  // Load the AI dashboard after the first screen. A click opens it at once.
+  useEffect(() => {
+    if (dashboardMounted) return;
+    const mount = () => setDashboardMounted(true);
+    if ('requestIdleCallback' in window) {
+      const id = requestIdleCallback(mount, { timeout: 4000 });
+      return () => cancelIdleCallback(id);
+    }
+    const timer = setTimeout(mount, 2000);
+    return () => clearTimeout(timer);
+  }, [dashboardMounted]);
 
   useEffect(() => {
     const onKey = event => {
@@ -252,7 +297,8 @@ export function App({ workspace, bridge }) {
     if (place?.activeId === dockRef.current.activeId) {
       workspace.resume(place.workspace);
       if (place.dashboard) {
-        dashboardRef.current?.restore(place.conversation);
+        if (dashboardRef.current) dashboardRef.current.restore(place.conversation);
+        else pendingRestore.current = place.conversation;
         if (location.hash !== '#orbit-dashboard') history.replaceState(null, '', location.pathname + location.search + '#orbit-dashboard');
         setDashboard(true);
       } else showWorkspace();
@@ -284,9 +330,11 @@ export function App({ workspace, bridge }) {
     <div className="orbit-split-primary">
       <div className="orbit-legacy" id="app" hidden={dashboard} />
       {!dashboard && hasSession && <button type="button" className="orbit-return-source" onClick={reopen}>Resume browser</button>}
-      <AgentDashboard controller={dashboardRef} active={dashboard} onOpenSource={openSource} openMany={openMany} preparePage={preparePage}
-        onWorkspace={showWorkspace} hasSession={hasSession} onReopen={reopen} snapshot={snapshot}
-        onTab={openWorkspaceTab} onSelectSource={selectSource} saveNote={workspace.saveNote} notify={workspace.notify} />
+      {dashboardMounted && <Suspense fallback={null}>
+        <AgentDashboard controller={dashboardRef} active={dashboard} onOpenSource={openSource} openMany={openMany} preparePage={preparePage}
+          onWorkspace={showWorkspace} hasSession={hasSession} onReopen={reopen} snapshot={snapshot} onReady={dashboardReady}
+          onTab={openWorkspaceTab} onSelectSource={selectSource} saveNote={workspace.saveNote} notify={workspace.notify} />
+      </Suspense>}
     </div>
     <div className="orbit-divider" role="separator" aria-label="Resize browser pane" aria-orientation={stacked ? 'horizontal' : 'vertical'} aria-controls="orbit-remote-view" aria-valuemin={28} aria-valuemax={66} aria-valuenow={Math.round(dock.expanded ? 66 : dock.width)} tabIndex={dock.visible ? 0 : -1} aria-hidden={!dock.visible}
       onKeyDown={dividerKey} onPointerDown={event => { if (event.button !== 0) return; pointer.current = event.pointerId; event.currentTarget.setPointerCapture(event.pointerId); setDragging(true); }} onPointerMove={moveDivider} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} />
@@ -297,7 +345,8 @@ export function App({ workspace, bridge }) {
           const current = snapshot().page;
           if (!current) return;
           showDashboard('auto');
-          dashboardRef.current?.attachPage(current, selection);
+          if (dashboardRef.current) dashboardRef.current.attachPage(current, selection);
+          else pendingAttach.current = { page: current, selection };
           if (stacked) {
             // Keep the tab and its scroll position. Give the question and
             // keyboard the whole phone screen until the user resumes reading.

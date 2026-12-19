@@ -652,7 +652,10 @@ test('deployment config sends baseline security headers without breaking app rou
   assert.match(headers['Permissions-Policy'], /microphone=\(\)/);
   assert.match(headers['Permissions-Policy'], /geolocation=\(\)/);
   assert.match(headers['Referrer-Policy'], /strict-origin/);
-  assert.equal(config.headers[0].source, '/(.*)');
+  assert.ok(config.headers.some(group => group.source === '/(.*)'));
+  const assets = config.headers.find(group => group.source === '/assets/(.*)');
+  assert.ok(assets, 'hashed files need their own cache rule');
+  assert.deepEqual(assets.headers, [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }]);
 });
 
 
