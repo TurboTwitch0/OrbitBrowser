@@ -128,6 +128,7 @@ export function AgentDashboard({
   // Tell a screen reader that a new answer is ready. The transcript itself must
   // not be a live region: streamed chunks would be read one at a time.
   const [announce, setAnnounce] = useState('');
+  const [confirmClear, setConfirmClear] = useState(false);
   const spoken = useRef(saved.turns.at(-1)?.id || '');
   useEffect(() => {
     const last = turns.at(-1);
@@ -473,9 +474,15 @@ export function AgentDashboard({
       notify?.('Could not export this chat in this browser.', 'error');
     }
   }
+  // Ask inside the pane: a browser confirm can be blocked and cannot show the
+  // effect in place.
   function clearChat() {
     if (!turns.length) return;
-    if (typeof window.confirm === 'function' && !window.confirm('Clear this chat? Saved notes and Canvas cards stay.')) return;
+    setConfirmClear(true);
+  }
+
+  function deleteChat() {
+    setConfirmClear(false);
     pending.current?.abort();
     setTurns([]);
     setPartial(null);
@@ -553,6 +560,11 @@ export function AgentDashboard({
       </div>
     </div>
     <div className="orbit-agent-footer">
+      {confirmClear && <div className="orbit-agent-confirm" role="group" aria-label="Confirm clear chat">
+        <span>Clear this chat? Saved notes and Canvas cards stay.</span>
+        <button type="button" onClick={deleteChat}>Clear chat</button>
+        <button type="button" onClick={() => { setConfirmClear(false); input.current?.focus({ preventScroll: true }); }}>Cancel</button>
+      </div>}
       <p id="orbit-agent-announcement" className="orbit-visually-hidden" role="status" aria-live="polite" aria-atomic="true">{announce}</p>
       {notice && <p className="orbit-agent-notice" role="status">{notice}</p>}
       {browse === 'off' && <div className="orbit-agent-model">

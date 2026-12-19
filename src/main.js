@@ -1008,9 +1008,26 @@ async function importNotesFile(file) {
   showToast('Imported ' + result.added.length + (result.added.length === 1 ? ' note' : ' notes') + (result.skipped ? ' · skipped ' + result.skipped : '') + '.');
 }
 
+let resetConfirmTimer;
 function resetStudyProgress() {
   const status = app.querySelector('#study-progress-status');
-  if (!window.confirm('Reset all saved quiz progress on this device? Notes, highlights and chats stay.')) return;
+  const button = app.querySelector('#clear-study-progress');
+  if (!button) return;
+  clearTimeout(resetConfirmTimer);
+  // A second press confirms, and the first says what will go. No browser
+  // confirm: it can be blocked and cannot explain the effect in place.
+  if (button.dataset.confirm !== 'yes') {
+    button.dataset.confirm = 'yes';
+    button.textContent = 'Confirm reset';
+    if (status) status.textContent = 'This removes all saved quiz progress on this device. Notes, highlights and chats stay. Press Confirm reset to continue.';
+    resetConfirmTimer = setTimeout(() => {
+      delete button.dataset.confirm;
+      button.textContent = 'Reset study progress';
+    }, 10000);
+    return;
+  }
+  delete button.dataset.confirm;
+  button.textContent = 'Reset study progress';
   if (!clearStudyProgress()) {
     if (status) status.textContent = 'This browser could not reset study progress.';
     return;

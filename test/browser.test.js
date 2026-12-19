@@ -474,6 +474,22 @@ test('the start page loads the AI chunk only after the visitor shows interest', 
   assert.equal(requested.length >= 1, true, 'a hover on Ask Turbo AI must start the download');
 });
 
+test('Clear chat asks in the pane and Cancel keeps the conversation', async t => {
+  const { page, enter } = await launch(t, '/#orbit-dashboard');
+  await enter('#orbit-dashboard-query', 'What can you do?');
+  await page.locator('.orbit-agent-turn').first().waitFor();
+  const header = page.locator('.orbit-agent-header').getByRole('button', { name: 'Clear chat' });
+  await header.click();
+  const confirm = page.locator('.orbit-agent-confirm');
+  await confirm.waitFor();
+  assert.match(await confirm.innerText(), /Saved notes and Canvas cards stay/);
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await page.locator('.orbit-agent-turn').count(), 1, 'Cancel must keep the turn');
+  await header.click();
+  await page.locator('.orbit-agent-confirm').getByRole('button', { name: 'Clear chat' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.orbit-agent-turn').length === 0);
+});
+
 test('the memory dialog keeps the keyboard inside it and gives focus back', async t => {
   const { page } = await launch(t, '/#orbit-dashboard');
   const opener = page.locator('.orbit-memory-open');
@@ -1694,11 +1710,14 @@ test('settings can reset saved study progress after confirmation', async t => {
   await page.locator('#settings-toggle').click();
   const reset = page.locator('#clear-study-progress');
   await reset.scrollIntoViewIfNeeded();
-  page.once('dialog', dialog => dialog.dismiss());
+  let nativeDialogs = 0;
+  page.on('dialog', async dialog => { nativeDialogs += 1; await dialog.dismiss(); });
   await reset.click();
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.study-progress.v1')).attempts), 2);
-  page.once('dialog', dialog => dialog.accept());
+  assert.equal(await reset.innerText(), 'Confirm reset');
+  assert.match(await page.locator('#study-progress-status').innerText(), /Notes, highlights and chats stay/);
   await reset.click();
+  assert.equal(nativeDialogs, 0, 'the reset must not use a browser confirm');
   await page.locator('#study-progress-status').getByText('Study progress was reset.').waitFor();
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.study-progress.v1')));
   assert.equal(stored.attempts, 0);
@@ -1859,11 +1878,9 @@ test('dashboard exports the chat as Markdown and clears it only after confirmati
   assert.match(text, /Plants convert light energy into chemical energy\./);
   assert.match(text, /- \[Photosynthesis\]\(https:\/\/en\.wikipedia\.org\/\?curid=1\)/);
 
-  page.once('dialog', dialog => dialog.dismiss());
   await button('Clear chat').click();
   assert.equal(await page.locator('.orbit-agent-turn').count(), 1);
-  page.once('dialog', dialog => dialog.accept());
-  await button('Clear chat').click();
+  await page.locator('.orbit-agent-confirm').getByRole('button', { name: 'Clear chat' }).click();
   await page.waitForFunction(() => !document.querySelector('.orbit-agent-turn'));
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('orbit.agent-workspace.v1') || '{}').turns?.length === 0);
   assert.equal(await page.getByRole('button', { name: 'Export chat' }).count(), 0);
