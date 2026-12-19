@@ -35,18 +35,19 @@ export function App({ workspace, bridge }) {
   const dashboardRef = useRef(null);
   const hasSession = Boolean(dock.tabs.length && !dock.visible);
 
+  // A history entry keeps its view in memory until the dock is saved or copied.
+  function withViews(state) {
+    return { ...state, tabs: state.tabs.map(tab => ({ ...tab, entries: tab.entries.map(entry => {
+      const view = views.current.get(entry);
+      return view ? { ...entry, view } : entry;
+    }) })) };
+  }
+
   // Offsets are associated with the individual history entry, including two
   // visits to the same URL. Reader content is never persisted to this store.
   const flush = useCallback(() => {
     clearTimeout(writeTimer.current);
-    const state = dockRef.current;
-    save(DOCK_STORAGE, {
-      ...state,
-      tabs: state.tabs.map(tab => ({ ...tab, entries: tab.entries.map(entry => {
-        const view = views.current.get(entry);
-        return view ? { ...entry, view } : entry;
-      }) })),
-    });
+    save(DOCK_STORAGE, withViews(dockRef.current));
   }, []);
 
   function restorePage(id, entry) {
@@ -347,17 +348,10 @@ export function App({ workspace, bridge }) {
         }}
         onRemove={id => {
           pages.current.delete(id);
-          setDock(current => closeSourceTab({ ...current, tabs: current.tabs.map(tab => ({ ...tab, entries: tab.entries.map(entry => {
-            const view = views.current.get(entry);
-            return view ? { ...entry, view } : entry;
-          }) })) }, id));
+          setDock(current => closeSourceTab(withViews(current), id));
         }}
         onDuplicate={id => setDock(current => {
-          const source = { ...current, tabs: current.tabs.map(tab => ({ ...tab, entries: tab.entries.map(entry => {
-            const view = views.current.get(entry);
-            return view ? { ...entry, view } : entry;
-          }) })) };
-          const next = duplicateSourceTab(source, id);
+          const next = duplicateSourceTab(withViews(current), id);
           if (next === current) workspace.notify('Close a source tab to make room for more pages.', 'error');
           return next;
         })}

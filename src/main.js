@@ -3,12 +3,10 @@ import '@fontsource/instrument-serif/latin-400.css';
 import '@fontsource/instrument-serif/latin-400-italic.css';
 import './styles.css';
 import './pages.css';
-import './canvas.css';
 import './motion.css';
 import './themes.css';
 import { icon } from './icons.js';
 import { SPACES, renderPage, pageReference, bindPageActions, addStudioNote, libraryShelf } from './pages.js';
-import { mountCanvas } from './canvas.js';
 import { getAudioState, subscribeAudio, toggleAudio } from './audio.js';
 import { mountAmbient } from './ambient.js';
 import { registerTurboOffline } from './turbo-ai.js';
@@ -679,15 +677,23 @@ function render(resume) {
   </div>${dialogs()}`;
   if (canvas) {
     const all = searchableSpaces(true);
-    disposeCanvas = mountCanvas(app.querySelector('#workspace'), {
-      spaces: all, activeSpaceId: space.id, activeTabId: tab.id, focusCard, notify: showToast,
-      openTab: (spaceId, tabId) => {
-        const sourceId = all.find(item => item.id === spaceId)?.tabs.find(item => item.id === tabId)?.sourceId;
-        if (sourceId) orbitWorkspace.selectSource(sourceId);
-        else selectTab(spaceId, tabId);
-      },
+    const container = app.querySelector('#workspace');
+    // Canvas markup and styles are only needed on this view, so they load now
+    // and stay out of the first visit.
+    void import('./canvas.js').then(({ mountCanvas }) => {
+      if (!canvas || !container.isConnected) return;
+      disposeCanvas = mountCanvas(container, {
+        spaces: all, activeSpaceId: space.id, activeTabId: tab.id, focusCard, notify: showToast,
+        openTab: (spaceId, tabId) => {
+          const sourceId = all.find(item => item.id === spaceId)?.tabs.find(item => item.id === tabId)?.sourceId;
+          if (sourceId) orbitWorkspace.selectSource(sourceId);
+          else selectTab(spaceId, tabId);
+        },
+      });
+      focusCard = undefined;
+    }).catch(() => {
+      if (container.isConnected) showToast('Canvas could not open. Try again.', 'error');
     });
-    focusCard = undefined;
   }
   else renderWorkspace(tab);
   const searchOptions = { spaces: searchableSpaces, choose: chooseIntent, related: orbitWorkspace.related, engine: settings.engine, notify: showToast };

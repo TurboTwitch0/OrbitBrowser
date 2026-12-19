@@ -1,3 +1,4 @@
+import './canvas.css';
 import { canvasToMarkdown } from './note-tools.js';
 
 const STORAGE_KEY = 'orbit-canvas-positions-v1';
