@@ -299,6 +299,17 @@ export function AgentDashboard({
     savedDraft.current = null;
   }
 
+  // Every local answer ends the same way: add the turn, clear the busy state,
+  // clear a sent draft and close the mention menu.
+  function finishLocalTurn({ question, workflow: kind, spaceId, result, fromComposer }) {
+    setTurns(items => [...items, { id: crypto.randomUUID(), question, workflow: kind, spaceId, result, activity: [] }].slice(-MAX_TURNS));
+    setRequest(null);
+    setPartial(null);
+    setNotice('');
+    if (fromComposer) setDraft('');
+    field.current?.close();
+  }
+
   async function submit({ question: value, workflow: requested = workflow, source, previous, fromComposer = false, scope, expandPage = false }) {
     const question = typeof value === 'string' ? value.trim() : '';
     if (!question) return focus();
@@ -308,13 +319,7 @@ export function AgentDashboard({
     if (memoryResult) {
       pending.current?.abort();
       const memoryContext = snapshot();
-      setTurns(items => [...items, { id: crypto.randomUUID(), question, workflow: workflow, spaceId: memoryContext.spaceId,
-        result: memoryResult, activity: [] }].slice(-MAX_TURNS));
-      setRequest(null);
-      setPartial(null);
-      setNotice('');
-      if (fromComposer) setDraft('');
-      field.current?.close();
+      finishLocalTurn({ question, workflow, spaceId: memoryContext.spaceId, result: memoryResult, fromComposer });
       window.dispatchEvent(new Event('orbit-memory-change'));
       return;
     }
@@ -323,13 +328,7 @@ export function AgentDashboard({
     if (localAssistant) {
       pending.current?.abort();
       const recallContext = snapshot();
-      setTurns(items => [...items, { id: crypto.randomUUID(), question, workflow: 'auto', spaceId: recallContext.spaceId,
-        result: localAssistant, activity: [] }].slice(-MAX_TURNS));
-      setRequest(null);
-      setPartial(null);
-      setNotice('');
-      if (fromComposer) setDraft('');
-      field.current?.close();
+      finishLocalTurn({ question, workflow: 'auto', spaceId: recallContext.spaceId, result: localAssistant, fromComposer });
       return;
     }
     // Save the previous answer or plan straight into Notes or Canvas.
@@ -350,13 +349,7 @@ export function AgentDashboard({
         : { kind: 'unavailable', label: place, agent: 'tabs', heading: 'Nothing to save yet', private: true, sources: [],
             text: 'Ask for a plan or answer first, then say “Save that plan to Canvas” or “Save that to Notes”.' };
       const saveContext = snapshot();
-      setTurns(items => [...items, { id: crypto.randomUUID(), question, workflow: 'tabs', spaceId: priorTurn?.spaceId || saveContext.spaceId,
-        result: confirmation, activity: [] }].slice(-MAX_TURNS));
-      setRequest(null);
-      setPartial(null);
-      setNotice('');
-      if (fromComposer) setDraft('');
-      field.current?.close();
+      finishLocalTurn({ question, workflow: 'tabs', spaceId: priorTurn?.spaceId || saveContext.spaceId, result: confirmation, fromComposer });
       if (saved && destination === 'canvas') onWorkspace?.();
       return;
     }

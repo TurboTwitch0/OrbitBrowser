@@ -13,12 +13,21 @@ export function MemoryControl({ notify }) {
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [note, setNote] = useState('');
+  const [confirming, setConfirming] = useState(false);
   const dialog = useRef(null);
+  const opener = useRef(null);
   const importer = useRef(null);
 
   function refresh() {
     setItems(listMemories());
     setEnabled(memoryEnabled());
+  }
+
+  // Closing must give the keyboard back to the button that opened the dialog.
+  function close() {
+    setOpen(false);
+    setConfirming(false);
+    requestAnimationFrame(() => opener.current?.focus());
   }
 
   useEffect(() => {
@@ -28,7 +37,24 @@ export function MemoryControl({ notify }) {
     window.addEventListener('orbit-memory-change', onChange);
     window.addEventListener('storage', onChange);
     dialog.current?.focus();
-    const onKey = event => { if (event.key === 'Escape') setOpen(false); };
+    // A modal dialog keeps the keyboard inside it, and Escape closes it.
+    const onKey = event => {
+      if (event.key === 'Escape') { event.preventDefault(); close(); return; }
+      if (event.key !== 'Tab') return;
+      const box = dialog.current;
+      if (!box) return;
+      const stops = Array.from(box.querySelectorAll('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])'))
+        .filter(node => !node.disabled && node.offsetParent !== null);
+      if (!stops.length) return;
+      const outside = !box.contains(document.activeElement);
+      if (event.shiftKey && (outside || document.activeElement === stops[0])) {
+        event.preventDefault();
+        stops[stops.length - 1].focus();
+      } else if (!event.shiftKey && (outside || document.activeElement === stops[stops.length - 1])) {
+        event.preventDefault();
+        stops[0].focus();
+      }
+    };
     document.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('orbit-memory-change', onChange);
@@ -99,10 +125,17 @@ export function MemoryControl({ notify }) {
     changed();
   }
 
+  // Ask inside the dialog. A browser confirm can be blocked and cannot be
+  // styled or reached by a screen reader in the same way.
   function clearAll() {
     if (!items.length) return;
-    if (typeof window.confirm === 'function' && !window.confirm('Delete all saved memories on this device?')) return;
+    setNote('');
+    setConfirming(true);
+  }
+
+  function deleteAll() {
     clearMemories();
+    setConfirming(false);
     setNote('All memories deleted.');
     changed();
   }
@@ -113,14 +146,14 @@ export function MemoryControl({ notify }) {
   const filtering = Boolean(query.trim()) || typeFilter !== 'all';
 
   return <>
-    <button type="button" className="orbit-memory-open" onClick={() => setOpen(true)} aria-haspopup="dialog">
+    <button type="button" className="orbit-memory-open" onClick={() => setOpen(true)} aria-haspopup="dialog" ref={opener}>
       Memory{items.length ? ' · ' + items.length : ''}
     </button>
-    {open && <div className="orbit-memory-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setOpen(false); }}>
+    {open && <div className="orbit-memory-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
       <section className="orbit-memory" role="dialog" aria-modal="true" aria-label="Memory settings" tabIndex={-1} ref={dialog}>
         <header>
           <div><strong>Memory</strong><small>Stored only in this browser · {stats.total} saved{stats.pinned ? ' · ' + stats.pinned + ' pinned' : ''}</small></div>
-          <button type="button" onClick={() => setOpen(false)} aria-label="Close memory settings">×</button>
+          <button type="button" onClick={close} aria-label="Close memory settings">×</button>
         </header>
         <label className="orbit-memory-toggle">
           <input type="checkbox" checked={enabled} onChange={event => {
@@ -150,6 +183,13 @@ export function MemoryControl({ notify }) {
           </div>
         </div>}
         {note && <p className="orbit-memory-note" role="status">{note}</p>}
+        {confirming && <div className="orbit-memory-confirm" role="group" aria-label="Confirm delete all">
+          <p>Delete all saved memories on this device?</p>
+          <div>
+            <button type="button" onClick={deleteAll}>Delete all memories</button>
+            <button type="button" onClick={() => setConfirming(false)}>Cancel</button>
+          </div>
+        </div>}
         <div className="orbit-memory-list">
           {!items.length && <p className="orbit-memory-empty">No memories yet.</p>}
           {items.length > 0 && !visible.length && <p className="orbit-memory-empty">No memories match this search.</p>}

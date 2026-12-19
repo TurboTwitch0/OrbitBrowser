@@ -463,6 +463,44 @@ test('Turbo AI announces a finished reply and its chat is a keyboard region', as
   assert.equal(await reply.getByRole('heading', { name: 'What Orbit can do' }).count(), 1);
 });
 
+test('the memory dialog keeps the keyboard inside it and gives focus back', async t => {
+  const { page } = await launch(t, '/#orbit-dashboard');
+  const opener = page.locator('.orbit-memory-open');
+  await opener.click();
+  await page.locator('.orbit-memory').waitFor();
+  for (let step = 0; step < 12; step++) {
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('.orbit-memory'))), true,
+      'focus left the dialog at Tab ' + (step + 1));
+  }
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('.orbit-memory'))), true, 'Shift+Tab left the dialog');
+  await page.keyboard.press('Escape');
+  await page.locator('.orbit-memory').waitFor({ state: 'detached' });
+  assert.equal(await opener.evaluate(node => node === document.activeElement), true, 'focus must return to the Memory button');
+});
+
+test('delete all memories asks inside the dialog and Cancel keeps them', async t => {
+  const { page } = await launch(t, '/#orbit-dashboard');
+  await page.locator('.orbit-memory-open').click();
+  await page.locator('.orbit-memory').waitFor();
+  const field = page.getByRole('textbox', { name: 'New memory' });
+  if (!await field.count()) await page.locator('.orbit-memory-toggle input').check();
+  await field.fill('I prefer short answers');
+  await page.locator('.orbit-memory-add').getByRole('button', { name: 'Add' }).click();
+  await page.getByText('I prefer short answers').waitFor();
+  await page.getByRole('button', { name: 'Delete all' }).click();
+  const confirm = page.locator('.orbit-memory-confirm');
+  await confirm.waitFor();
+  assert.match(await confirm.innerText(), /Delete all saved memories on this device\?/);
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await page.locator('.orbit-memory-confirm').count(), 0);
+  assert.equal(await page.getByText('I prefer short answers').count(), 1, 'Cancel must keep the memory');
+  await page.getByRole('button', { name: 'Delete all' }).click();
+  await page.locator('.orbit-memory-confirm').getByRole('button', { name: 'Delete all memories' }).click();
+  await page.getByText('No memories yet.').waitFor();
+});
+
 test('the open dashboard skip link reaches the question box', async t => {
   const { page } = await launch(t, '/#orbit-dashboard');
   await page.locator('#orbit-dashboard-query').waitFor();
