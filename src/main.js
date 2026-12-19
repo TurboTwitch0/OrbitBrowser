@@ -507,6 +507,7 @@ function dashboard(space) {
       <div class="hero-copy">
         <div class="hero-date"><span></span>${space.id !== 'home' ? escape(space.label) + ' · ' : ''}<time datetime="${dateKey}">${escape(date)}</time></div>
         <h1>${title}</h1>
+        <p class="hero-purpose">Search the web, ask about a page, and keep your notes and study progress in one place.</p>
         ${searchBox({ hero: true })}
         <div class="hero-turbo-actions">
           <button type="button" id="open-turbo" class="hero-turbo" data-tab="turboagents" data-tab-space="home">${icon('sparkles', 16)} Open TurboAgents ${icon('diagonal', 14)}</button>

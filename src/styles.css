@@ -148,6 +148,7 @@ kbd { padding: 2px 5px; border: 1px solid #373747; border-radius: 4px; font: 10p
 .hero-date { display: flex; align-items: center; gap: 9px; color: #ebe0da; font-size: 11px; letter-spacing: .14em; font-weight: 620; text-transform: uppercase; }
 .hero-date > span { background: var(--accent); box-shadow: 0 0 10px #ff8556aa; width: 7px; height: 7px; border-radius: 50%; }
 .hero h1 { margin: 13px 0 25px; max-width: 900px; color: #fff5e9; font-family: var(--font-display); font-weight: 400; font-size: clamp(64px, 7.4vw, 132px); letter-spacing: -.03em; line-height: .94; overflow-wrap: anywhere; }
+.hero-purpose { max-width: 48ch; margin: -12px 0 20px; color: #e9ded8cc; font-size: clamp(13px, 1.05vw, 15px); line-height: 1.5; }
 .hero-search { display: flex; align-items: center; gap: 12px; width: min(335px, 100%); padding: 6px 6px 6px 12px; border-radius: 9px; color: #f0e7e3; border: 1px solid #57404d; background: #1b1722c7; backdrop-filter: blur(14px); text-align: left; font-size: 12px; }
 .hero-search:hover { border-color: #aa6a56; }
 .hero-search > svg { color: #c1a6ae; }
