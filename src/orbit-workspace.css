@@ -171,7 +171,7 @@
 .orbit-send:disabled { opacity: .57; }
 .orbit-send:enabled:hover { background: #ffd0b8; }
 .orbit-agent-privacy { margin: 5px 2px 0; color: var(--agent-muted); font-size: .66rem; line-height: 1.3; }
-.orbit-agent-not-saved { margin: 6px 0 0; color: var(--agent-muted); font-size: .7rem; line-height: 1.3; }
+.orbit-agent-not-saved { margin: 0 0 10px; color: var(--agent-muted); font-size: .72rem; line-height: 1.3; }
 .orbit-visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 
 .orbit-agent-brand small { margin-left: 6px; padding: 2px 0 2px 12px; border-left: 1px solid var(--agent-border); color: #d7c4d7; font-size: 12px; }

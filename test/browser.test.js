@@ -432,8 +432,15 @@ test('the announcement speaks plain words and a private answer says it is not sa
   assert.doesNotMatch(spoken, /[*#|_`~]/, 'announcement must not read Markdown punctuation: ' + spoken);
   assert.match(spoken, /Ask about your workspace/);
   assert.ok(spoken.length <= 'Answer ready. '.length + 160);
-  await page.locator('.orbit-agent-not-saved').waitFor();
-  assert.equal((await page.locator('.orbit-agent-not-saved').textContent()).trim(), 'Not saved on this device.');
+  const note = page.locator('.orbit-agent-not-saved');
+  await note.waitFor();
+  assert.match(await note.textContent(), /^Not saved on this device\. It clears when you reload\.$/);
+  // The note must sit above the answer, so a long answer cannot hide it.
+  const above = await note.evaluate(element => {
+    const answer = element.nextElementSibling;
+    return Boolean(answer) && element.getBoundingClientRect().bottom <= answer.getBoundingClientRect().top + 1;
+  });
+  assert.equal(above, true, 'expected the note above the answer');
 });
 
 test('typing a long draft does not write storage on every key', async t => {

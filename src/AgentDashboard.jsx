@@ -519,6 +519,7 @@ export function AgentDashboard({
         </div>}
         {turns.map(turn => <article key={turn.id} data-turn={turn.id} className="orbit-agent-turn">
           <p className="orbit-agent-question">{turn.question}</p>
+          {turn.result.private && <p className="orbit-agent-not-saved">Not saved on this device. It clears when you reload.</p>}
           {Array.isArray(turn.activity) && turn.activity.length > 1 && <details className="orbit-agent-activity">
             <summary>{turn.activity.length} steps completed</summary>
             <ol>{turn.activity.map((step, i) => <li key={i}>{String(step)}</li>)}</ol>
@@ -540,7 +541,6 @@ export function AgentDashboard({
               onRetry={() => submit({ question: turn.question, workflow: turn.workflow, source: turn.retrySource,
                 scope: turn.retryScope, previous: turns.find(item => item.id === turn.retryFrom) || null })} />
           </AnswerBoundary>
-          {turn.result.private && <p className="orbit-agent-not-saved">Not saved on this device.</p>}
         </article>)}
         {request && <article className="orbit-agent-turn" aria-busy="true">
           <p className="orbit-agent-question">{request.question}</p>
