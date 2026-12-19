@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
@@ -1528,4 +1529,38 @@ test('review sessions quiz saved due and missed questions with sources', async t
   await exam.locator('.or-drill-choices button').first().waitFor();
   assert.ok(await exam.locator('.or-drill-choices button').count() >= 3);
   assert.match(await exam.locator('.or-drill').innerText(), /RECALL · 1 OF 3/i);
+});
+
+test('dashboard exports the chat as Markdown and clears it only after confirmation', async t => {
+  const { page, button } = await launch(t, '/#orbit-dashboard');
+  await page.evaluate(() => localStorage.setItem('orbit.agent-workspace.v1', JSON.stringify({
+    browse: 'auto', draft: '', workflow: 'auto', turns: [{
+      id: 'turn-export', question: 'Explain photosynthesis', workflow: 'auto', spaceId: 'study',
+      result: { kind: 'digest', label: 'Turbo AI', text: 'Plants convert light energy into chemical energy.', sources: [
+        { id: 'wikipedia:1', title: 'Photosynthesis', url: 'https://en.wikipedia.org/?curid=1', excerpt: 'Plants absorb light.' },
+      ] },
+    }],
+  })));
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await page.locator('.orbit-agent-turn').waitFor();
+  const downloadPromise = page.waitForEvent('download');
+  await button('Export chat').click();
+  const download = await downloadPromise;
+  assert.match(download.suggestedFilename(), /^orbit-chat-\d{4}-\d{2}-\d{2}\.md$/);
+  const text = await readFile(await download.path(), 'utf8');
+  assert.match(text, /# Orbit chat/);
+  assert.match(text, /## 1\. Explain photosynthesis/);
+  assert.match(text, /Plants convert light energy into chemical energy\./);
+  assert.match(text, /- \[Photosynthesis\]\(https:\/\/en\.wikipedia\.org\/\?curid=1\)/);
+
+  page.once('dialog', dialog => dialog.dismiss());
+  await button('Clear chat').click();
+  assert.equal(await page.locator('.orbit-agent-turn').count(), 1);
+  page.once('dialog', dialog => dialog.accept());
+  await button('Clear chat').click();
+  await page.waitForFunction(() => !document.querySelector('.orbit-agent-turn'));
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('orbit.agent-workspace.v1') || '{}').turns?.length === 0);
+  assert.equal(await page.getByRole('button', { name: 'Export chat' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Clear chat' }).count(), 0);
 });

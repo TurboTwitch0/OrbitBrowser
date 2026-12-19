@@ -6,6 +6,7 @@ import { memoryCommandAnswer, assistantMemoryPrompt } from './memory.js';
 import { recallAnswer } from './recall.js';
 import { studyCoachAnswer } from './study-coach.js';
 import { reviewSession } from './review-session.js';
+import { chatFileName, chatTranscript } from './chat-export.js';
 import { agentById, chooseWorkflow, rememberSearch } from './intent.js';
 import { bindSearchField } from './search-field.js';
 import { createTurboLite, getTurboLiteOfflineStatus, TURBO_LITE_MODEL_DOWNLOAD_MB } from './turbo-lite.js';
@@ -416,6 +417,36 @@ export function AgentDashboard({
     setBrowse(next);
     setNotice('');
   }
+  function exportChat() {
+    const text = chatTranscript(turns);
+    if (!text) return;
+    try {
+      const blob = new Blob([text], { type: 'text/markdown' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = chatFileName();
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      notify?.('Chat exported as Markdown.');
+    } catch {
+      notify?.('Could not export this chat in this browser.', 'error');
+    }
+  }
+  function clearChat() {
+    if (!turns.length) return;
+    if (typeof window.confirm === 'function' && !window.confirm('Clear this chat? Saved notes and Canvas cards stay.')) return;
+    pending.current?.abort();
+    setTurns([]);
+    setPartial(null);
+    setRequest(null);
+    setDraft('');
+    setNotice('');
+    field.current?.close();
+    requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+  }
 
   return <section className="orbit-agent-shell" id="orbit-dashboard" hidden={!active} aria-label="Orbit AI Dashboard">
     <header className="orbit-agent-header">
@@ -424,6 +455,10 @@ export function AgentDashboard({
       <div className="orbit-agent-navigation">
         <MeaningControl state={meaning} browse={browse} active={active} />
         <MemoryControl notify={notify} />
+        {turns.length > 0 && <>
+          <button type="button" onClick={exportChat} disabled={Boolean(request)}>Export chat</button>
+          <button type="button" onClick={clearChat} disabled={Boolean(request)}>Clear chat</button>
+        </>}
         {hasSession && <button type="button" onClick={onReopen}>Resume browser</button>}
         <button type="button" onClick={() => { anchor.current = position(); onWorkspace(); }}>Workspaces</button>
       </div>
