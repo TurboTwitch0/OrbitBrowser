@@ -13,6 +13,7 @@ import { helpAnswer } from './help.js';
 import { highlightQuiz, highlightRecallAnswer } from './highlight-recall.js';
 import { noteQuiz } from './note-quiz.js';
 import { chatFileName, chatTranscript } from './chat-export.js';
+import { spokenText } from './plain-text.js';
 import { agentById, chooseWorkflow, rememberSearch } from './intent.js';
 import { bindSearchField } from './search-field.js';
 import { createTurboLite, getTurboLiteOfflineStatus, TURBO_LITE_MODEL_DOWNLOAD_MB } from './turbo-lite.js';
@@ -132,8 +133,8 @@ export function AgentDashboard({
     const last = turns.at(-1);
     if (!last || last.id === spoken.current) return;
     spoken.current = last.id;
-    const text = String(last.result?.text || last.result?.heading || '').replace(/\s+/g, ' ').trim();
-    setAnnounce('Answer ready.' + (text ? ' ' + text.slice(0, 160) : ''));
+    const text = spokenText(last.result?.text, 160) || spokenText(last.result?.heading, 160);
+    setAnnounce('Answer ready.' + (text ? ' ' + text : ''));
   }, [turns]);
   useEffect(() => {
     if (!active) {
@@ -539,6 +540,7 @@ export function AgentDashboard({
               onRetry={() => submit({ question: turn.question, workflow: turn.workflow, source: turn.retrySource,
                 scope: turn.retryScope, previous: turns.find(item => item.id === turn.retryFrom) || null })} />
           </AnswerBoundary>
+          {turn.result.private && <p className="orbit-agent-not-saved">Not saved on this device.</p>}
         </article>)}
         {request && <article className="orbit-agent-turn" aria-busy="true">
           <p className="orbit-agent-question">{request.question}</p>

@@ -423,6 +423,19 @@ test('the conversation scrolls from the keyboard and announces a finished answer
   await page.waitForFunction(() => document.querySelector('.orbit-agent-scroll').scrollTop > 0);
 });
 
+test('the announcement speaks plain words and a private answer says it is not saved', async t => {
+  const { page, enter } = await launch(t, '/#orbit-dashboard');
+  await enter('#orbit-dashboard-query', 'What can you do?');
+  const live = page.locator('#orbit-agent-announcement');
+  await page.waitForFunction(() => /^Answer ready\. What Orbit can do/.test(document.querySelector('#orbit-agent-announcement')?.textContent || ''));
+  const spoken = await live.textContent();
+  assert.doesNotMatch(spoken, /[*#|_`~]/, 'announcement must not read Markdown punctuation: ' + spoken);
+  assert.match(spoken, /Ask about your workspace/);
+  assert.ok(spoken.length <= 'Answer ready. '.length + 160);
+  await page.locator('.orbit-agent-not-saved').waitFor();
+  assert.equal((await page.locator('.orbit-agent-not-saved').textContent()).trim(), 'Not saved on this device.');
+});
+
 test('typing a long draft does not write storage on every key', async t => {
   const { page } = await launch(t, '/#orbit-dashboard', { init: () => {
     window.__draftWrites = 0;
