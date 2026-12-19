@@ -20,6 +20,7 @@ export function App({ workspace, bridge }) {
   // Calls to the dashboard handle wait here until its chunk has loaded.
   const pendingCalls = useRef([]);
   const readyWaiters = useRef([]);
+  const skipPending = useRef(false);
   const [dock, renderDock] = useState(() => restoreDock(read(DOCK_STORAGE, null)));
   const dockRef = useRef(dock);
   const pages = useRef(new Map());
@@ -188,6 +189,11 @@ export function App({ workspace, bridge }) {
     const waiters = readyWaiters.current;
     readyWaiters.current = [];
     for (const waiter of waiters) waiter();
+    // A skip link pressed before the chunk loaded moves focus once it exists.
+    if (skipPending.current) {
+      skipPending.current = false;
+      requestAnimationFrame(() => document.getElementById('orbit-dashboard-query')?.focus());
+    }
   }, []);
 
   // The on-device ranker lives in the AI chunk. Search by meaning asks before
@@ -350,7 +356,9 @@ export function App({ workspace, bridge }) {
       {/* The shell skip link sits in the hidden page, so the open dashboard needs its own. */}
       {dashboard && <a className="skip-link" href="#orbit-dashboard" onClick={event => {
         event.preventDefault();
-        document.getElementById('orbit-dashboard-query')?.focus();
+        const box = document.getElementById('orbit-dashboard-query');
+        if (box) box.focus();
+        else skipPending.current = true;
       }}>Skip to the question box</a>}
       <div className="orbit-legacy" id="app" hidden={dashboard} />
       {!dashboard && hasSession && <button type="button" className="orbit-return-source" onClick={reopen}>Resume browser</button>}

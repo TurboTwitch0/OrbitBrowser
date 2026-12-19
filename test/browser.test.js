@@ -474,6 +474,45 @@ test('the start page loads the AI chunk only after the visitor shows interest', 
   assert.equal(requested.length >= 1, true, 'a hover on Ask Turbo AI must start the download');
 });
 
+test('a second local answer scrolls into view', async t => {
+  const { page, enter } = await launch(t, '/#orbit-dashboard');
+  await enter('#orbit-dashboard-query', 'What can you do?');
+  await page.locator('.orbit-agent-turn').first().waitFor();
+  await enter('#orbit-dashboard-query', 'Show my study progress');
+  await page.waitForFunction(() => document.querySelectorAll('.orbit-agent-turn').length === 2);
+  const onScreen = await page.evaluate(() => {
+    const scroll = document.querySelector('.orbit-agent-scroll').getBoundingClientRect();
+    const questions = document.querySelectorAll('.orbit-agent-question');
+    const last = questions[questions.length - 1].getBoundingClientRect();
+    return { top: last.top - scroll.top, bottom: scroll.bottom - last.bottom };
+  });
+  assert.equal(onScreen.top >= -1 && onScreen.bottom >= -1, true, 'the newest question must be in view: ' + JSON.stringify(onScreen));
+});
+
+test('the Turbo chat answers an instant question without a model', async t => {
+  const { page, enter } = await launch(t, '/#turbo-ai');
+  await enter('#turbo-input', '255 to hex');
+  const reply = page.locator('.turbo-message[data-role="assistant"]').last();
+  await reply.waitFor();
+  assert.match(await reply.innerText(), /0xFF/i);
+  assert.equal(await page.getByText(/Load the local model first/).count(), 0);
+});
+
+test('the dashboard skip link works while the AI chunk is still loading', async t => {
+  const { page } = await launch(t, '/#orbit-dashboard');
+  await page.route('**/AgentDashboard.jsx*', async route => {
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    await route.continue();
+  });
+  await page.reload();
+  const link = page.locator('.skip-link').first();
+  await link.waitFor();
+  await link.focus();
+  await page.keyboard.press('Enter');
+  await page.locator('#orbit-dashboard-query').waitFor({ timeout: 20000 });
+  await page.waitForFunction(() => document.activeElement?.id === 'orbit-dashboard-query', null, { timeout: 20000 });
+});
+
 test('search by meaning loads its ranker on a fresh page', async t => {
   const { page } = await launch(t, '/', { init: () => { localStorage.setItem('orbit.search-by-meaning.v1', 'true'); } });
   assert.equal(await page.locator('.orbit-agent-shell').count(), 0);

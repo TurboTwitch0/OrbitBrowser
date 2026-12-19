@@ -32,6 +32,7 @@ import { renderTurboComputer, bindTurboComputer } from './turbo-computer.js';
 import { saveTurboFolderNote } from './turbo-files.js';
 import { parseAnswerStyle, renderMarkdown, searchThreads } from './turbo-chat-tools.js';
 import { spokenText } from './plain-text.js';
+import { instantPreview } from './instant.js';
 
 const TURBO_APPS = [...UNIVERSE_APPS, ...TURBO_AI_DESTINATIONS, ...EXTERNAL_APPS];
 const LOCAL = 'local';
@@ -733,6 +734,16 @@ export function mountTurbo(root, {
     return first.toLowerCase() === heading.toLowerCase() ? text : `## ${heading}\n\n${text}`;
   }
 
+  // This chat's own help text lists sums, units, hex and dates, so they must
+  // answer here too. The dashboard already renders the same previews.
+  function instantText(answer) {
+    if (!answer) return '';
+    if (typeof answer === 'string') return answer;
+    if (answer.kind === 'definition') return `## ${answer.value}\n\n${answer.detail}`;
+    if (answer.value === undefined) return '';
+    return `## ${answer.label || 'Answer'}\n\n${answer.value}${answer.detail ? '\n\n' + answer.detail : ''}`;
+  }
+
   function announceAnswer(text) {
     const line = query('#turbo-answer-announcement');
     const spoken = spokenText(text, 160);
@@ -1178,6 +1189,7 @@ export function mountTurbo(root, {
     }
     const mode = needsModel(currentAgent) ? provider() : LOCAL;
     const calculation = currentAgent === 'general' && mode === LOCAL && !activeThread?.private ? answerTurboCalculation(text) : null;
+    const instant = !calculation && currentAgent === 'general' && !activeThread?.private ? instantText(instantPreview(text).answer) : '';
     const help = currentAgent === 'general' && !activeThread?.private ? helpAnswer(text) ?? highlightRecallAnswer(text) ?? noteQuizChatAnswer(text) ?? highlightQuizChatAnswer(text) : null;
     const localAssistant = help ?? (currentAgent === 'general' && mode === LOCAL && !activeThread?.private && calculation === null
       ? memoryCommandAnswer(text) ?? recallAnswer(text) ?? reviewChatAnswer(text) ?? explainMistakeChatAnswer(text) ??
@@ -1186,7 +1198,7 @@ export function mountTurbo(root, {
       notify('Connect to the internet to search. Your question is still here.', 'error');
       return;
     }
-    if (needsModel(currentAgent) && mode === LOCAL && modelStatus !== 'ready' && calculation === null && !localAssistant) {
+    if (needsModel(currentAgent) && mode === LOCAL && modelStatus !== 'ready' && calculation === null && !instant && !localAssistant) {
       notify('Load the local model first. Your draft is still here.', 'error');
       if (!query('#turbo-load-model').disabled) query('#turbo-load-model').focus();
       return;
@@ -1211,6 +1223,14 @@ export function mountTurbo(root, {
       saveMessage(item, { role: 'user', text }, { role: 'assistant', text: calculation });
       render();
       announceAnswer(calculation);
+      input.focus();
+      return;
+    }
+    if (instant) {
+      rememberDraft('', previousDraftKey);
+      saveMessage(item, { role: 'user', text }, { role: 'assistant', text: instant });
+      render();
+      announceAnswer(instant);
       input.focus();
       return;
     }

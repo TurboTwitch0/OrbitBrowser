@@ -254,7 +254,7 @@ export function AgentDashboard({
 
   async function answerLocal(question, { signal, agent }, workspace, label) {
     if (!model.current?.modelId) {
-      if (!modelCached) throw new Error('This question needs the on-device model. Choose Browse Web → Off and load it to continue.');
+      if (!modelCached) throw new Error('This question needs the on-device model. Load it below to continue.');
       await loadLocal(signal);
     }
     const mode = agent === 'study' ? 'study' : agent === 'stocks' ? 'business' : agent === 'build' ? 'build' : 'general';
@@ -309,6 +309,8 @@ export function AgentDashboard({
     setNotice('');
     if (fromComposer) setDraft('');
     field.current?.close();
+    // A saved reading place would hide this new answer below the fold.
+    anchor.current = null;
   }
 
   async function submit({ question: value, workflow: requested = workflow, source, previous, fromComposer = false, scope, expandPage = false }) {
