@@ -1732,3 +1732,27 @@ test('Ask Turbo AI recalls saved Reader highlights and notes on this device', as
   assert.match(await all.innerText(), /Cells need energy/);
   assert.deepEqual(calls, []);
 });
+
+test('Ask Turbo AI builds an interactive quiz from saved Reader highlights', async t => {
+  const { page, calls, enter } = await launch(t, '/#orbit-dashboard');
+  await page.evaluate(() => localStorage.setItem('orbit.reader-highlights.v1', JSON.stringify([
+    { id: 'hl-33333333-3333-3333-3333-333333333333', url: 'https://example.com/', title: 'Example', quote: 'The next section is about the atmosphere.', note: 'Review for quiz', createdAt: 1 },
+    { id: 'hl-44444444-4444-4444-4444-444444444444', url: 'https://example.org/cells', title: 'Cell guide', quote: 'Cells need energy to grow.', note: '', createdAt: 2 },
+  ])));
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await enter('#orbit-dashboard-query', 'Quiz me on my highlights about atmosphere');
+  const turn = page.locator('.orbit-agent-turn').last();
+  await turn.locator('.or-drill').waitFor();
+  assert.match(await turn.locator('.or-drill header').innerText(), /1 OF 1/i);
+  assert.match(await turn.locator('.or-drill-question').innerText(), /The next section is about the ____\./);
+  await turn.locator('input[aria-label="Missing word or number"]').fill('atmosphere');
+  await turn.locator('input[aria-label="Missing word or number"]').press('Enter');
+  assert.match(await turn.locator('.or-drill-actions [role=status]').innerText(), /Correct/);
+  assert.match(await turn.locator('.or-drill-context').innerText(), /The next section is about the atmosphere\./);
+  await turn.locator('input[aria-label="Missing word or number"]').press('Enter');
+  await turn.locator('.or-drill-complete').waitFor();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.study-progress.v1')).subjects['highlights-atmosphere']?.attempts);
+  assert.equal(saved, 1);
+  assert.deepEqual(calls, []);
+});

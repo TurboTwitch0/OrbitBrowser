@@ -19,7 +19,7 @@ import { memoryCommandAnswer, assistantMemoryPrompt } from './memory.js';
 import { recallAnswer } from './recall.js';
 import { studyCoachAnswer } from './study-coach.js';
 import { helpAnswer } from './help.js';
-import { highlightRecallAnswer } from './highlight-recall.js';
+import { highlightQuizChatAnswer, highlightRecallAnswer } from './highlight-recall.js';
 import { reviewChatAnswer } from './review-session.js';
 import { threadFileName, threadTranscript } from './chat-export.js';
 import { planTurboAction, planTurboComputerAction } from './turbo-actions.js';
@@ -1153,7 +1153,7 @@ export function mountTurbo(root, {
     }
     const mode = needsModel(currentAgent) ? provider() : LOCAL;
     const calculation = currentAgent === 'general' && mode === LOCAL && !activeThread?.private ? answerTurboCalculation(text) : null;
-    const help = currentAgent === 'general' && !activeThread?.private ? helpAnswer(text) ?? highlightRecallAnswer(text) : null;
+    const help = currentAgent === 'general' && !activeThread?.private ? helpAnswer(text) ?? highlightRecallAnswer(text) ?? highlightQuizChatAnswer(text) : null;
     const localAssistant = help ?? (currentAgent === 'general' && mode === LOCAL && !activeThread?.private && calculation === null
       ? memoryCommandAnswer(text) ?? recallAnswer(text) ?? reviewChatAnswer(text) ?? studyCoachAnswer(text) : null);
     if (currentAgent === SEARCH && !navigator.onLine) {
