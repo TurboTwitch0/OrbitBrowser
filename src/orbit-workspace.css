@@ -89,6 +89,7 @@
 }
 .orbit-agent-navigation button:hover, .orbit-agent-model button:hover { background: #d1a9e42c; }
 .orbit-agent-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-width: thin; }
+.orbit-agent-scroll:focus-visible { outline: 2px solid #ffa67f; outline-offset: -2px; }
 .orbit-agent-content { width: min(100%, 790px); margin: 0 auto; padding: clamp(11px, 3cqw, 24px); }
 .orbit-agent-welcome { padding: clamp(10px, 6dvh, 74px) 0 10px; }
 .orbit-agent-welcome h1 {

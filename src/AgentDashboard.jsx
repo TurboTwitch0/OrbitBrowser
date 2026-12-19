@@ -96,10 +96,45 @@ export function AgentDashboard({
   // The dashboard can load after the page. Replay early calls to its handle.
   useEffect(() => { onReady?.(); }, [onReady]);
 
-  useEffect(() => {
+  // A long transcript makes the saved record large, so typing must not write it
+  // on every key. The draft goes in after a short pause and on leaving the page.
+  const latest = useRef({});
+  latest.current = { browse, draft, workflow, turns, pageScope };
+  const draftTimer = useRef(null);
+  function storeDashboard() {
+    clearTimeout(draftTimer.current);
+    draftTimer.current = null;
+    const { browse, draft, workflow, turns, pageScope } = latest.current;
     const composer = pageScope ? savedDraft.current : { draft, workflow };
     save(DASHBOARD_STORAGE, { browse, ...composer, turns: turns.filter(turn => !turn.result.private) });
-  }, [browse, draft, workflow, turns, pageScope]);
+  }
+  useEffect(() => { storeDashboard(); }, [browse, workflow, turns, pageScope]);
+  useEffect(() => {
+    clearTimeout(draftTimer.current);
+    draftTimer.current = setTimeout(storeDashboard, 300);
+    return () => clearTimeout(draftTimer.current);
+  }, [draft]);
+  useEffect(() => {
+    window.addEventListener('pagehide', storeDashboard);
+    window.addEventListener('blur', storeDashboard);
+    return () => {
+      window.removeEventListener('pagehide', storeDashboard);
+      window.removeEventListener('blur', storeDashboard);
+      storeDashboard();
+    };
+  }, []);
+
+  // Tell a screen reader that a new answer is ready. The transcript itself must
+  // not be a live region: streamed chunks would be read one at a time.
+  const [announce, setAnnounce] = useState('');
+  const spoken = useRef(saved.turns.at(-1)?.id || '');
+  useEffect(() => {
+    const last = turns.at(-1);
+    if (!last || last.id === spoken.current) return;
+    spoken.current = last.id;
+    const text = String(last.result?.text || last.result?.heading || '').replace(/\s+/g, ' ').trim();
+    setAnnounce('Answer ready.' + (text ? ' ' + text.slice(0, 160) : ''));
+  }, [turns]);
   useEffect(() => {
     if (!active) {
       pending.current?.abort();
@@ -472,7 +507,7 @@ export function AgentDashboard({
         <button type="button" onClick={() => { anchor.current = position(); onWorkspace(); }}>Workspaces</button>
       </div>
     </header>
-    <div ref={transcript} className="orbit-agent-scroll" aria-label="Agent conversation">
+    <div ref={transcript} className="orbit-agent-scroll" role="region" tabIndex={0} aria-label="Agent conversation">
       <div className="orbit-agent-content">
         {!turns.length && !request && !pageScope && <div className="orbit-agent-welcome">
           <h1>{workflow === 'research' ? 'Search with sources' : 'Ask Turbo AI'}</h1>
@@ -523,6 +558,7 @@ export function AgentDashboard({
       </div>
     </div>
     <div className="orbit-agent-footer">
+      <p id="orbit-agent-announcement" className="orbit-visually-hidden" role="status" aria-live="polite" aria-atomic="true">{announce}</p>
       {notice && <p className="orbit-agent-notice" role="status">{notice}</p>}
       {browse === 'off' && <div className="orbit-agent-model">
         <span>{modelStatus === 'ready' ? 'On-device AI is ready' : modelStatus === 'loading' ? progress || 'Loading on-device AI…' : 'On-device model · ' + TURBO_LITE_MODEL_DOWNLOAD_MB + ' MB on first use'}</span>

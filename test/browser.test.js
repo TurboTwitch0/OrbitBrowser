@@ -398,6 +398,48 @@ test('wider searches use the chosen provider in Orbit, with an explicit device l
   assert.equal(new URL(page.url()).origin, origin);
 });
 
+test('the conversation scrolls from the keyboard and announces a finished answer', async t => {
+  const { page, enter } = await launch(t, '/#orbit-dashboard');
+  const transcript = page.locator('.orbit-agent-scroll');
+  assert.equal(await transcript.getAttribute('role'), 'region');
+  assert.equal(await transcript.getAttribute('tabindex'), '0');
+  assert.equal(await transcript.getAttribute('aria-live'), null);
+  await enter('#orbit-dashboard-query', 'Summarize my open tabs');
+  await page.locator('.or-workspace').waitFor();
+  const live = page.locator('#orbit-agent-announcement');
+  assert.equal(await live.getAttribute('role'), 'status');
+  assert.equal(await live.getAttribute('aria-live'), 'polite');
+  assert.match(await live.textContent(), /^Answer ready\./);
+  for (let i = 0; i < 3 && await transcript.evaluate(panel => panel.scrollHeight <= panel.clientHeight); i++) {
+    await enter('#orbit-dashboard-query', '@Study Photosynthesis');
+    await page.locator('.or-kind-study').last().waitFor();
+  }
+  assert.equal(await transcript.evaluate(panel => panel.scrollHeight > panel.clientHeight), true);
+  await transcript.focus();
+  assert.equal(await transcript.evaluate(panel => panel === document.activeElement), true);
+  await page.keyboard.press('Home');
+  await page.waitForFunction(() => document.querySelector('.orbit-agent-scroll').scrollTop === 0);
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => document.querySelector('.orbit-agent-scroll').scrollTop > 0);
+});
+
+test('typing a long draft does not write storage on every key', async t => {
+  const { page } = await launch(t, '/#orbit-dashboard', { init: () => {
+    window.__draftWrites = 0;
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'orbit.agent-workspace.v1') window.__draftWrites += 1;
+      return setItem.call(this, key, value);
+    };
+  } });
+  const typed = 'Please compare the atmosphere of Earth and Mars in a short table for me';
+  await page.locator('#orbit-dashboard-query').pressSequentially(typed, { delay: 5 });
+  const writes = await page.evaluate(() => window.__draftWrites);
+  assert.ok(writes <= 3, 'expected at most 3 writes while typing, saw ' + writes);
+  await page.waitForFunction(expected =>
+    JSON.parse(localStorage.getItem('orbit.agent-workspace.v1') || '{}').draft === expected, typed);
+});
+
 test('reflow keeps the latest answer on screen and releases the scroll position for manual reading', async t => {
   const { page, enter } = await launch(t, '/#orbit-dashboard', { reducedMotion: 'no-preference' });
   await enter('#orbit-dashboard-query', 'Summarize my open tabs');
