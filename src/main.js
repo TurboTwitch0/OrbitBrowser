@@ -13,6 +13,7 @@ import { getAudioState, subscribeAudio, toggleAudio } from './audio.js';
 import { mountAmbient } from './ambient.js';
 import { registerTurboOffline } from './turbo-ai.js';
 import { read, save, objectFromStorage, parseWebAddress, publicAddress } from './state.js';
+import { clearStudyProgress } from './study-progress.js';
 import { mountOrbitApp } from './App.jsx';
 import { bindSearchField, searchBox } from './search-field.js';
 import { rememberSearch } from './intent.js';
@@ -447,6 +448,7 @@ function dialogs() {
         <li><span><kbd>@</kbd></span><em>Mention an agent in Turbo AI</em></li>
       </ul></details>
       <div class="settings-backup"><span>Notes backup</span><div><button type="button" class="utility-button" id="export-notes">Export notes</button><button type="button" class="utility-button" id="import-notes">Import notes</button></div><input id="import-notes-file" type="file" accept=".json,application/json" hidden aria-label="Import notes file"><p id="notes-backup-status" class="dialog-copy" role="status"></p></div>
+      <div class="settings-backup"><span>Study progress</span><div><button type="button" class="utility-button" id="clear-study-progress">Reset study progress</button></div><p id="study-progress-status" class="dialog-copy" role="status"></p></div>
       <button type="submit" class="primary-button">Save settings</button>
     </form>
   </dialog>
@@ -901,6 +903,16 @@ async function importNotesFile(file) {
   showToast('Imported ' + result.added.length + (result.added.length === 1 ? ' note' : ' notes') + (result.skipped ? ' · skipped ' + result.skipped : '') + '.');
 }
 
+function resetStudyProgress() {
+  const status = app.querySelector('#study-progress-status');
+  if (!window.confirm('Reset all saved quiz progress on this device? Notes, highlights and chats stay.')) return;
+  if (!clearStudyProgress()) {
+    if (status) status.textContent = 'This browser could not reset study progress.';
+    return;
+  }
+  if (status) status.textContent = 'Study progress was reset.';
+}
+
 function openCommand() {
   if (app.querySelector('dialog[open]')) return;
   headerSearch.focus();
@@ -1051,6 +1063,7 @@ app.addEventListener('click', async event => {
   else if (control.id === 'add-note') openNoteDialog();
   else if (control.id === 'export-notes') exportNotesFile();
   else if (control.id === 'import-notes') app.querySelector('#import-notes-file')?.click();
+  else if (control.id === 'clear-study-progress') resetStudyProgress();
   else if (control.id === 'add-link') openLinkEditor();
   else if (control.id === 'edit-link') openLinkEditor(currentTab());
   else if (control.id === 'remove-link') openDialog('#remove-link-dialog');

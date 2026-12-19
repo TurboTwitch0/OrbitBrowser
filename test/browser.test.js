@@ -1491,6 +1491,31 @@ test('study notes offer a multiple-choice exam with real options and a typed fal
   assert.match(await typedExam.locator('.or-drill').innerText(), /RECALL · 1 OF/i);
 });
 
+test('settings can reset saved study progress after confirmation', async t => {
+  const { page } = await launch(t);
+  await page.evaluate(() => localStorage.setItem('orbit.study-progress.v1', JSON.stringify({
+    version: 1, attempts: 2, correct: 1, days: [],
+    subjects: { photosynthesis: { subject: 'Photosynthesis', attempts: 2, correct: 1, updated: 1, questions: {
+      a: { question: 'Fill in the blank · Plants absorb ____.', answer: 'light', attempts: 1, correct: 0, wrong: 1, interval: 0, streak: 0, due: 1, lastSeen: 1 },
+    } } },
+  })));
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await page.locator('#settings-toggle').click();
+  const reset = page.locator('#clear-study-progress');
+  await reset.scrollIntoViewIfNeeded();
+  page.once('dialog', dialog => dialog.dismiss());
+  await reset.click();
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.study-progress.v1')).attempts), 2);
+  page.once('dialog', dialog => dialog.accept());
+  await reset.click();
+  await page.locator('#study-progress-status').getByText('Study progress was reset.').waitFor();
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.study-progress.v1')));
+  assert.equal(stored.attempts, 0);
+  assert.deepEqual(stored.subjects, {});
+  assert.deepEqual(stored.days, []);
+});
+
 test('both chats explain what Orbit can do without a model or network call', async t => {
   const { page, enter, calls } = await launch(t, '/#orbit-dashboard');
   await enter('#orbit-dashboard-query', 'What can you do?');

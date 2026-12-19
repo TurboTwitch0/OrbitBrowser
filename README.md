@@ -4,7 +4,7 @@ Orbit is a browser workspace with Home, Study, and Workshop spaces. Save website
 
 [Open Orbit Browser](https://orbitcloudbrowser.vercel.app/)
 
-The app stores workspace data and settings in this browser. The ambient background follows your device's reduced motion setting and can be turned off in Workspace settings. Focus radio generates audio on the device and starts when you press Play.
+The app stores workspace data and settings in this browser. The ambient background follows your device's reduced motion setting and can be turned off in Workspace settings. Focus radio generates audio on the device and starts when you press Play. Workspace settings can export and import notes, and can reset saved quiz progress after you confirm.
 
 ## Search and open tabs
 
