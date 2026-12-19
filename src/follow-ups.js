@@ -28,7 +28,7 @@ export function followUps(result) {
     { question: 'Summarize those notes', workflow: 'summarize' },
     { question: 'Make a 20-minute plan from those', workflow: 'tabs' },
   ];
-  if (result.help || result.highlights || result.highlightQuiz?.count === 0) return [];
+  if (result.help || result.highlights || result.highlightQuiz?.count === 0 || result.noteQuiz?.count === 0) return [];
   if (result.coach?.empty) return [];
   if (result.coach) {
     const choices = [];

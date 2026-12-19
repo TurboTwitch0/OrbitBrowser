@@ -1756,3 +1756,50 @@ test('Ask Turbo AI builds an interactive quiz from saved Reader highlights', asy
   assert.equal(saved, 1);
   assert.deepEqual(calls, []);
 });
+
+test('Study tab suggests a next step from real data and quizzes saved notes', async t => {
+  const { page, calls } = await launch(t);
+  await page.evaluate(() => {
+    localStorage.setItem('orbit.pages', JSON.stringify({ planDays: {} }));
+    localStorage.setItem('orbit.answer-notes.v1', JSON.stringify([{
+      id: 'note-11111111-1111-1111-1111-111111111111', spaceId: 'study', category: 'answer-note',
+      url: 'orbit://study/note-11111111-1111-1111-1111-111111111111', title: 'Cell guide',
+      text: 'Cells need energy to grow and divide. Mitochondria release energy from glucose.', folder: 'Biology',
+      tags: ['revision'], createdAt: 1, updatedAt: 1,
+    }]));
+  });
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await page.locator('[data-space="study"]').click();
+  await page.locator('.dashboard[data-today-space="study"]').waitFor();
+  const focus = page.locator('.today-focus');
+  await focus.waitFor();
+  assert.match(await focus.innerText(), /NEXT STEP/i);
+  assert.match(await focus.innerText(), /Quiz yourself on your notes/);
+  assert.match(await focus.innerText(), /1 saved note/);
+  const tools = page.locator('.today-study-actions');
+  assert.match(await tools.innerText(), /Quiz my notes/);
+  assert.match(await tools.innerText(), /Quiz my highlights/);
+  await focus.getByRole('button', { name: /Start quiz/ }).click();
+  const turn = page.locator('.orbit-agent-turn').last();
+  await turn.locator('.or-drill').waitFor();
+  assert.match(await turn.locator('.or-drill-question').innerText(), /Cells need ____ to grow and divide\./);
+  await turn.locator('input[aria-label="Missing word or number"]').fill('wrong');
+  await turn.locator('input[aria-label="Missing word or number"]').press('Enter');
+  assert.match(await turn.locator('.or-drill-actions [role=status]').innerText(), /Added to review/);
+  assert.match(await turn.locator('.or-drill-context').innerText(), /Cells need energy to grow and divide\./);
+  await turn.locator('.or-drill-actions').getByRole('button', { name: /Read passage/ }).click();
+  await page.locator('.page-notes, .orbit-answer-note').first().waitFor();
+  assert.match(await page.locator('.orbit-answer-note h1').innerText(), /Cell guide/);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.study-progress.v1')).subjects['notes-cell-guide']);
+  assert.equal(saved.attempts, 1);
+  assert.equal(saved.questions ? Object.keys(saved.questions).length : 0, 1);
+  assert.deepEqual(calls, []);
+  await page.goto(page.url().split('#')[0]);
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await page.locator('[data-space="study"]').click();
+  await page.locator('.visual-tab', { hasText: 'Orbit Today' }).click();
+  await page.locator('.dashboard[data-today-space="study"]').waitFor();
+  assert.match(await page.locator('.today-focus').innerText(), /Clear 1 due review/);
+  assert.match(await page.locator('.today-focus').innerText(), /In Notes: Cell guide/);
+});

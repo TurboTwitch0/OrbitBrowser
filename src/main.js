@@ -19,6 +19,7 @@ import { bindSearchField, searchBox } from './search-field.js';
 import { rememberSearch } from './intent.js';
 import { isAnswer, loadAnswerNotes, noteEditor, planTasks, saveAnswerNotes } from './notes.js';
 import { todayOverview } from './today.js';
+import { nextStudyStep } from './study-next.js';
 import { fold, matchScore } from './match.js';
 import { markRecent, quickAccess, trackWorkspace } from './workspace-session.js';
 import { highlightText } from './highlight.js';
@@ -343,24 +344,34 @@ function refreshToday() {
   if (link.innerHTML !== resume) link.innerHTML = resume;
 }
 
-function studyHubPanels(overview, savedReadings, savedHighlights) {
+function studyHubPanels(overview, savedReadings, savedHighlights, savedNotes = []) {
   const progress = overview.progress;
   const forecast = overview.reviews;
   const now = new Date();
   const todayKey = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+  const todayPlans = overview.upcoming.filter(item => item.date === todayKey);
+  const step = nextStudyStep({ progress, reviews: forecast, todayPlans,
+    notes: savedNotes.filter(note => typeof note?.text === 'string' && note.text.trim()).length,
+    highlights: savedHighlights.length });
   const action = (iconName, title, note, question, workflow) =>
     '<button type="button" class="today-action" data-ask="' + escape(question) + '" data-ask-workflow="' + escape(workflow) + '">' +
     icon(iconName, 16) + '<span><strong>' + escape(title) + '</strong><small>' + escape(note) + '</small></span></button>';
+  const focus = '<div class="today-focus" data-tone="' + escape(step.tone) + '">' +
+    '<div class="today-focus-copy"><span class="today-focus-label">' + icon('sparkles', 13) + ' Next step</span>' +
+    '<strong>' + escape(step.title) + '</strong><small>' + escape(step.detail) + '</small></div>' +
+    '<button type="button" class="today-focus-button" data-ask="' + escape(step.question) + '" data-ask-workflow="' + escape(step.workflow) + '">' +
+    escape(step.action) + icon('arrow', 13) + '</button></div>';
   const tools = '<section class="today-panel today-study-actions" aria-labelledby="today-study-tools-title">' +
-    '<h3 id="today-study-tools-title">Study tools</h3><div class="today-action-grid">' +
+    '<h3 id="today-study-tools-title">Study tools</h3>' + focus + '<div class="today-action-grid">' +
     action('sparkles', 'Ask the study coach', 'Plan from your real progress', 'What should I study today?', 'study') +
     action('bolt', 'Review due questions', 'Practice saved questions now', 'Review my due questions', 'study') +
     action('clock', 'Review schedule', 'See the next seven days', 'Show my review schedule', 'study') +
+    action('note', 'Quiz my notes', 'Make questions from saved notes', 'Quiz me on my notes', 'study') +
+    action('bookmark', 'Quiz my highlights', 'Practice saved Reader quotes', 'Quiz me on my highlights', 'study') +
     action('play', '30-minute session', 'Make room to focus', 'Create a 30-minute study session', 'tabs') +
     '<button type="button" class="today-action" data-tab="study-plan" data-tab-space="study">' + icon('note', 16) + '<span><strong>Open planner</strong><small>Edit this week’s plans</small></span></button>' +
     '<button type="button" class="today-action" data-tab="chemistry" data-tab-space="study">' + icon('study', 16) + '<span><strong>Open notes</strong><small>Reaction rates field guide</small></span></button>' +
     '</div></section>';
-  const todayPlans = overview.upcoming.filter(item => item.date === todayKey);
   const plan = todayPlans.length ? '<section class="today-panel today-plan-panel" aria-labelledby="today-plan-title">' +
     '<h3 id="today-plan-title">Today’s plan <span>' + todayPlans.length + '</span></h3><ul class="today-plan-list">' +
     todayPlans.map(item => '<li><button type="button" data-tab="study-plan" data-tab-space="study">' +
@@ -454,7 +465,7 @@ function todayInsight(space) {
       '<span><strong>' + escape(item.quote) + '</strong><small>' + escape(item.title) + ' · ' + escape(new URL(item.url).hostname) +
       (item.note ? ' · Note: ' + escape(item.note.slice(0, 120)) : '') + '</small></span></button></li>').join('') +
     '</ul></section>' : '';
-  const studyHub = space.id === 'study' ? studyHubPanels(overview, savedReadings, savedHighlights) : { tools: '', extras: '' };
+  const studyHub = space.id === 'study' ? studyHubPanels(overview, savedReadings, savedHighlights, notes) : { tools: '', extras: '' };
   const panelBody = space.id === 'study'
     ? studyHub.tools + study + studyHub.extras + tasks + upcomingPanel + notePanel + readingsPanel + highlightsPanel
     : tasks + upcomingPanel + notePanel + study + readingsPanel + highlightsPanel;

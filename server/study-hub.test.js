@@ -4,6 +4,7 @@ import { todayOverview } from '../src/today.js';
 import { clearStudyProgress, recordAttempt } from '../src/study-progress.js';
 import { studyCoachAnswer, studyCoachRequest } from '../src/study-coach.js';
 import { libraryShelf, taskRecords } from '../src/pages.js';
+import { nextStudyStep } from '../src/study-next.js';
 
 function useStorage(t) {
   const store = new Map();
@@ -76,6 +77,42 @@ test('library shelf exposes the built-in books without page markup', () => {
   assert.equal(shelf.length, 3);
   assert.ok(shelf.every(book => book.id && book.title && book.sub));
   assert.ok(shelf.some(book => /Everyday wonders/.test(book.title)));
+});
+
+test('Study next step picks the most urgent real action and never invents one', () => {
+  const base = { progress: { weak: [] }, reviews: { dueNow: [] }, todayPlans: [], notes: 0, highlights: 0 };
+  const empty = nextStudyStep(base);
+  assert.equal(empty.tone, 'empty');
+  assert.equal(empty.question, 'What should I study today?');
+
+  const notes = nextStudyStep({ ...base, notes: 2, highlights: 3 });
+  assert.equal(notes.tone, 'notes');
+  assert.equal(notes.question, 'Quiz me on my notes');
+  assert.match(notes.detail, /2 saved notes/);
+
+  const highlights = nextStudyStep({ ...base, highlights: 3 });
+  assert.equal(highlights.tone, 'highlights');
+  assert.equal(highlights.question, 'Quiz me on my highlights');
+
+  const plan = nextStudyStep({ ...base, notes: 2, todayPlans: [{ task: 'Practice equations', time: '16:00', done: false }] });
+  assert.equal(plan.tone, 'plan');
+  assert.equal(plan.question, 'How should I study today?');
+  assert.match(plan.detail, /Practice equations at 16:00/);
+
+  const weak = nextStudyStep({ ...base, progress: { weak: [{ question: 'q1' }, { question: 'q2' }] }, todayPlans: [{ task: 'Practice equations', done: false }] });
+  assert.equal(weak.tone, 'weak');
+  assert.equal(weak.title, 'Retry 2 missed questions');
+  assert.equal(weak.question, 'Review my missed questions');
+
+  const due = nextStudyStep({ ...base, progress: { weak: [{ question: 'q1' }] },
+    reviews: { dueNow: [{ subject: 'Biology' }, { subject: 'Chemistry' }] } });
+  assert.equal(due.tone, 'due');
+  assert.equal(due.title, 'Clear 2 due reviews');
+  assert.match(due.detail, /In Biology and Chemistry · about 2 min/);
+  assert.equal(due.question, 'Review my due questions');
+
+  const single = nextStudyStep({ ...base, reviews: { dueNow: [{ subject: 'Biology' }] } });
+  assert.equal(single.title, 'Clear 1 due review');
 });
 
 test('study coach estimates study time from today’s planner and the review forecast', t => {
