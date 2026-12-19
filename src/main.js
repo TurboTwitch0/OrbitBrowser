@@ -1291,6 +1291,17 @@ document.addEventListener('keydown', event => {
 toast.querySelector('#dismiss-toast').addEventListener('click', hideToast);
 subscribeAudio(syncFocusRadio);
 render();
+
+// A hash link can arrive after the page is open, from Back and Forward too.
+// The module reads the hash once at load, so route later changes here.
+window.addEventListener('hashchange', () => {
+  const hash = location.hash.toLowerCase();
+  if (hash === '#orbit-dashboard') return orbitWorkspace.show('ask');
+  if (hash === '#turbo-ai' || hash === '#turbo-search' || hash === '#turboagents') {
+    turboEntryAgent = hash === '#turbo-search' ? 'search' : hash === '#turbo-ai' ? 'general' : undefined;
+    selectTab('home', 'turboagents');
+  }
+});
 if (import.meta.env.PROD) {
   // Offline files are useful later, so warm them only when the page is idle.
   // This keeps the first load and the first click fast.

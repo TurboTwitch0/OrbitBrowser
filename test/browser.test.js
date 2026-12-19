@@ -474,6 +474,18 @@ test('the start page loads the AI chunk only after the visitor shows interest', 
   assert.equal(requested.length >= 1, true, 'a hover on Ask Turbo AI must start the download');
 });
 
+test('a hash link opens its page after the page is already open', async t => {
+  const { page } = await launch(t, '/');
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await page.evaluate(() => { location.hash = '#turbo-ai'; });
+  await page.locator('.turbo-main').waitFor();
+  await page.evaluate(() => { location.hash = '#orbit-dashboard'; });
+  await page.locator('#orbit-dashboard-query').waitFor();
+  await page.goBack();
+  await page.locator('.turbo-main').waitFor();
+  assert.equal(await page.locator('.orbit-agent-shell').isVisible(), false, 'Back must close the dashboard');
+});
+
 test('a second local answer scrolls into view', async t => {
   const { page, enter } = await launch(t, '/#orbit-dashboard');
   await enter('#orbit-dashboard-query', 'What can you do?');
