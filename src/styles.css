@@ -469,6 +469,13 @@ dialog::backdrop { background: #07080bb5; backdrop-filter: blur(5px); }
 .today-study-stats span { display: flex; flex-direction: column; gap: 1px; }
 .today-study-stats strong { font-size: 1.18rem; font-weight: 600; color: #fff3e6; letter-spacing: -.02em; }
 .today-study-stats small { font-size: .7rem; letter-spacing: .04em; text-transform: uppercase; color: rgba(255,235,215,.55); }
+.today-study-week { display: flex; align-items: flex-end; gap: 7px; margin: 0 0 12px; width: fit-content; max-width: 100%; }
+.today-study-day { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 22px; }
+.today-study-day i { width: 18px; height: 18px; border-radius: 50%; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.1); }
+.today-study-day.is-active i { background: linear-gradient(135deg,#ffb066,#ff7a3d); border-color: transparent; box-shadow: 0 0 10px rgba(255,138,61,.28); }
+.today-study-day.is-today i { outline: 1px solid rgba(255,214,180,.75); outline-offset: 2px; }
+.today-study-day small { font-size: .65rem; color: rgba(255,235,215,.5); line-height: 1; }
+.today-study-day.is-active small { color: #ffd4ad; }
 .today-weak-label { margin: 0 0 4px; font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; color: rgba(255,235,215,.55); }
 .today-weak-list { margin: 0; padding-left: 17px; display: flex; flex-direction: column; gap: 3px; font-size: .84rem; line-height: 1.4; color: rgba(255,243,230,.86); }
 .today-weak-empty { margin: 0; font-size: .82rem; color: rgba(255,235,215,.55); }

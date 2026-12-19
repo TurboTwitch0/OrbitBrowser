@@ -278,6 +278,11 @@ test('study progress records attempts, schedules review, finds weak topics and b
   assert.equal(summary.accuracy, 67);
   assert.equal(summary.streak, 2);
   assert.equal(summary.weak.length, 1);
+  assert.equal(summary.activity.length, 7);
+  assert.equal(summary.activity.filter(item => item.active).length, 2);
+  assert.equal(summary.activity.at(-1).current, true);
+  assert.equal(summary.activity[0].current, false);
+  assert.ok(summary.activity.every(item => /^[A-Z][a-z]{2}$/.test(item.label)));
   const cards = [{ question: 'Fill in the blank · ____ must collide with enough energy to react.', missing: 'Particles' }, { question: 'Fill in the blank · ____ provides a path with lower activation energy.', missing: 'A catalyst' }];
   assert.match(prioritizeCards(cards, 'Reaction rates', new Date(now.getTime() + 2 * day))[0].question, /activation energy/);
   clearStudyProgress();

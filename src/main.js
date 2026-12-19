@@ -373,6 +373,11 @@ function todayInsight(space) {
     '<span><strong>' + overview.study.streak + '</strong><small>' + (overview.study.streak === 1 ? 'day streak' : 'day streak') + '</small></span>' +
     '<span><strong>' + overview.study.attempted + '</strong><small>answers</small></span>' +
     (overview.study.due > 0 ? '<span><strong>' + overview.study.due + '</strong><small>due to review</small></span>' : '') + '</div>' +
+    '<div class="today-study-week" role="img" aria-label="' + escape('Last 7 days: ' + (overview.study.activity.some(day => day.active)
+      ? 'studied on ' + overview.study.activity.filter(day => day.active).map(day => day.label + ' ' + day.day.slice(5)).join(', ')
+      : 'no quiz answers yet')) + '">' +
+    overview.study.activity.map(day => '<span class="today-study-day' + (day.active ? ' is-active' : '') + (day.current ? ' is-today' : '') +
+      '" title="' + escape(day.day + (day.active ? ' · studied' : ' · no activity')) + '" aria-hidden="true"><i></i><small>' + escape(day.label) + '</small></span>').join('') + '</div>' +
     (overview.study.weak.length ? '<p class="today-weak-label">Weak topics</p><ul class="today-weak-list">' +
       overview.study.weak.slice(0, 3).map(item => '<li>' + escape(item.question.replace(/^Fill in the blank · /, '').slice(0, 90)) + '</li>').join('') +
       '</ul>' : '<p class="today-weak-empty">No weak topics yet. Start a quiz to track progress.</p>') + '</section>' : '';

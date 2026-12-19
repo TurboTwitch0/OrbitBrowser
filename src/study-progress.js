@@ -157,6 +157,12 @@ export function studySummary(now = new Date()) {
     else if (offset === 0) continue;
     else break;
   }
+  const activity = [];
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+    const day = dayKey(date);
+    activity.push({ day, label: date.toLocaleDateString('en-US', { weekday: 'short' }), active: days.has(day), current: offset === 0 });
+  }
   const subjects = Object.values(state.subjects).map(bucket => ({
     subject: bucket.subject, attempts: bucket.attempts, correct: bucket.correct,
     accuracy: bucket.attempts ? Math.round(100 * bucket.correct / bucket.attempts) : 0,
@@ -168,7 +174,7 @@ export function studySummary(now = new Date()) {
     .map(item => ({ question: item.question, answer: item.answer, wrong: item.wrong }));
   return {
     attempted: state.attempts, correct: state.correct, accuracy: state.attempts ? Math.round(100 * state.correct / state.attempts) : 0,
-    activeDays: state.days.length, streak, subjects, weak, due: subjects.reduce((sum, item) => sum + item.due, 0),
+    activeDays: state.days.length, streak, activity, subjects, weak, due: subjects.reduce((sum, item) => sum + item.due, 0),
   };
 }
 

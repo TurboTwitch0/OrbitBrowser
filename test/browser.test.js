@@ -1289,6 +1289,11 @@ test('Orbit Today shows upcoming plans and spaced review counts', async t => {
   assert.deepEqual(order.slice(0, 2), ['Practice equations', 'Review cell transport']);
   const studyPanel = page.locator('.today-panel', { hasText: 'Study progress' });
   assert.match(await studyPanel.innerText(), /1\s*due to review/i);
+  const week = studyPanel.locator('.today-study-week');
+  assert.match(await week.getAttribute('aria-label'), /Last 7 days: studied on/);
+  assert.equal(await week.locator('.today-study-day').count(), 7);
+  assert.equal(await week.locator('.today-study-day.is-active').count(), 1);
+  assert.equal(await week.locator('.today-study-day.is-today').count(), 1);
   assert.match(await page.locator('.today-asks').innerText(), /Review due questions/);
   await upcoming.getByRole('button', { name: /Practice equations/ }).click();
   await page.locator('.page-schedule').waitFor();
