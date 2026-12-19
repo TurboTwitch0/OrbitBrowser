@@ -48,3 +48,64 @@ test('study coach answers from real saved quiz progress and ignores other questi
   assert.match(answer.text, /Review my due questions/);
   clearStudyProgress();
 });
+
+test('study coach answers progress, subject, streak and next review questions', t => {
+  useStorage(t);
+  clearStudyProgress();
+  for (const phrase of ['Show my study progress', "What's my progress?", 'How am I doing?', 'How am I doing in Photosynthesis?',
+    'Show my score in Photosynthesis', "What's my streak?", 'How many questions have I answered?',
+    'When is my next review?', 'When should I review?']) {
+    assert.equal(parseStudyCoach(phrase), true, phrase);
+  }
+  for (const phrase of ['Show my notes', 'What is my name?', 'How are you?', 'Explain cells']) {
+    assert.equal(parseStudyCoach(phrase), false, phrase);
+  }
+
+  const now = new Date(2026, 11, 19, 12, 0, 0);
+  const earlier = new Date(2026, 11, 19, 10, 0, 0);
+  recordAttempt({ subject: 'Photosynthesis', question: 'Fill in the blank · Plants make ____.', answer: 'sugars', correct: true, now: earlier });
+  recordAttempt({ subject: 'Mars', question: 'Fill in the blank · Mars is the ____ planet.', answer: 'fourth', correct: true, now: earlier });
+  const early = studyCoachAnswer('When is my next review?', { now });
+  assert.equal(early.heading, 'Next review');
+  assert.equal(early.private, true);
+  assert.match(early.text, /Next review: Mars · in 1 day/);
+  assert.match(early.text, /Scheduled questions: 2/);
+
+  recordAttempt({ subject: 'Photosynthesis', question: 'Fill in the blank · Plants absorb ____.', answer: 'light', correct: false, now });
+  const overview = studyCoachAnswer('Show my study progress', { now });
+  assert.equal(overview.heading, 'Your study progress');
+  assert.match(overview.text, /67% correct across 3 answers \(2 correct\)/);
+  assert.match(overview.text, /Current streak: 1 day · 1 active day/);
+  assert.match(overview.text, /1 question due for review · 1 weak topic/);
+  assert.match(overview.text, /Photosynthesis — 50% correct across 2 answers · 1 due · 1 missed/);
+  assert.match(overview.text, /Mars — 100% correct across 1 answer/);
+  assert.match(overview.text, /Plants absorb ____/);
+  assert.match(overview.text, /Review my due questions/);
+
+  const subject = studyCoachAnswer('How am I doing in Photosynthesis?', { now });
+  assert.equal(subject.heading, 'Photosynthesis progress');
+  assert.equal(subject.private, true);
+  assert.match(subject.text, /50% correct across 2 answers/);
+  assert.match(subject.text, /1 question due for review · 1 question missed/);
+  assert.match(subject.text, /Plants absorb ____/);
+  assert.match(subject.text, /Review my due questions/);
+  const missing = studyCoachAnswer('Show my score in Chemistry', { now });
+  assert.equal(missing.heading, 'No saved progress for Chemistry');
+  assert.match(missing.text, /No quiz results are saved for “Chemistry”/);
+  assert.match(missing.text, /Quiz me on Chemistry/);
+
+  const streak = studyCoachAnswer("What's my streak?", { now });
+  assert.equal(streak.heading, 'Study streak');
+  assert.match(streak.text, /Current streak: 1 day/);
+  assert.match(streak.text, /Active study days saved: 1/);
+  assert.match(streak.text, /3 · 67% correct/);
+
+  const dueNow = studyCoachAnswer('When is my next review?', { now });
+  assert.equal(dueNow.heading, 'Review now');
+  assert.match(dueNow.text, /1 question due for review now in Photosynthesis/);
+  assert.match(dueNow.text, /Review my due questions/);
+
+  clearStudyProgress();
+  assert.match(studyCoachAnswer("What's my streak?").text, /start a streak/);
+  assert.equal(studyCoachAnswer('When is my next review?').heading, 'No reviews scheduled');
+});

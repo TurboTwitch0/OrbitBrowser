@@ -1485,6 +1485,18 @@ test('study coach answers from real saved quiz progress on this device', async t
   assert.match(await turn.innerText(), /50% correct/);
   assert.match(await turn.innerText(), /Review these first/);
   assert.match(await turn.innerText(), /Plants absorb ____/);
+  await enter('#orbit-dashboard-query', 'How am I doing in Photosynthesis?');
+  await page.waitForFunction(() => document.querySelectorAll('.orbit-agent-turn').length === 2);
+  const subject = page.locator('.orbit-agent-turn').nth(1);
+  await subject.locator('.or-kind-local').waitFor();
+  assert.match(await subject.innerText(), /Photosynthesis progress/);
+  assert.match(await subject.innerText(), /50% correct across 2 answers/);
+  await enter('#orbit-dashboard-query', 'Show my study progress');
+  await page.waitForFunction(() => document.querySelectorAll('.orbit-agent-turn').length === 3);
+  const overview = page.locator('.orbit-agent-turn').nth(2);
+  assert.match(await overview.innerText(), /Your study progress/);
+  assert.match(await overview.innerText(), /Current streak/);
+  assert.match(await overview.innerText(), /Review my due questions/);
 });
 
 test('review sessions quiz saved due and missed questions with sources', async t => {
