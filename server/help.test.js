@@ -17,6 +17,7 @@ test('help answers explain real Orbit features on this device without a model', 
   assert.equal(answer.label, 'Help');
   assert.equal(answer.private, true);
   assert.equal(answer.heading, 'What Orbit can do');
+  assert.doesNotMatch(answer.text, /^\s*#/, 'the body must not repeat the shown heading');
   assert.match(answer.text, /Quiz me on photosynthesis/);
   assert.match(answer.text, /Review my due questions/);
   assert.match(answer.text, /255 to hex/);

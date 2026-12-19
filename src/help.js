@@ -19,8 +19,8 @@ export function helpRequest(text) {
 
 export function helpAnswer(text) {
   if (!helpRequest(text)) return null;
+  // The heading is drawn from `heading`, so the body must not repeat it.
   const body = [
-    '## What Orbit can do',
     'Many tasks work on this device with no model or key:',
     '',
     '- **Ask about your workspace.** Try “What is in my Study space?”, “Summarize my open tabs” or “Find notes about …”.',

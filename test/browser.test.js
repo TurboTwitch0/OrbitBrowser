@@ -427,11 +427,13 @@ test('the announcement speaks plain words and a private answer says it is not sa
   const { page, enter } = await launch(t, '/#orbit-dashboard');
   await enter('#orbit-dashboard-query', 'What can you do?');
   const live = page.locator('#orbit-agent-announcement');
-  await page.waitForFunction(() => /^Answer ready\. What Orbit can do/.test(document.querySelector('#orbit-agent-announcement')?.textContent || ''));
+  await page.waitForFunction(() => /^Answer ready\. Many tasks work on this device/.test(document.querySelector('#orbit-agent-announcement')?.textContent || ''));
   const spoken = await live.textContent();
   assert.doesNotMatch(spoken, /[*#|_`~]/, 'announcement must not read Markdown punctuation: ' + spoken);
   assert.match(spoken, /Ask about your workspace/);
   assert.ok(spoken.length <= 'Answer ready. '.length + 160);
+  assert.equal(await page.locator('.orbit-agent-turn').last().getByRole('heading', { name: 'What Orbit can do' }).count(), 1,
+    'the answer must show its heading once');
   const note = page.locator('.orbit-agent-not-saved');
   await note.waitFor();
   assert.match(await note.textContent(), /^Not saved on this device\. It clears when you reload\.$/);
@@ -441,6 +443,35 @@ test('the announcement speaks plain words and a private answer says it is not sa
     return Boolean(answer) && element.getBoundingClientRect().bottom <= answer.getBoundingClientRect().top + 1;
   });
   assert.equal(above, true, 'expected the note above the answer');
+});
+
+test('Turbo AI announces a finished reply and its chat is a keyboard region', async t => {
+  const { page, enter } = await launch(t, '/#turbo-ai');
+  const chat = page.locator('.turbo-scroll');
+  await chat.waitFor();
+  assert.equal(await chat.getAttribute('role'), 'region');
+  assert.equal(await chat.getAttribute('tabindex'), '0');
+  await enter('#turbo-input', 'What can you do?');
+  const reply = page.locator('.turbo-message[data-role="assistant"]').last();
+  await reply.getByText(/What Orbit can do/).waitFor();
+  await page.waitForFunction(() => /^Answer ready\./.test(document.querySelector('#turbo-answer-announcement')?.textContent || ''));
+  const live = page.locator('#turbo-answer-announcement');
+  assert.equal(await live.getAttribute('role'), 'status');
+  const spoken = await live.textContent();
+  assert.match(spoken, /^Answer ready\. Many tasks work on this device/);
+  assert.doesNotMatch(spoken, /[*#|_`~]/, 'the announcement must not read Markdown punctuation');
+  assert.equal(await reply.getByRole('heading', { name: 'What Orbit can do' }).count(), 1);
+});
+
+test('the open dashboard skip link reaches the question box', async t => {
+  const { page } = await launch(t, '/#orbit-dashboard');
+  await page.locator('#orbit-dashboard-query').waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Skip to workspace' }).count(), 0, 'the hidden page link must not be reachable');
+  const link = page.getByRole('link', { name: 'Skip to the question box' });
+  await link.focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'orbit-dashboard-query');
+  assert.equal(page.url().endsWith('#orbit-dashboard'), true);
 });
 
 test('typing a long draft does not write storage on every key', async t => {

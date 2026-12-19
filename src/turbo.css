@@ -301,6 +301,7 @@
   scrollbar-width: thin;
   scrollbar-color: #55516e transparent;
 }
+.turbo-scroll:focus-visible { outline: 2px solid #ffa67f; outline-offset: -2px; }
 .turbo-welcome {
   display: flex;
   flex-direction: column;

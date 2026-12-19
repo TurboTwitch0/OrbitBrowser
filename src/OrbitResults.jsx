@@ -10,6 +10,19 @@ import './orbit-results.css';
 import './intelligence.css';
 
 const AGENT_LABELS = { stocks: 'TurboStocks', study: 'OrbitStudy', browser: 'TurboBrowser' };
+
+// The heading is drawn above the body, so a body that repeats it would print
+// the title twice.
+function withoutLeadingHeading(result) {
+  const text = typeof result?.text === 'string' ? result.text : '';
+  const heading = typeof result?.heading === 'string' ? result.heading.trim().toLowerCase() : '';
+  if (!text || !heading) return text;
+  const lines = text.split('\n');
+  const first = lines.findIndex(line => line.trim());
+  const match = first < 0 ? null : /^\s{0,3}#{1,6}\s*(.+?)\s*$/.exec(lines[first]);
+  if (!match || match[1].toLowerCase() !== heading) return text;
+  return lines.slice(first + 1).join('\n').replace(/^\s+/, '');
+}
 const RANGE_OPTIONS = [['1M', 31], ['3M', 93], ['ALL', Infinity]];
 
 function Icon({ name, size = 17, ...props }) {
@@ -394,7 +407,7 @@ function Answer({ result, sources, onOpenSource }) {
     <section className="or-formatted">
       {result.heading && <h2>{result.heading}</h2>}
       {result.points?.length > 1 ? <ul>{result.points.map((text, i) => <li key={i}>{point(text, i)}</li>)}</ul>
-        : result.points?.length ? <p>{point(result.points[0], 0)}</p> : !result.caveat && !result.table && <FormattedText text={result.text} />}
+        : result.points?.length ? <p>{point(result.points[0], 0)}</p> : !result.caveat && !result.table && <FormattedText text={withoutLeadingHeading(result)} />}
       {result.table && <ResultTable table={result.table} />}
       {result.caveat && <p className="or-credit">{result.caveat}</p>}
     </section>

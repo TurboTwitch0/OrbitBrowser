@@ -320,6 +320,11 @@ export function App({ workspace, bridge }) {
 
   return <div ref={outer} className="orbit-split" data-dock={dock.visible} data-left={dock.left} data-dragging={dragging} data-resuming={resuming} style={{ '--orbit-dock-size': (dock.expanded ? 66 : dock.width) + '%' }}>
     <div className="orbit-split-primary">
+      {/* The shell skip link sits in the hidden page, so the open dashboard needs its own. */}
+      {dashboard && <a className="skip-link" href="#orbit-dashboard" onClick={event => {
+        event.preventDefault();
+        document.getElementById('orbit-dashboard-query')?.focus();
+      }}>Skip to the question box</a>}
       <div className="orbit-legacy" id="app" hidden={dashboard} />
       {!dashboard && hasSession && <button type="button" className="orbit-return-source" onClick={reopen}>Resume browser</button>}
       {dashboardMounted && <Suspense fallback={null}>

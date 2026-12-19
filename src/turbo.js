@@ -31,6 +31,7 @@ import { renderTurboScreen, bindTurboScreen } from './turbo-screen.js';
 import { renderTurboComputer, bindTurboComputer } from './turbo-computer.js';
 import { saveTurboFolderNote } from './turbo-files.js';
 import { parseAnswerStyle, renderMarkdown, searchThreads } from './turbo-chat-tools.js';
+import { spokenText } from './plain-text.js';
 
 const TURBO_APPS = [...UNIVERSE_APPS, ...TURBO_AI_DESTINATIONS, ...EXTERNAL_APPS];
 const LOCAL = 'local';
@@ -307,7 +308,8 @@ export function mountTurbo(root, {
         <button type="button" class="turbo-apps-trigger" id="turbo-apps">${icon('canvas', 16)}<span>All apps</span></button>
       </header>
       <p id="turbo-search-announcement" class="turbo-sr-only" role="status"></p>
-      <div class="turbo-scroll"></div>
+      <p id="turbo-answer-announcement" class="turbo-sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+      <div class="turbo-scroll" role="region" aria-label="Conversation" tabindex="0"></div>
       <div class="turbo-bottom">
         <div class="turbo-provider" hidden>
           <label for="turbo-provider-select">Reply mode</label>
@@ -717,6 +719,24 @@ export function mountTurbo(root, {
       (message?.role === 'user' || message?.role === 'assistant') && typeof message?.text === 'string' && message.text.trim()));
     exportButton.hidden = !exportable;
     exportButton.disabled = Boolean(pending);
+  }
+
+  // A screen reader should hear the reply it waited for. The transcript stays
+  // out of live regions, because streamed chunks would be read one at a time.
+  // A local answer carries its own heading. The dashboard draws that above the
+  // text, so the chat adds it only when the text does not start with it.
+  function titled(answer) {
+    const text = String(answer.text || '');
+    const heading = String(answer.heading || '').trim();
+    if (!heading) return text;
+    const first = (text.split('\n').find(line => line.trim()) || '').replace(/^\s{0,3}#{1,6}\s*/, '').trim();
+    return first.toLowerCase() === heading.toLowerCase() ? text : `## ${heading}\n\n${text}`;
+  }
+
+  function announceAnswer(text) {
+    const line = query('#turbo-answer-announcement');
+    const spoken = spokenText(text, 160);
+    if (line) line.textContent = 'Answer ready.' + (spoken ? ' ' + spoken : '');
   }
 
   function exportThread() {
@@ -1151,6 +1171,7 @@ export function mountTurbo(root, {
         rememberDraft('');
         saveMessage(activeThread, { role: 'user', text }, { role: 'assistant', text: answer });
         render();
+        announceAnswer(answer);
         input.focus();
         return;
       }
@@ -1189,14 +1210,16 @@ export function mountTurbo(root, {
       rememberDraft('', previousDraftKey);
       saveMessage(item, { role: 'user', text }, { role: 'assistant', text: calculation });
       render();
+      announceAnswer(calculation);
       input.focus();
       return;
     }
     if (localAssistant) {
       rememberDraft('', previousDraftKey);
       if (localAssistant.memory) window.dispatchEvent(new Event('orbit-memory-change'));
-      saveMessage(item, { role: 'user', text }, { role: 'assistant', text: localAssistant.text });
+      saveMessage(item, { role: 'user', text }, { role: 'assistant', text: titled(localAssistant) });
       render();
+      announceAnswer(localAssistant.text);
       input.focus();
       return;
     }
@@ -1330,6 +1353,7 @@ export function mountTurbo(root, {
     if (!failure && !reply.trim()) notify('The model returned an empty reply. Your draft is still here.', 'error');
     pending = null;
     render();
+    if (!failure && reply.trim()) announceAnswer(reply);
     if (state.active === item.id || draftKey() === previousDraftKey) input.focus();
   }
 
