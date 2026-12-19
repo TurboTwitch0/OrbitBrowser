@@ -7,7 +7,7 @@ import { restorePosition } from './workspace-session.js';
 import { findReaderText, highlightText, readingPercent } from './highlight.js';
 import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
 import { getReading, removeReading, saveReading } from './readings.js';
-import { addHighlight, highlightsFor, removeHighlight } from './highlights.js';
+import { addHighlight, highlightsFor, removeHighlight, updateHighlightNote } from './highlights.js';
 import './orbit-remote.css';
 
 const MAX_ADDRESS = 2048;
@@ -192,6 +192,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
   const [offline, setOffline] = useState(() => Boolean(getReading(source.href)));
   const [highlights, setHighlights] = useState(() => highlightsFor(url));
   const [highlightStatus, setHighlightStatus] = useState('');
+  const [noteEdit, setNoteEdit] = useState(null);
   const blocked = !reader && Boolean(page?.blockedBy);
   const message = error || (blocked ? 'This site blocks embedded pages. You can read the public text or open the original.' :
     target === 'reader' && page && !hasText ? 'This page has no readable public text. It may require JavaScript or sign-in.' : '');
@@ -286,6 +287,15 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
     setHighlightStatus(result.duplicate ? 'That highlight already exists.' : 'Highlight saved on this device.');
   }
 
+  function saveHighlightNote(event, id) {
+    event.preventDefault();
+    const result = updateHighlightNote(id, noteEdit?.text || '');
+    if (!result.ok) { setHighlightStatus(result.error); return; }
+    setHighlights(highlightsFor(url));
+    setNoteEdit(null);
+    setHighlightStatus(result.item.note ? 'Highlight note saved.' : 'Highlight note removed.');
+  }
+
   function toggleOffline() {
     if (offline) {
       removeReading(url);
@@ -334,10 +344,22 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
       {highlights.length > 0 && <details className="orbit-reader-highlights">
         <summary>Highlights <span>{highlights.length}</span></summary>
         <ul>{highlights.map(item => <li key={item.id}>
-          <button type="button" className="orbit-highlight-quote" title="Find this highlight in the page"
-            onClick={() => { highlightText(article.current?.querySelector('.orbit-remote-reader') || article.current, item.quote); setHighlightStatus(''); }}>{item.quote}</button>
+          <div className="orbit-highlight-main">
+            <button type="button" className="orbit-highlight-quote" title="Find this highlight in the page"
+              onClick={() => { highlightText(article.current?.querySelector('.orbit-remote-reader') || article.current, item.quote); setHighlightStatus(''); }}>{item.quote}</button>
+            {item.note && noteEdit?.id !== item.id && <p className="orbit-highlight-note">{item.note}</p>}
+            {noteEdit?.id === item.id
+              ? <form className="orbit-highlight-note-form" onSubmit={event => saveHighlightNote(event, item.id)}>
+                <input value={noteEdit.text} maxLength={500} aria-label="Highlight note" placeholder="Add a note for this highlight"
+                  onChange={event => setNoteEdit({ id: item.id, text: event.target.value })} />
+                <button type="submit">Save note</button>
+                <button type="button" onClick={() => setNoteEdit(null)}>Cancel</button>
+              </form>
+              : <button type="button" className="orbit-highlight-note-edit" onClick={() => { setNoteEdit({ id: item.id, text: item.note || '' }); setHighlightStatus(''); }}>
+                {item.note ? 'Edit note' : 'Add note'}</button>}
+          </div>
           <button type="button" className="orbit-highlight-remove" aria-label={'Remove highlight: ' + item.quote.slice(0, 48)}
-            onClick={() => { removeHighlight(item.id); setHighlights(highlightsFor(url)); setHighlightStatus('Highlight removed.'); }}>
+            onClick={() => { removeHighlight(item.id); if (noteEdit?.id === item.id) setNoteEdit(null); setHighlights(highlightsFor(url)); setHighlightStatus('Highlight removed.'); }}>
             <Icon name="close" size={13} /></button>
         </li>)}</ul>
       </details>}

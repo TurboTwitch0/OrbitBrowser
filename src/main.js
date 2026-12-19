@@ -386,7 +386,8 @@ function todayInsight(space) {
   const highlightsPanel = savedHighlights.length ? '<section class="today-panel" aria-labelledby="today-highlights-title">' +
     '<h3 id="today-highlights-title">Reader highlights <span>' + savedHighlights.length + '</span></h3><ul class="today-highlight-list">' +
     savedHighlights.slice(0, 4).map(item => '<li><button type="button" data-reading-url="' + escape(item.url) + '" data-reading-title="' + escape(item.title) + '">' +
-      '<span><strong>' + escape(item.quote) + '</strong><small>' + escape(item.title) + ' · ' + escape(new URL(item.url).hostname) + '</small></span></button></li>').join('') +
+      '<span><strong>' + escape(item.quote) + '</strong><small>' + escape(item.title) + ' · ' + escape(new URL(item.url).hostname) +
+      (item.note ? ' · Note: ' + escape(item.note.slice(0, 120)) : '') + '</small></span></button></li>').join('') +
     '</ul></section>' : '';
   const panels = tasks || upcomingPanel || notePanel || study || readingsPanel || highlightsPanel ? '<div class="today-panels">' + tasks + upcomingPanel + notePanel + study + readingsPanel + highlightsPanel + '</div>' : '';
   const asks = overview.suggestions.length ? '<section class="today-asks" aria-label="Suggested questions">' +

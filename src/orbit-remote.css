@@ -430,6 +430,16 @@
 .orbit-reader-highlights li { display: flex; align-items: flex-start; gap: 6px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.04); }
 .orbit-highlight-quote { flex: 1; min-width: 0; text-align: left; border: 0; background: none; color: rgba(255,243,232,.9); font: inherit; font-size: .8rem; line-height: 1.4; cursor: pointer; padding: 0; }
 .orbit-highlight-quote:hover { color: #ffd4ad; }
+.orbit-highlight-main { flex: 1; min-width: 0; display: grid; gap: 5px; justify-items: start; }
+.orbit-highlight-main .orbit-highlight-quote { width: 100%; }
+.orbit-highlight-note { margin: 0; padding: 5px 8px; border-left: 2px solid rgba(255,138,61,.5); color: #ffe3c8; font-size: .78rem; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.orbit-highlight-note-edit { border: 0; background: none; color: #ffb68f; font: inherit; font-size: .72rem; padding: 0; cursor: pointer; }
+.orbit-highlight-note-edit:hover { text-decoration: underline; }
+.orbit-highlight-note-form { display: flex; flex-wrap: wrap; gap: 5px; width: 100%; }
+.orbit-highlight-note-form input { flex: 1 1 140px; min-width: 0; padding: 5px 7px; border: 1px solid rgba(255,255,255,.16); border-radius: 7px; background: rgba(0,0,0,.22); color: #fff3e6; font: inherit; font-size: .78rem; }
+.orbit-highlight-note-form input:focus { outline: 1px solid #ffab80; }
+.orbit-highlight-note-form button { padding: 4px 8px; border: 1px solid rgba(255,255,255,.16); border-radius: 7px; background: rgba(255,255,255,.06); color: #f7e8da; font: inherit; font-size: .72rem; cursor: pointer; }
+.orbit-highlight-note-form button:hover { background: rgba(255,255,255,.12); }
 .orbit-highlight-remove { flex: 0 0 auto; display: grid; place-items: center; border: 0; background: none; color: rgba(255,238,222,.6); padding: 2px; border-radius: 5px; cursor: pointer; }
 .orbit-highlight-remove:hover { color: #ffb3a6; background: rgba(255,255,255,.08); }
 .today-highlight-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
