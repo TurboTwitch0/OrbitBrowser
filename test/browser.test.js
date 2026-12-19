@@ -1103,6 +1103,14 @@ test('finance and science instant answers appear in search without network calls
   await page.locator('[data-instant="compound"]').getByText('$16,288.95').waitFor();
   await input.fill('speed of light in km/s');
   await page.locator('[data-instant="constant"]').getByText('299,792.458 km/s').waitFor();
+  await input.fill('atomic number of gold');
+  const gold = page.locator('[data-instant="element"]');
+  await gold.getByText('79', { exact: true }).waitFor();
+  assert.match(await gold.innerText(), /Au · Gold/);
+  await input.fill('1010 binary to decimal');
+  await page.locator('[data-instant="base"]').getByText('10', { exact: true }).waitFor();
+  await input.fill('XIV to number');
+  await page.locator('[data-instant="roman"]').getByText('14', { exact: true }).waitFor();
   assert.deepEqual(calls, []);
 });
 

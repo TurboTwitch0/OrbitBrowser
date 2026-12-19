@@ -228,6 +228,174 @@ function constant(text) {
   return null;
 }
 
+const baseNames = {
+  binary: { base: 2, label: 'binary', prefix: '0b' },
+  octal: { base: 8, label: 'octal', prefix: '0o' },
+  decimal: { base: 10, label: 'decimal', prefix: '' },
+  denary: { base: 10, label: 'decimal', prefix: '' },
+  hex: { base: 16, label: 'hexadecimal', prefix: '0x' },
+  hexadecimal: { base: 16, label: 'hexadecimal', prefix: '0x' },
+};
+const baseWords = 'binary|octal|decimal|denary|hex|hexadecimal';
+
+function baseFormat(value, base) {
+  if (base === 2) return '0b' + value.toString(2);
+  if (base === 8) return '0o' + value.toString(8);
+  if (base === 16) return '0x' + value.toString(16).toUpperCase();
+  return value.toString(10);
+}
+
+function baseDigits(digits, base) {
+  const text = digits.toLowerCase();
+  if (!text || text.length > 64) return null;
+  let value = 0n;
+  for (const char of text) {
+    const digit = parseInt(char, base);
+    if (!Number.isInteger(digit) || digit < 0 || digit >= base || !Number.isFinite(digit)) return null;
+    value = value * BigInt(base) + BigInt(digit);
+  }
+  return value <= 18446744073709551615n ? value : null;
+}
+
+function numberBase(text) {
+  const clean = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  const prefixed = /^(?:convert\s+)?(0b[01]+|0o[0-7]+|0x[0-9a-f]+)\s+(?:to|in|into|as)\s+(binary|octal|decimal|denary|hex|hexadecimal)$/.exec(clean);
+  if (prefixed) {
+    const source = prefixed[1].startsWith('0b') ? baseNames.binary : prefixed[1].startsWith('0o') ? baseNames.octal : baseNames.hex;
+    const target = baseNames[prefixed[2]];
+    const value = baseDigits(prefixed[1].slice(2), source.base);
+    if (value === null) return null;
+    const out = baseFormat(value, target.base);
+    return { kind: 'base', label: 'Number base', value: out, detail: source.label + ' ' + prefixed[1] + ' → ' + target.label };
+  }
+  let match = new RegExp('^(?:convert\\s+)?([0-9a-f]+)\\s+(?:from\\s+)?(' + baseWords + ')\\s+(?:to|in|into|as)\\s+(' + baseWords + ')$').exec(clean);
+  let digits, sourceName, targetName;
+  if (match) [, digits, sourceName, targetName] = match;
+  else {
+    match = new RegExp('^(?:convert\\s+)?(' + baseWords + ')\\s+([0-9a-f]+)\\s+(?:to|in|into|as)\\s+(' + baseWords + ')$').exec(clean);
+    if (match) [, sourceName, digits, targetName] = match;
+    else {
+      // A bare number is read as decimal, so "255 to hex" works.
+      match = new RegExp('^(?:convert\\s+)?([0-9a-f]+)\\s+(?:to|in|into|as)\\s+(' + baseWords + ')$').exec(clean);
+      if (!match) return null;
+      [, digits, targetName] = match;
+      sourceName = 'decimal';
+    }
+  }
+  const source = baseNames[sourceName], target = baseNames[targetName];
+  const value = baseDigits(digits, source.base);
+  if (value === null) return null;
+  const out = baseFormat(value, target.base);
+  return { kind: 'base', label: 'Number base', value: out,
+    detail: source.label + ' ' + digits.toUpperCase() + ' → ' + target.label };
+}
+
+const romanTable = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+
+function toRoman(value) {
+  if (!Number.isInteger(value) || value < 1 || value > 3999) return null;
+  let left = value, out = '';
+  for (const [amount, symbol] of romanTable) {
+    while (left >= amount) { out += symbol; left -= amount; }
+  }
+  return out;
+}
+
+function fromRoman(value) {
+  const roman = String(value ?? '').toUpperCase();
+  if (!/^[IVXLCDM]{1,15}$/.test(roman)) return null;
+  const values = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 };
+  let total = 0;
+  for (let i = 0; i < roman.length; i += 1) {
+    const current = values[roman[i]], next = values[roman[i + 1]] || 0;
+    total += current < next ? -current : current;
+  }
+  return toRoman(total) === roman ? total : null;
+}
+
+function roman(text) {
+  const clean = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  let match = /^(?:convert\s+)?(\d{1,4})\s+(?:to|in|into|as)\s+(?:a\s+)?roman(?:\s+numeral)?s?$/.exec(clean)
+    || /^(?:convert\s+)?(?:the\s+)?roman(?:\s+numeral)?s?\s+(?:for|of)\s+(\d{1,4})$/.exec(clean);
+  if (match) {
+    const value = toRoman(Number(match[1]));
+    if (!value) return null;
+    return { kind: 'roman', label: 'Roman numerals', value, detail: Number(match[1]) + ' = ' + value };
+  }
+  match = /^(?:convert\s+)?(?:the\s+)?(?:roman(?:\s+numeral)?s?\s+)?([ivxlcdm]{1,15})\s+(?:(?:from|in)\s+)?roman(?:\s+numeral)?s?\s+(?:to|in|into|as)\s+(?:a\s+)?(?:number|numbers|decimal|digits?)$/.exec(clean)
+    || /^(?:convert\s+)?([ivxlcdm]{1,15})\s+(?:to|in|into|as)\s+(?:a\s+)?(?:number|numbers|decimal|digits?)$/.exec(clean)
+    || /^(?:convert\s+)?(?:the\s+)?roman(?:\s+numeral)?s?\s+([ivxlcdm]{1,15})$/i.exec(clean);
+  if (!match) return null;
+  const value = fromRoman(match[1]);
+  if (value === null) return null;
+  return { kind: 'roman', label: 'Roman numerals', value: String(value), detail: match[1].toUpperCase() + ' = ' + value };
+}
+
+const elements = [
+  ['H', 'Hydrogen'], ['He', 'Helium'], ['Li', 'Lithium'], ['Be', 'Beryllium'], ['B', 'Boron'], ['C', 'Carbon'], ['N', 'Nitrogen'], ['O', 'Oxygen'],
+  ['F', 'Fluorine'], ['Ne', 'Neon'], ['Na', 'Sodium'], ['Mg', 'Magnesium'], ['Al', 'Aluminium'], ['Si', 'Silicon'], ['P', 'Phosphorus'], ['S', 'Sulfur'],
+  ['Cl', 'Chlorine'], ['Ar', 'Argon'], ['K', 'Potassium'], ['Ca', 'Calcium'], ['Sc', 'Scandium'], ['Ti', 'Titanium'], ['V', 'Vanadium'], ['Cr', 'Chromium'],
+  ['Mn', 'Manganese'], ['Fe', 'Iron'], ['Co', 'Cobalt'], ['Ni', 'Nickel'], ['Cu', 'Copper'], ['Zn', 'Zinc'], ['Ga', 'Gallium'], ['Ge', 'Germanium'],
+  ['As', 'Arsenic'], ['Se', 'Selenium'], ['Br', 'Bromine'], ['Kr', 'Krypton'], ['Rb', 'Rubidium'], ['Sr', 'Strontium'], ['Y', 'Yttrium'], ['Zr', 'Zirconium'],
+  ['Nb', 'Niobium'], ['Mo', 'Molybdenum'], ['Tc', 'Technetium'], ['Ru', 'Ruthenium'], ['Rh', 'Rhodium'], ['Pd', 'Palladium'], ['Ag', 'Silver'], ['Cd', 'Cadmium'],
+  ['In', 'Indium'], ['Sn', 'Tin'], ['Sb', 'Antimony'], ['Te', 'Tellurium'], ['I', 'Iodine'], ['Xe', 'Xenon'], ['Cs', 'Caesium'], ['Ba', 'Barium'],
+  ['La', 'Lanthanum'], ['Ce', 'Cerium'], ['Pr', 'Praseodymium'], ['Nd', 'Neodymium'], ['Pm', 'Promethium'], ['Sm', 'Samarium'], ['Eu', 'Europium'], ['Gd', 'Gadolinium'],
+  ['Tb', 'Terbium'], ['Dy', 'Dysprosium'], ['Ho', 'Holmium'], ['Er', 'Erbium'], ['Tm', 'Thulium'], ['Yb', 'Ytterbium'], ['Lu', 'Lutetium'], ['Hf', 'Hafnium'],
+  ['Ta', 'Tantalum'], ['W', 'Tungsten'], ['Re', 'Rhenium'], ['Os', 'Osmium'], ['Ir', 'Iridium'], ['Pt', 'Platinum'], ['Au', 'Gold'], ['Hg', 'Mercury'],
+  ['Tl', 'Thallium'], ['Pb', 'Lead'], ['Bi', 'Bismuth'], ['Po', 'Polonium'], ['At', 'Astatine'], ['Rn', 'Radon'], ['Fr', 'Francium'], ['Ra', 'Radium'],
+  ['Ac', 'Actinium'], ['Th', 'Thorium'], ['Pa', 'Protactinium'], ['U', 'Uranium'], ['Np', 'Neptunium'], ['Pu', 'Plutonium'], ['Am', 'Americium'], ['Cm', 'Curium'],
+  ['Bk', 'Berkelium'], ['Cf', 'Californium'], ['Es', 'Einsteinium'], ['Fm', 'Fermium'], ['Md', 'Mendelevium'], ['No', 'Nobelium'], ['Lr', 'Lawrencium'], ['Rf', 'Rutherfordium'],
+  ['Db', 'Dubnium'], ['Sg', 'Seaborgium'], ['Bh', 'Bohrium'], ['Hs', 'Hassium'], ['Mt', 'Meitnerium'], ['Ds', 'Darmstadtium'], ['Rg', 'Roentgenium'], ['Cn', 'Copernicium'],
+  ['Nh', 'Nihonium'], ['Fl', 'Flerovium'], ['Mc', 'Moscovium'], ['Lv', 'Livermorium'], ['Ts', 'Tennessine'], ['Og', 'Oganesson'],
+];
+const elementAliases = { aluminum: 'aluminium', cesium: 'caesium', sulphur: 'sulfur' };
+const elementBySymbol = new Map(elements.map(([symbol, name], index) => [symbol.toLowerCase(), { symbol, name, number: index + 1 }]));
+const elementByName = new Map(elements.flatMap(([symbol, name], index) => {
+  const record = { symbol, name, number: index + 1 };
+  const keys = [name.toLowerCase()];
+  for (const [alias, canonical] of Object.entries(elementAliases)) if (canonical === name.toLowerCase()) keys.push(alias);
+  return keys.map(key => [key, record]);
+}));
+
+function element(text) {
+  const clean = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  const byName = value => elementByName.get(elementAliases[value] || value);
+  const byNumber = value => Number.isInteger(value) && value >= 1 && value <= elements.length ? elementBySymbol.get(elements[value - 1][0].toLowerCase()) : null;
+  let match = /^(?:(?:what is )?(?:the )?)?atomic number (?:of|for) ([a-z]+)$/.exec(clean)
+    || /^([a-z]+) atomic number$/.exec(clean);
+  if (match) {
+    const record = byName(match[1]);
+    return record ? { kind: 'element', label: 'Element', value: String(record.number), detail: record.symbol + ' · ' + record.name } : null;
+  }
+  match = /^(?:(?:what is )?(?:the )?)?(?:chemical )?symbol (?:for|of) ([a-z]+)$/.exec(clean)
+    || /^([a-z]+) (?:chemical )?symbol$/.exec(clean);
+  if (match) {
+    const record = byName(match[1]);
+    return record ? { kind: 'element', label: 'Element', value: record.symbol, detail: record.name + ' · atomic number ' + record.number } : null;
+  }
+  match = /^(?:(?:what is )?(?:the )?)?(?:element )?(?:with )?atomic number (\d{1,3})$/.exec(clean)
+    || /^(?:(?:what is )?(?:the )?)?element (\d{1,3})$/.exec(clean);
+  if (match) {
+    const record = byNumber(Number(match[1]));
+    return record ? { kind: 'element', label: 'Element', value: record.name, detail: record.symbol + ' · atomic number ' + record.number } : null;
+  }
+  match = /^(?:(?:what is )?(?:the )?)?element (?:with )?(?:symbol )?([a-z]{1,2})$/.exec(clean)
+    || /^(?:which |what )?element (?:is|has|uses) (?:the )?(?:chemical )?(?:symbol )?([a-z]{1,2})$/.exec(clean)
+    || /^(?:what|which) element is ([a-z]{1,2})$/.exec(clean);
+  if (match) {
+    const record = elementBySymbol.get(match[1]);
+    return record ? { kind: 'element', label: 'Element', value: record.name, detail: record.symbol + ' · atomic number ' + record.number } : null;
+  }
+  match = /^([a-z]+) element$/.exec(clean);
+  if (match) {
+    const named = byName(match[1]);
+    if (named) return { kind: 'element', label: 'Element', value: named.symbol, detail: named.name + ' · atomic number ' + named.number };
+    const symbolRecord = elementBySymbol.get(match[1]);
+    if (symbolRecord) return { kind: 'element', label: 'Element', value: symbolRecord.name, detail: symbolRecord.symbol + ' · atomic number ' + symbolRecord.number };
+  }
+  return null;
+}
+
 export function extraInstant(text) {
-  return tip(text) || split(text) || loan(text) || compound(text) || change(text) || constant(text) || count(text) || color(text) || null;
+  return tip(text) || split(text) || loan(text) || compound(text) || change(text) || constant(text) || numberBase(text) || roman(text) || element(text) || count(text) || color(text) || null;
 }
