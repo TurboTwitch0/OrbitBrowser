@@ -1,0 +1,38 @@
+// Short on-device guide for both chats. No model or network request.
+
+const patterns = [
+  /^(?:show\s+)?help[?.!]*$/i,
+  /^help(?: me)? get started[?.!]*$/i,
+  /^how (?:do|can) i (?:(?:use|start using) (?:orbit|orbit browser|this app|this browser|you)|get started(?: with (?:orbit|orbit browser|this app|this browser|you))?)[?.!]*$/i,
+  /^what can (?:you|orbit|orbit browser|turbo(?: ai)?|this browser|this app) do(?: for me)?[?.!]*$/i,
+  /^what (?:are|do) (?:your|orbit's|my) (?:features|capabilities|commands)(?: do)?[?.!]*$/i,
+  /^what (?:can|should) i (?:ask|try|do here)(?: you)?[?.!]*$/i,
+  /^(?:give|show|list) (?:me )?(?:some )?(?:examples?|ideas|commands)[?.!]*$/i,
+  /^what commands (?:are there|can i use|do you have)[?.!]*$/i,
+];
+
+export function helpRequest(text) {
+  if (typeof text !== 'string' || text.length > 140) return null;
+  const value = text.trim();
+  return patterns.some(pattern => pattern.test(value)) ? { mode: 'help' } : null;
+}
+
+export function helpAnswer(text) {
+  if (!helpRequest(text)) return null;
+  const body = [
+    '## What Orbit can do',
+    'Many tasks work on this device with no model or key:',
+    '',
+    '- **Ask about your workspace.** Try “What is in my Study space?”, “Summarize my open tabs” or “Find notes about …”.',
+    '- **Research with sources.** Ask a question in Research, or “Compare Earth and Mars”. Answers cite passages you can open in Reader.',
+    '- **Study and review.** “Quiz me on photosynthesis”, “Make a multiple-choice exam on cells”, “Review my due questions”, “Show my study progress” and “What should I study next?”.',
+    '- **Read and mark pages.** Open Reader View to highlight text, add notes, save a page offline and find text on the page.',
+    '- **Plan and organize.** “Plan my Study space in 25 minutes”, “Show my remaining tasks”, “Save that to Notes” or “Save that plan to Canvas”.',
+    '- **Get instant answers.** Try “20% off $85”, “100 USD to EUR”, “255 to hex”, “atomic number of gold”, “days until July 4” or “3 pm in Tokyo to Chicago”.',
+    '- **Use local AI.** Load the on-device model for general questions with no hosted key. Hosted AI needs the site owner’s access code.',
+    '- **Manage chats.** **Export chat** downloads Markdown. **Clear chat** or **New chat** removes the conversation after you confirm.',
+    '',
+    'Notes, highlights, quiz progress and chats stay in this browser unless a feature says otherwise.',
+  ].join('\n');
+  return { kind: 'local', label: 'Help', agent: 'tabs', private: true, sources: [], heading: 'What Orbit can do', help: {}, text: body };
+}

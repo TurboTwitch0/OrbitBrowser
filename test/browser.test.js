@@ -1491,6 +1491,29 @@ test('study notes offer a multiple-choice exam with real options and a typed fal
   assert.match(await typedExam.locator('.or-drill').innerText(), /RECALL · 1 OF/i);
 });
 
+test('both chats explain what Orbit can do without a model or network call', async t => {
+  const { page, enter, calls } = await launch(t, '/#orbit-dashboard');
+  await enter('#orbit-dashboard-query', 'What can you do?');
+  const turn = page.locator('.orbit-agent-turn').last();
+  await turn.locator('.or-kind-local').waitFor();
+  const text = await turn.innerText();
+  assert.match(text, /What Orbit can do/);
+  assert.match(text, /Quiz me on photosynthesis/);
+  assert.match(text, /255 to hex/);
+  assert.match(text, /Export chat/);
+  assert.equal(await turn.getByRole('button', { name: 'Summarize the last answer' }).count(), 0);
+  assert.deepEqual(calls, []);
+
+  await page.goto(page.url().split('#')[0] + '#turbo-ai');
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await enter('#turbo-input', 'What should I try?');
+  const reply = page.locator('.turbo-message[data-role="assistant"]').last();
+  await reply.getByText(/What Orbit can do/).waitFor();
+  assert.match(await reply.innerText(), /atomic number of gold/);
+  assert.deepEqual(calls, []);
+});
+
 test('study coach answers from real saved quiz progress on this device', async t => {
   const { page, enter } = await launch(t, '/#orbit-dashboard');
   await page.evaluate(() => localStorage.setItem('orbit.study-progress.v1', JSON.stringify({
