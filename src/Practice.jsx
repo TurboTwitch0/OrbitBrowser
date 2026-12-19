@@ -27,7 +27,18 @@ export function Practice({ cards, subject = 'General', onRead, onExit, startMult
   const [checked, setChecked] = useState(null);
   const [reviewing, setReviewing] = useState(false);
   const [multiple, setMultiple] = useState(Boolean(startMultiple));
-  const [progress, setProgress] = useState(() => subjectProgress(subject));
+  // A review session can mix questions from several subjects. Each card carries
+  // its own subject so the answer updates the right bucket and the summary adds
+  // the buckets involved in this round.
+  function roundProgress(items) {
+    const keys = [...new Set(items.map(item => item.subject || subject))];
+    if (keys.length <= 1) return subjectProgress(keys[0] || subject);
+    const buckets = keys.map(key => subjectProgress(key));
+    const attempts = buckets.reduce((sum, bucket) => sum + bucket.attempts, 0);
+    const correct = buckets.reduce((sum, bucket) => sum + bucket.correct, 0);
+    return { subject: 'Review', attempts, correct };
+  }
+  const [progress, setProgress] = useState(() => roundProgress(round));
   const input = useRef(null);
   const choiceActions = useRef(null);
   const card = round[index];
@@ -42,8 +53,9 @@ export function Practice({ cards, subject = 'General', onRead, onExit, startMult
     const correct = normalize(value) === normalize(card.missing);
     setChecked(correct);
     if (!correct) setMissed(items => [...items, { ...card, picked: String(value ?? '').trim() }]);
-    recordAttempt({ subject, question: card.question, answer: card.missing, correct, sourceId: card.sourceId, target: card.target });
-    setProgress(subjectProgress(subject));
+    recordAttempt({ subject: card.subject || subject, question: card.question, answer: card.missing, correct,
+      sourceId: card.sourceId, source: card.source, target: card.target });
+    setProgress(roundProgress(round));
   }
   function advance() {
     setChecked(null);
@@ -124,6 +136,8 @@ export function Practice({ cards, subject = 'General', onRead, onExit, startMult
         {(card.sourceId || card.target) && <button type="button" onClick={() => onRead(card)}>Read passage ↗</button>}
       </div>}
     </form>}
+    {checked !== null && card.answer && card.answer !== card.missing && <p className="or-drill-context">
+      <small>From the passage</small>{card.answer}</p>}
     {useChoices && <div className="or-drill-actions" ref={choiceActions}>
       {checked === null ? <>
         {hint ? <span role="status">Starts with {card.missing[0]} · {card.missing.length} characters</span> :

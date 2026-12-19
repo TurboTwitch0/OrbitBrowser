@@ -42,6 +42,8 @@ export function todayOverview(space, { pageState = {}, notes = [], webTabs = [],
   const add = (label, question, workflow) => {
     if (suggestions.length < 3 && !suggestions.some(item => item.question === question)) suggestions.push({ label, question, workflow });
   };
+  const progress = studySummary(now);
+  if (progress.due > 0) add('Review due questions', 'Review my due questions', 'study');
   if (unfinished.length) add('Make a plan for what’s left', 'What do I have left to finish?', 'tabs');
   if (space?.id === 'study' || notes.some(note => note?.spaceId === space?.id && /study|notes|quiz|revision/i.test(note.title || ''))) {
     add('Start a 30-minute study session', 'Create a 30-minute study session', 'tabs');
@@ -52,7 +54,6 @@ export function todayOverview(space, { pageState = {}, notes = [], webTabs = [],
   }
   add('Continue where I left off', 'Continue where I left off', 'tabs');
   add('Summarize my open tabs', 'Summarize my open tabs', 'summarize');
-  const progress = studySummary();
   const study = progress.attempted > 0 ? progress : null;
   return { tasks: unfinished.slice(0, limit), upcoming: upcoming.slice(0, limit * 2), notes: recentNotes, recent: recentTabs, suggestions, study, counts: { tasks: unfinished.length, upcoming: upcoming.length } };
 }

@@ -1,4 +1,4 @@
-import { read, save } from './state.js';
+import { publicAddress, read, save } from './state.js';
 import { fold } from './match.js';
 
 // Local learning progress. It remembers quiz attempts to schedule spaced
@@ -30,6 +30,14 @@ function emptyState() {
   return { version: 1, subjects: {}, days: [], attempts: 0, correct: 0 };
 }
 
+function cleanSource(source) {
+  if (!source || typeof source !== 'object') return undefined;
+  const url = publicAddress(source.url);
+  const title = clean(source.title, 200);
+  if (!url || !title || typeof source.excerpt !== 'string') return undefined;
+  return { id: clean(source.id, 160) || url.href, title, url: url.href, excerpt: clean(source.excerpt, 1800) };
+}
+
 function sanitize(raw) {
   const state = emptyState();
   if (!raw || typeof raw !== 'object') return state;
@@ -54,6 +62,7 @@ function sanitize(raw) {
         due: Number.isFinite(item.due) ? item.due : 0,
         lastSeen: Number.isFinite(item.lastSeen) ? item.lastSeen : 0,
         sourceId: clean(item.sourceId, 160), target: item.target && typeof item.target === 'object' ? item.target : undefined,
+        ...(cleanSource(item.source) ? { source: cleanSource(item.source) } : {}),
       };
     }
     state.subjects[key] = {
@@ -75,7 +84,7 @@ function persist(state) {
   return save(STUDY_KEY, state);
 }
 
-export function recordAttempt({ subject, question, answer, correct, sourceId, target, now = new Date() } = {}) {
+export function recordAttempt({ subject, question, answer, correct, sourceId, source, target, now = new Date() } = {}) {
   const q = clean(question, 400);
   const a = clean(answer, 400);
   if (!q || !a) return null;
@@ -90,6 +99,7 @@ export function recordAttempt({ subject, question, answer, correct, sourceId, ta
   const interval = passed ? INTERVALS[Math.max(0, streak - 1)] : 0;
   const item = {
     ...previous, question: q, answer: a, sourceId: clean(sourceId, 160) || previous.sourceId, target: target && typeof target === 'object' ? target : previous.target,
+    ...(cleanSource(source) || previous.source ? { source: cleanSource(source) || previous.source } : {}),
     attempts: previous.attempts + 1, correct: previous.correct + (passed ? 1 : 0), wrong: previous.wrong + (passed ? 0 : 1),
     streak, interval, lastSeen: time, due: passed ? time + interval * DAY : time,
   };

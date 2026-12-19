@@ -45,7 +45,7 @@ export function studyCoachAnswer(text, { now = new Date() } = {}) {
   const top = subjects[0];
   const topic = top.subject.slice(0, 60);
   const nextStep = top.due.length
-    ? 'Next step: review ' + top.due.length + ' due ' + (top.due.length === 1 ? 'question' : 'questions') + ' in ' + topic + ' by asking “Quiz me on ' + topic + '”.'
+    ? 'Next step: review ' + top.due.length + ' due ' + (top.due.length === 1 ? 'question' : 'questions') + ' in ' + topic + ' by asking “Quiz me on ' + topic + '” or start them all with “Review my due questions”.'
     : top.weak.length ? 'Next step: retry the missed questions in ' + topic + ' with “Quiz me on ' + topic + '”.'
       : 'Next step: keep your streak with a fresh quiz on ' + topic + '.';
   const body = [

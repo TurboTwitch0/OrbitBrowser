@@ -45,5 +45,6 @@ test('study coach answers from real saved quiz progress and ignores other questi
   assert.match(answer.text, /missed 1 time/);
   assert.match(answer.text, /Next step: review 1 due question in Photosynthesis/);
   assert.match(answer.text, /Quiz me on Photosynthesis/);
+  assert.match(answer.text, /Review my due questions/);
   clearStudyProgress();
 });

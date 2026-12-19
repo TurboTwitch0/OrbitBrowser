@@ -197,11 +197,14 @@ function StudyResult({ result, sources, ...actions }) {
   const notes = Array.isArray(study.notes) ? study.notes.filter(note => typeof note?.text === 'string' && note.text.trim()) : [];
   const questions = Array.isArray(study.questions) ? study.questions.filter(item => typeof item?.question === 'string' && typeof item?.answer === 'string') : [];
   const sourceFor = id => sources.find(source => source.id === id);
-  const cards = practiceCards(questions);
+  const cards = practiceCards(questions).map(card => {
+    const source = sourceFor(card.sourceId) || card.source;
+    return source ? { ...card, source } : card;
+  });
   const subject = study.subject || result.query || 'Study notes';
   const progress = subjectProgress(subject);
   function read(item) {
-    const source = sourceFor(item.sourceId);
+    const source = sourceFor(item.sourceId) || item.source;
     if (source) onOpenSource({ ...source, quote: item.answer || item.text });
     else if (item.target) jumpTo({ ...item.target, quote: item.answer || item.text }, actions);
   }

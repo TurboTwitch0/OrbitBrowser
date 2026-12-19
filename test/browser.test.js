@@ -1262,6 +1262,7 @@ test('Orbit Today shows upcoming plans and spaced review counts', async t => {
   assert.deepEqual(order.slice(0, 2), ['Practice equations', 'Review cell transport']);
   const studyPanel = page.locator('.today-panel', { hasText: 'Study progress' });
   assert.match(await studyPanel.innerText(), /1\s*due to review/i);
+  assert.match(await page.locator('.today-asks').innerText(), /Review due questions/);
   await upcoming.getByRole('button', { name: /Practice equations/ }).click();
   await page.locator('.page-schedule').waitFor();
 });
@@ -1483,4 +1484,48 @@ test('study coach answers from real saved quiz progress on this device', async t
   assert.match(await turn.innerText(), /50% correct/);
   assert.match(await turn.innerText(), /Review these first/);
   assert.match(await turn.innerText(), /Plants absorb ____/);
+});
+
+test('review sessions quiz saved due and missed questions with sources', async t => {
+  const { page, enter } = await launch(t, '/#orbit-dashboard');
+  await page.evaluate(() => {
+    const now = Date.now();
+    const source = { id: 'wikipedia:1', title: 'Photosynthesis', url: 'https://en.wikipedia.org/?curid=1',
+      excerpt: 'Plants absorb light to convert carbon dioxide into sugars.' };
+    localStorage.setItem('orbit.study-progress.v1', JSON.stringify({
+      version: 1, attempts: 3, correct: 0, days: [],
+      subjects: {
+        photosynthesis: { subject: 'Photosynthesis', attempts: 2, correct: 0, updated: now, questions: {
+          a: { question: 'Fill in the blank · Plants absorb ____.', answer: 'light', attempts: 1, correct: 0, wrong: 1, interval: 0, streak: 0, due: now - 1000, lastSeen: now - 1000, source },
+          b: { question: 'Fill in the blank · Plants make ____.', answer: 'sugars', attempts: 1, correct: 0, wrong: 1, interval: 0, streak: 0, due: now - 1000, lastSeen: now - 1000 },
+        } },
+        mars: { subject: 'Mars', attempts: 1, correct: 0, updated: now, questions: {
+          c: { question: 'Fill in the blank · Mars is the ____ planet.', answer: 'fourth', attempts: 1, correct: 0, wrong: 1, interval: 0, streak: 0, due: now - 1000, lastSeen: now - 1000 },
+        } },
+      },
+    }));
+  });
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await enter('#orbit-dashboard-query', 'Review my due questions');
+  const turn = page.locator('.orbit-agent-turn').last();
+  await turn.locator('.or-drill').waitFor();
+  assert.match(await turn.locator('.or-drill header').innerText(), /1 OF 3/i);
+  assert.match(await turn.locator('.or-drill-question').innerText(), /Plants absorb/);
+  await turn.locator('input[aria-label="Missing word or number"]').fill('light');
+  await turn.locator('input[aria-label="Missing word or number"]').press('Enter');
+  assert.match(await turn.locator('.or-drill-actions [role=status]').innerText(), /Correct/);
+  assert.match(await turn.locator('.or-drill-context').innerText(), /From the passage[\s\S]*Plants absorb light\./i);
+  assert.match(await turn.locator('.or-drill-actions').innerText(), /Read passage/);
+  const savedSource = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.study-progress.v1')).subjects.photosynthesis.questions.a.source);
+  assert.equal(savedSource.url, 'https://en.wikipedia.org/?curid=1');
+  await turn.locator('input[aria-label="Missing word or number"]').press('Enter');
+  assert.match(await turn.locator('.or-drill header').innerText(), /2 OF 3/i);
+
+  await enter('#orbit-dashboard-query', 'Make a multiple-choice quiz from my missed questions');
+  await page.waitForFunction(() => document.querySelectorAll('.orbit-agent-turn').length === 2);
+  const exam = page.locator('.orbit-agent-turn').nth(1);
+  await exam.locator('.or-drill-choices button').first().waitFor();
+  assert.ok(await exam.locator('.or-drill-choices button').count() >= 3);
+  assert.match(await exam.locator('.or-drill').innerText(), /RECALL · 1 OF 3/i);
 });

@@ -134,6 +134,8 @@
 .or-drill .or-primary:enabled:hover { background: #ffb68e; }
 .or-drill .or-primary:disabled { opacity: .5; cursor: default; }
 .or-drill-actions { flex-wrap: wrap; margin-top: 12px; font-size: 12px; color: #d0c5e7; }
+.or-drill-context { margin: 12px 0 0; padding: 10px 12px; border: 1px solid #bea4f12e; border-radius: 10px; background: #100d1b59; color: #e7dded; font-size: 13px; line-height: 1.5; }
+.or-drill-context small { display: block; margin-bottom: 3px; letter-spacing: .08em; text-transform: uppercase; color: #c2a6ff; }
 .or-drill-actions [data-correct="true"] { color: #a8e7ca; }
 .or-drill-actions [data-correct="false"] { color: #ffc299; }
 .or-drill-review { margin: 4px 0 14px; max-height: 260px; overflow: auto; }

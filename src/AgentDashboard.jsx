@@ -5,6 +5,7 @@ import { MemoryControl } from './MemoryControl.jsx';
 import { memoryCommandAnswer, assistantMemoryPrompt } from './memory.js';
 import { recallAnswer } from './recall.js';
 import { studyCoachAnswer } from './study-coach.js';
+import { reviewSession } from './review-session.js';
 import { agentById, chooseWorkflow, rememberSearch } from './intent.js';
 import { bindSearchField } from './search-field.js';
 import { createTurboLite, getTurboLiteOfflineStatus, TURBO_LITE_MODEL_DOWNLOAD_MB } from './turbo-lite.js';
@@ -272,7 +273,7 @@ export function AgentDashboard({
       return;
     }
     // Local answers from saved data: chat recall and study coaching.
-    const localAssistant = !scope && !pageScope ? recallAnswer(question) ?? studyCoachAnswer(question) : null;
+    const localAssistant = !scope && !pageScope ? recallAnswer(question) ?? reviewSession(question) ?? studyCoachAnswer(question) : null;
     if (localAssistant) {
       pending.current?.abort();
       const recallContext = snapshot();
