@@ -77,3 +77,38 @@ test('library shelf exposes the built-in books without page markup', () => {
   assert.ok(shelf.every(book => book.id && book.title && book.sub));
   assert.ok(shelf.some(book => /Everyday wonders/.test(book.title)));
 });
+
+test('study coach estimates study time from today’s planner and the review forecast', t => {
+  useStorage(t);
+  clearStudyProgress();
+  const now = new Date(2026, 11, 19, 12, 0, 0);
+  const key = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+  const empty = studyCoachAnswer('How long should I study today?', { now });
+  assert.equal(empty.heading, 'No study time to plan');
+  assert.match(empty.text, /No planner sessions today and no saved quiz questions/);
+  assert.equal(empty.coach.empty, true);
+
+  localStorage.setItem('orbit.pages', JSON.stringify({ planDays: {
+    [key]: { title: 'Practice equations', subject: 'Maths', start: '16:00', end: '17:00', done: false },
+  } }));
+  for (const prompt of ['How long will my review take?', 'How long should I study today?', 'How much time do I need for reviews?', 'Estimate my study time']) {
+    assert.deepEqual(studyCoachRequest(prompt), { mode: 'time' }, prompt);
+  }
+  const plansOnly = studyCoachAnswer('How long should I study today?', { now });
+  assert.equal(plansOnly.heading, 'Study time');
+  assert.match(plansOnly.text, /Today’s plan: 1 session · about 60 min/);
+  assert.match(plansOnly.text, /16:00–17:00 · Practice equations \(Maths\)/);
+  assert.match(plansOnly.text, /No saved quiz reviews yet/);
+  assert.equal(plansOnly.coach.empty, true);
+
+  recordAttempt({ subject: 'Biology', question: 'Fill in the blank · Cells need ____ to make energy.', answer: 'glucose', correct: false, now });
+  recordAttempt({ subject: 'Chemistry', question: 'Fill in the blank · A catalyst lowers ____ energy.', answer: 'activation', correct: true, now });
+  const answer = studyCoachAnswer('How long will my review take?', { now });
+  assert.equal(answer.private, true);
+  assert.match(answer.text, /Today’s plan: 1 session · about 60 min/);
+  assert.match(answer.text, /Review load: 1 question due now · 2 within 7 days/);
+  assert.match(answer.text, /Estimated review time: about 2 min for the next 7 days/);
+  assert.match(answer.text, /Start now: ask “Review my due questions” for 1 due question \(about 1 min, Biology\)/);
+  assert.equal(answer.coach.scheduled, 2);
+  assert.equal(answer.coach.planMinutes, 60);
+});

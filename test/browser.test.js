@@ -1570,7 +1570,13 @@ test('both chats explain what Orbit can do without a model or network call', asy
 
 test('study coach answers from real saved quiz progress on this device', async t => {
   const { page, enter } = await launch(t, '/#orbit-dashboard');
-  await page.evaluate(() => localStorage.setItem('orbit.study-progress.v1', JSON.stringify({
+  await page.evaluate(() => {
+    const now = new Date();
+    const key = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+    localStorage.setItem('orbit.pages', JSON.stringify({ planDays: {
+      [key]: { title: 'Practice equations', subject: 'Maths', start: '16:00', end: '17:00', done: false },
+    } }));
+    localStorage.setItem('orbit.study-progress.v1', JSON.stringify({
     version: 1, attempts: 2, correct: 1, days: [],
     subjects: {
       photosynthesis: { subject: 'Photosynthesis', attempts: 2, correct: 1, updated: 1, questions: {
@@ -1578,7 +1584,8 @@ test('study coach answers from real saved quiz progress on this device', async t
         b: { question: 'Fill in the blank · Plants make ____.', answer: 'sugar', attempts: 1, correct: 1, wrong: 0, interval: 1, streak: 1, due: Date.now() + 86400000, lastSeen: 1 },
       } },
     },
-  })));
+  }));
+  });
   await page.reload();
   await page.locator('.shell').waitFor({ state: 'attached' });
   await enter('#orbit-dashboard-query', 'What should I study next?');
@@ -1613,6 +1620,15 @@ test('study coach answers from real saved quiz progress on this device', async t
   assert.match(await schedule.innerText(), /Review schedule/);
   assert.match(await schedule.innerText(), /Due now/);
   assert.match(await schedule.innerText(), /Photosynthesis/);
+  const beforeTime = await page.locator('.orbit-agent-turn').count();
+  await enter('#orbit-dashboard-query', 'How long will my review take?');
+  await page.waitForFunction(count => document.querySelectorAll('.orbit-agent-turn').length === count, beforeTime + 1);
+  const time = page.locator('.orbit-agent-turn').last();
+  await time.locator('.or-kind-local').waitFor();
+  assert.match(await time.innerText(), /Study time/);
+  assert.match(await time.innerText(), /Today’s plan: 1 session · about 60 min/);
+  assert.match(await time.innerText(), /Estimated review time: about 2 min for the next 7 days/);
+  assert.match(await time.innerText(), /Review my due questions/);
 });
 
 test('review sessions quiz saved due and missed questions with sources', async t => {

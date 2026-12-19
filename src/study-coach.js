@@ -4,6 +4,12 @@ import { read } from './state.js';
 
 // Local study coaching from real saved quiz results. No model or network call.
 const DAY = 86400000;
+const timeCommands = [
+  /^how long (?:will|would|does|do|should) (?:my |the |a )?(?:review|revision|study|quiz|practice)(?: session| time| block)? take(?: today)?[?.!]*$/i,
+  /^how long should i (?:study|revise|review)(?: today| now| for)?[?.!]*$/i,
+  /^how (?:much|many) (?:time|minutes) (?:do|will|should) (?:i|my (?:reviews?|study|revision)) (?:need|spend|take|have|allocate)(?: for| on)?(?: my)?(?: review| revision| study| reviews| studying| revising| reviewing)?(?: today)?[?.!]*$/i,
+  /^(?:estimate|show|tell me) (?:my )?(?:study|review|revision) time(?: for today)?[?.!]*$/i,
+];
 const planCommands = [
   /^(?:what|which) (?:should|do) i (?:study|revise|review|learn|work on|practice)(?: next| today| now| first)?[?.!]*$/i,
   /^what (?:do|should) i (?:need|have|got) to (?:study|revise|review|learn|practice)(?: next| today)?[?.!]*$/i,
@@ -23,13 +29,15 @@ export function studyCoachRequest(text) {
   if (typeof text !== 'string' || text.length > 160) return null;
   const value = text.trim();
   if (planCommands.some(pattern => pattern.test(value))) return { mode: 'plan' };
+  if (timeCommands.some(pattern => pattern.test(value))) return { mode: 'time' };
   let match = /^how am i doing(?: (?:in|on|with|for) (.+?))?[?.!]*$/i.exec(value);
   if (match) return match[1] ? { mode: 'subject', subject: cleanSubject(match[1]) } : { mode: 'overview' };
   match = /^(?:show|tell me|give me|what(?:'s|’s| is)) (?:me )?(?:my )?(?:study |quiz |learning )?(?:progress|score|accuracy|results?|stats?)(?: (?:in|on|for|with) (.+?))?[?.!]*$/i.exec(value);
   if (match) return match[1] ? { mode: 'subject', subject: cleanSubject(match[1]) } : { mode: 'overview' };
   if (/^(?:what(?:'s|’s| is)|show|tell me)(?: me)?(?: my)? (?:study |day )?streak(?: so far)?[?.!]*$/i.test(value)) return { mode: 'streak' };
   if (/^how many (?:questions?|answers?|quizzes) (?:have|did) i (?:answer(?:ed)?|do|complete|finish)(?: so far)?[?.!]*$/i.test(value)) return { mode: 'overview' };
-  if (/^when (?:is|will be) my next (?:review|quiz)[?.!]*$|^when should i (?:review|revise|study)(?: next| again)?[?.!]*$/i.test(value)) return { mode: 'next' };
+  if (/^when (?:is|will be) my next (?:review|quiz)[?.!]*$|^when should i (?:review|revise|study)(?: next| again)?[?.!]*$/i.test(value)
+    || /^how long (?:until|till|before) my next (?:review|quiz)[?.!]*$/i.test(value)) return { mode: 'next' };
   if (/^(?:show|tell me|what(?:'s|’s| is)) (?:me )?(?:my )?(?:review |study )?(?:schedule|forecast)(?: for (?:the )?(?:next|coming) week)?[?.!]*$/i.test(value)
     || /^(?:what|which) (?:reviews?|questions?) (?:are )?(?:coming up|scheduled)(?: (?:this|next) week| soon)?[?.!]*$/i.test(value)
     || /^(?:what|which) (?:is|are) due (?:this|next) week[?.!]*$/i.test(value)
@@ -195,6 +203,62 @@ function nextReviewAnswer(now) {
       'Scheduled questions: ' + items.length + '. Ask “Review my due questions” when they are due.' };
 }
 
+function parseMinutes(value) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value || '');
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return null;
+  return hours * 60 + minutes;
+}
+
+function timeAnswer(now) {
+  const plans = todayPlans(now);
+  const forecast = reviewForecast(now);
+  if (!plans.length && !forecast.total) {
+    return { ...emptyAnswer(), heading: 'No study time to plan',
+      text: 'No planner sessions today and no saved quiz questions yet. Add a session in the planner or ask “Quiz me on …” to start.' };
+  }
+  const planMinutes = plans.reduce((sum, plan) => {
+    const start = parseMinutes(plan.start);
+    const end = parseMinutes(plan.end);
+    return start !== null && end !== null && end > start ? sum + (end - start) : sum;
+  }, 0);
+  const lines = [];
+  if (plans.length) {
+    const done = plans.filter(plan => plan.done).length;
+    const duration = planMinutes ? ' · about ' + planMinutes + ' min' : '';
+    lines.push('• Today’s plan: ' + plans.length + (plans.length === 1 ? ' session' : ' sessions') +
+      (done ? ' (' + done + ' done)' : '') + duration);
+    lines.push(plans.map(plan => '– ' + planLine(plan).slice(2)).join('\n'));
+  }
+  if (!forecast.total) {
+    lines.push('• No saved quiz reviews yet. After a session, ask “Quiz me on …” to start review tracking.');
+    return { kind: 'local', label: 'Study', agent: 'study', private: true, sources: [], heading: 'Study time',
+      coach: { plans: plans.length, planMinutes, empty: true }, text: lines.join('\n') };
+  }
+  const { dueNow, days, next, later } = forecast;
+  const in7 = dueNow.length + days.reduce((sum, day) => sum + day.items.length, 0);
+  lines.push('• Review load: ' + dueNow.length + (dueNow.length === 1 ? ' question' : ' questions') + ' due now · ' +
+    in7 + ' within 7 days' + (later.length ? ' · ' + later.length + ' later' : '') + '.');
+  if (in7) lines.push('• Estimated review time: about ' + in7 + ' min for the next 7 days — a rough guide at about 1 minute per question.');
+  if (dueNow.length) {
+    const subject = dueNow[0].subject;
+    lines.push('• Start now: ask “Review my due questions” for ' + dueNow.length + ' due ' + (dueNow.length === 1 ? 'question' : 'questions') +
+      ' (about ' + dueNow.length + ' min' + (dueNow.length === 1 ? ', ' + subject : '') + ').');
+  } else if (days.length) {
+    const first = days[0];
+    lines.push('• Next review: ' + first.label + ' — ' + first.items[0].subject + ' (' + first.items.length +
+      (first.items.length === 1 ? ' question' : ' questions') + ').');
+  } else if (next) {
+    const wait = Math.max(1, Math.ceil((next.due - (now instanceof Date ? now : new Date(now)).getTime()) / DAY));
+    lines.push('• Next review: in ' + wait + (wait === 1 ? ' day' : ' days') + ' — ' + next.subject + '.');
+  }
+  return { kind: 'local', label: 'Study', agent: 'study', private: true, sources: [], heading: 'Study time',
+    coach: { plans: plans.length, planMinutes, due: dueNow.length, scheduled: in7, subjects: forecast.subjects },
+    text: lines.join('\n') };
+}
+
 function scheduleAnswer(now) {
   const forecast = reviewForecast(now);
   if (!forecast.total) return { ...emptyAnswer(), heading: 'No reviews scheduled' };
@@ -221,6 +285,7 @@ export function studyCoachAnswer(text, { now = new Date() } = {}) {
   const request = studyCoachRequest(text);
   if (!request) return null;
   if (request.mode === 'plan') return planAnswer(now);
+  if (request.mode === 'time') return timeAnswer(now);
   if (request.mode === 'overview') return overviewAnswer(now);
   if (request.mode === 'subject') return subjectAnswer(request.subject, now);
   if (request.mode === 'streak') return streakAnswer(now);
