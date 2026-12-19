@@ -368,6 +368,7 @@ function studyHubPanels(overview, savedReadings, savedHighlights, savedNotes = [
     action('clock', 'Review schedule', 'See the next seven days', 'Show my review schedule', 'study') +
     action('note', 'Quiz my notes', 'Make questions from saved notes', 'Quiz me on my notes', 'study') +
     action('bookmark', 'Quiz my highlights', 'Practice saved Reader quotes', 'Quiz me on my highlights', 'study') +
+    action('refresh', 'Explain a mistake', 'See why a saved answer was wrong', 'Explain my mistake', 'study') +
     action('play', '30-minute session', 'Make room to focus', 'Create a 30-minute study session', 'tabs') +
     '<button type="button" class="today-action" data-tab="study-plan" data-tab-space="study">' + icon('note', 16) + '<span><strong>Open planner</strong><small>Edit this week’s plans</small></span></button>' +
     '<button type="button" class="today-action" data-tab="chemistry" data-tab-space="study">' + icon('study', 16) + '<span><strong>Open notes</strong><small>Reaction rates field guide</small></span></button>' +
@@ -386,7 +387,9 @@ function studyHubPanels(overview, savedReadings, savedHighlights, savedNotes = [
       '<div class="today-subject-track" role="img" aria-label="' + row.accuracy + '% accuracy"><i style="width:' + row.accuracy + '%"></i></div>' +
       '<div class="today-subject-foot"><span>' + row.accuracy + '%</span>' +
       (row.due ? '<em class="today-subject-tag is-due">' + row.due + ' due</em>' : '') +
-      (row.weak ? '<em class="today-subject-tag is-weak">' + row.weak + ' missed</em>' : '') + '</div></li>').join('') + '</ul>'
+      (row.weak ? '<em class="today-subject-tag is-weak">' + row.weak + ' missed</em>' : '') +
+      '<button type="button" class="today-subject-practice" data-ask="' + escape('Quiz me on ' + row.subject) + '" data-ask-workflow="study" aria-label="' +
+      escape('Practice ' + row.subject) + '">Practice' + icon('right', 11) + '</button></div></li>').join('') + '</ul>'
       : '<p class="today-weak-empty">No quiz results yet. Ask “Quiz me on …” in Ask Turbo AI to start your first subject.</p>') + '</section>';
   const reviewRow = (when, count, subjectNames, kind, question) => '<li class="today-review-row' + (kind ? ' is-' + kind : '') + '">' +
     '<button type="button" data-ask="' + escape(question) + '" data-ask-workflow="study">' +

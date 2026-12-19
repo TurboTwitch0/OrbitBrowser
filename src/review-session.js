@@ -26,7 +26,7 @@ function savedRows() {
     .map(item => ({ ...item, subject: bucket.subject })));
 }
 
-function toQuestion(item) {
+export function toQuestion(item) {
   const match = /^Fill in the blank · ([\s\S]*?)____([\s\S]*)$/.exec(item.question || '');
   const missing = String(item.answer ?? '').trim();
   if (!match || !missing || missing.length > 50) return null;

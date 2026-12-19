@@ -21,6 +21,7 @@ import { studyCoachAnswer } from './study-coach.js';
 import { helpAnswer } from './help.js';
 import { highlightQuizChatAnswer, highlightRecallAnswer } from './highlight-recall.js';
 import { noteQuizChatAnswer } from './note-quiz.js';
+import { explainMistakeChatAnswer } from './mistake-explainer.js';
 import { reviewChatAnswer } from './review-session.js';
 import { threadFileName, threadTranscript } from './chat-export.js';
 import { planTurboAction, planTurboComputerAction } from './turbo-actions.js';
@@ -1156,7 +1157,7 @@ export function mountTurbo(root, {
     const calculation = currentAgent === 'general' && mode === LOCAL && !activeThread?.private ? answerTurboCalculation(text) : null;
     const help = currentAgent === 'general' && !activeThread?.private ? helpAnswer(text) ?? highlightRecallAnswer(text) ?? noteQuizChatAnswer(text) ?? highlightQuizChatAnswer(text) : null;
     const localAssistant = help ?? (currentAgent === 'general' && mode === LOCAL && !activeThread?.private && calculation === null
-      ? memoryCommandAnswer(text) ?? recallAnswer(text) ?? reviewChatAnswer(text) ?? studyCoachAnswer(text) : null);
+      ? memoryCommandAnswer(text) ?? recallAnswer(text) ?? reviewChatAnswer(text) ?? explainMistakeChatAnswer(text) ?? studyCoachAnswer(text) : null);
     if (currentAgent === SEARCH && !navigator.onLine) {
       notify('Connect to the internet to search. Your question is still here.', 'error');
       return;

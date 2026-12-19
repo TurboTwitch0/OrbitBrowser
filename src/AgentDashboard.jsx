@@ -5,6 +5,7 @@ import { MemoryControl } from './MemoryControl.jsx';
 import { memoryCommandAnswer, assistantMemoryPrompt } from './memory.js';
 import { recallAnswer } from './recall.js';
 import { studyCoachAnswer } from './study-coach.js';
+import { explainMistake } from './mistake-explainer.js';
 import { reviewSession } from './review-session.js';
 import { helpAnswer } from './help.js';
 import { highlightQuiz, highlightRecallAnswer } from './highlight-recall.js';
@@ -277,7 +278,7 @@ export function AgentDashboard({
       return;
     }
     // Local answers from saved data: chat recall and study coaching.
-    const localAssistant = !scope && !pageScope ? helpAnswer(question) ?? highlightRecallAnswer(question) ?? noteQuiz(question) ?? highlightQuiz(question) ?? recallAnswer(question) ?? reviewSession(question) ?? studyCoachAnswer(question) : null;
+    const localAssistant = !scope && !pageScope ? helpAnswer(question) ?? highlightRecallAnswer(question) ?? noteQuiz(question) ?? highlightQuiz(question) ?? recallAnswer(question) ?? reviewSession(question) ?? explainMistake(question) ?? studyCoachAnswer(question) : null;
     if (localAssistant) {
       pending.current?.abort();
       const recallContext = snapshot();

@@ -1803,3 +1803,48 @@ test('Study tab suggests a next step from real data and quizzes saved notes', as
   assert.match(await page.locator('.today-focus').innerText(), /Clear 1 due review/);
   assert.match(await page.locator('.today-focus').innerText(), /In Notes: Cell guide/);
 });
+
+test('Ask Turbo AI explains a saved mistake from the saved passage and retries it', async t => {
+  const { page, calls, enter } = await launch(t, '/#orbit-dashboard');
+  const now = Date.now();
+  await page.evaluate(time => {
+    localStorage.setItem('orbit.study-progress.v1', JSON.stringify({ version: 1, attempts: 1, correct: 0, days: ['2026-12-19'],
+      subjects: { biology: { subject: 'Biology', attempts: 1, correct: 0, updated: time, questions: {
+        'quiz-one': { question: 'Fill in the blank · Cells need ____ to make energy.', answer: 'glucose', attempts: 1, correct: 0, wrong: 1,
+          interval: 0, streak: 0, due: time, lastSeen: time, sourceId: 'https://example.com/cells',
+          source: { id: 'https://example.com/cells', title: 'Cell energy', url: 'https://example.com/cells',
+            excerpt: 'Cells need glucose to make energy during respiration. Glucose is a simple sugar.' } },
+      } } } }));
+  }, now);
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await page.goto(page.url().split('#')[0]);
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await page.locator('[data-space="study"]').click();
+  await page.locator('.dashboard[data-today-space="study"]').waitFor();
+  assert.match(await page.locator('.today-study-actions').innerText(), /Explain a mistake/);
+  assert.equal(await page.locator('.today-subject-practice[aria-label="Practice Biology"]').count(), 1);
+  await page.goto(page.url().split('#')[0] + '#orbit-dashboard');
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await enter('#orbit-dashboard-query', 'Explain my mistake');
+  const turn = page.locator('.orbit-agent-turn').last();
+  await turn.getByRole('button', { name: /Start quiz/ }).waitFor();
+  const text = await turn.innerText();
+  assert.match(text, /Why you missed this · Biology/);
+  assert.match(text, /Correct answer: glucose/);
+  assert.match(text, /From Cell energy: “Cells need glucose to make energy during respiration\.”/);
+  await turn.getByRole('button', { name: /Start quiz/ }).click();
+  await turn.locator('.or-drill').waitFor();
+  assert.match(await turn.locator('.or-drill-question').innerText(), /Cells need ____ to make energy\./);
+  await turn.locator('input[aria-label="Missing word or number"]').fill('glucose');
+  await turn.locator('input[aria-label="Missing word or number"]').press('Enter');
+  assert.match(await turn.locator('.or-drill-actions [role=status]').innerText(), /Correct/);
+  assert.match(await turn.locator('.or-drill-context').innerText(), /Cells need glucose to make energy\./);
+  await turn.locator('input[aria-label="Missing word or number"]').press('Enter');
+  await turn.locator('.or-drill-complete').waitFor();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.study-progress.v1')).subjects.biology);
+  assert.equal(saved.attempts, 2);
+  assert.equal(saved.correct, 1);
+  assert.ok(Object.values(saved.questions).some(item => item.question === 'Fill in the blank · Cells need ____ to make energy.' && item.correct === 1));
+  assert.deepEqual(calls, []);
+});

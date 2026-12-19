@@ -523,6 +523,8 @@ dialog::backdrop { background: #07080bb5; backdrop-filter: blur(5px); }
 .today-subject-tag { font-style: normal; padding: 1px 6px; border-radius: 999px; background: rgba(255,255,255,.07); color: rgba(255,235,215,.65); }
 .today-subject-tag.is-due { background: rgba(255,138,61,.16); color: #ffd4ad; }
 .today-subject-tag.is-weak { background: rgba(255,100,100,.13); color: #ffc2bd; }
+.today-subject-practice { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; padding: 2px 7px; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; background: transparent; color: rgba(255,235,215,.8); font: inherit; font-size: .7rem; cursor: pointer; }
+.today-subject-practice:hover, .today-subject-practice:focus-visible { border-color: rgba(255,176,127,.55); color: #fff; background: rgba(255,138,61,.14); }
 
 /* Saved link folders */
 .saved-link-folder { display: inline-flex; align-items: center; gap: 6px; margin: -8px 0 14px; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.04); color: #d9d2e4; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
