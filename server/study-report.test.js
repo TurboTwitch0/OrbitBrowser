@@ -82,6 +82,19 @@ test('study report is honest when a week has no saved answers', t => {
   assert.equal(studyReportAnswer('Quiz me on my notes', { now }), null);
 });
 
+test('a loaded progress record is frozen, so a reader cannot change the cache', t => {
+  useStorage(t);
+  clearStudyProgress();
+  recordAttempt({ subject: 'Biology', question: 'Fill in the blank · Cells need ____.', answer: 'glucose', correct: true, now });
+  const state = loadStudyProgress();
+  assert.equal(Object.isFrozen(state), true);
+  assert.equal(Object.isFrozen(state.subjects.biology), true);
+  assert.equal(Object.isFrozen(Object.values(state.subjects.biology.questions)[0]), true);
+  assert.throws(() => { state.attempts += 1; }, TypeError);
+  assert.equal(loadStudyProgress().attempts, 1);
+  assert.equal(JSON.parse(globalThis.localStorage.getItem(STUDY_KEY)).attempts, 1);
+});
+
 test('saved progress is reused until the stored record changes', t => {
   const store = useStorage(t);
   clearStudyProgress();

@@ -33,8 +33,9 @@ const references = ['Photosynthesis', 'Chlorophyll', 'Light reaction'].map((titl
 }));
 
 async function launch(t, path = '/', options = {}) {
+  const { init, ...contextOptions } = options;
   const context = await browser.newContext({
-    viewport: { width: 1366, height: 860 }, reducedMotion: 'reduce', serviceWorkers: 'block', ...options,
+    viewport: { width: 1366, height: 860 }, reducedMotion: 'reduce', serviceWorkers: 'block', ...contextOptions,
   });
   const page = await context.newPage();
   const errors = [];
@@ -44,6 +45,7 @@ async function launch(t, path = '/', options = {}) {
     assert.deepEqual(errors, []);
   });
   page.setDefaultTimeout(6000);
+  if (init) await page.addInitScript(init);
   const calls = [];
   await page.route('**/*', async route => {
     const req = route.request();
@@ -667,6 +669,23 @@ test('numbered citations open the exact page and comparison requests cover both 
   assert.equal(queries.length, 2);
 });
 
+
+test('an early ask and the Ctrl+K focus survive while the dashboard chunk loads', async t => {
+  const { page } = await launch(t, '/', { init: () => {
+    window.__idle = [];
+    window.requestIdleCallback = callback => window.__idle.push(callback);
+    window.cancelIdleCallback = () => {};
+  } });
+  assert.equal(await page.locator('#orbit-dashboard-query').count(), 0);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('orbit:ask-dashboard', { detail: 'What is 2 + 2?' })));
+  const turns = page.locator('.orbit-agent-turn[data-turn]');
+  await turns.first().waitFor();
+  assert.match(await turns.first().innerText(), /What is 2 \+ 2\?/);
+  assert.match(await turns.first().innerText(), /4/);
+  assert.equal(await turns.count(), 1);
+  await page.keyboard.press('Control+k');
+  await page.waitForFunction(() => document.activeElement?.id === 'orbit-dashboard-query');
+});
 
 test('Resume browser restores the conversation anchor, selected agent, draft and open source on a phone', async t => {
   const { page, enter, button } = await launch(t, '/#orbit-dashboard', { viewport: { width: 390, height: 844 }, hasTouch: true });

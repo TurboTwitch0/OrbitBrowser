@@ -89,6 +89,14 @@ function sanitize(raw) {
 let cachedRaw;
 let cachedState;
 
+// Freeze the shared record so a reader cannot change the cache by accident.
+function deepFreeze(value) {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  for (const child of Object.values(value)) deepFreeze(child);
+  return value;
+}
+
 function storedRaw() {
   try { return globalThis.localStorage?.getItem(STUDY_KEY) ?? null; } catch { return null; }
 }
@@ -98,7 +106,7 @@ export function loadStudyProgress() {
   if (raw !== cachedRaw || !cachedState) {
     let parsed = null;
     try { parsed = raw === null ? null : JSON.parse(raw); } catch { parsed = null; }
-    cachedState = sanitize(parsed);
+    cachedState = deepFreeze(sanitize(parsed));
     cachedRaw = raw;
   }
   // Readers must not change the record. recordAttempt copies it before writing.

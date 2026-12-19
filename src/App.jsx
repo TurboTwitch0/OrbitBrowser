@@ -17,10 +17,8 @@ export function App({ workspace, bridge }) {
     setDashboardState(value);
     if (value) setDashboardMounted(true);
   }, []);
-  const pendingAsk = useRef(null);
-  const pendingFocus = useRef(null);
-  const pendingRestore = useRef(null);
-  const pendingAttach = useRef(null);
+  // Calls to the dashboard handle wait here until its chunk has loaded.
+  const pendingCalls = useRef([]);
   const [dock, renderDock] = useState(() => restoreDock(read(DOCK_STORAGE, null)));
   const dockRef = useRef(dock);
   const pages = useRef(new Map());
@@ -161,44 +159,38 @@ export function App({ workspace, bridge }) {
     return true;
   }
 
+  // The dashboard chunk can load after an early ask, focus call, page attach or
+  // restored conversation. Keep those calls in one queue, in arrival order.
+  function callDashboard(method, ...args) {
+    if (dashboardRef.current && !pendingCalls.current.length) dashboardRef.current[method]?.(...args);
+    else pendingCalls.current.push([method, args]);
+  }
+
   function showDashboard(workflow) {
     if (location.hash.toLowerCase() !== '#orbit-dashboard') history.replaceState(null, '', location.pathname + location.search + '#orbit-dashboard');
-    pendingFocus.current = workflow;
     setDashboard(true);
-    if (dashboardRef.current) {
-      pendingFocus.current = null;
-      dashboardRef.current.focus(workflow);
-    }
+    callDashboard('focus', workflow);
   }
 
   function ask(input) {
     const request = typeof input === 'string' ? { question: input } : input;
     if (!request?.question) return;
-    pendingAsk.current = request;
     showDashboard();
-    if (dashboardRef.current) {
-      pendingAsk.current = null;
-      dashboardRef.current.ask(request);
-    }
+    callDashboard('ask', request);
   }
 
-  // The dashboard chunk can finish after an early ask, a focus call or a
-  // restored conversation. Replay those calls when its handle is ready.
   const dashboardReady = useCallback(() => {
-    const focus = pendingFocus.current;
-    const restore = pendingRestore.current;
-    const attach = pendingAttach.current;
-    const request = pendingAsk.current;
-    pendingFocus.current = pendingRestore.current = pendingAttach.current = pendingAsk.current = null;
-    if (focus !== null) dashboardRef.current?.focus(focus);
-    if (restore) dashboardRef.current?.restore(restore);
-    if (attach) dashboardRef.current?.attachPage(attach.page, attach.selection);
-    if (request) dashboardRef.current?.ask(request);
+    const calls = pendingCalls.current;
+    pendingCalls.current = [];
+    for (const [method, args] of calls) dashboardRef.current?.[method]?.(...args);
   }, []);
 
   // Load the AI dashboard after the first screen. A click opens it at once.
   useEffect(() => {
     if (dashboardMounted) return;
+    // Do not spend a data-saver plan or a slow link on the AI chunk.
+    const connection = navigator.connection;
+    if (connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType || '')) return;
     const mount = () => setDashboardMounted(true);
     if ('requestIdleCallback' in window) {
       const id = requestIdleCallback(mount, { timeout: 4000 });
@@ -297,8 +289,7 @@ export function App({ workspace, bridge }) {
     if (place?.activeId === dockRef.current.activeId) {
       workspace.resume(place.workspace);
       if (place.dashboard) {
-        if (dashboardRef.current) dashboardRef.current.restore(place.conversation);
-        else pendingRestore.current = place.conversation;
+        callDashboard('restore', place.conversation);
         if (location.hash !== '#orbit-dashboard') history.replaceState(null, '', location.pathname + location.search + '#orbit-dashboard');
         setDashboard(true);
       } else showWorkspace();
@@ -345,8 +336,7 @@ export function App({ workspace, bridge }) {
           const current = snapshot().page;
           if (!current) return;
           showDashboard('auto');
-          if (dashboardRef.current) dashboardRef.current.attachPage(current, selection);
-          else pendingAttach.current = { page: current, selection };
+          callDashboard('attachPage', current, selection);
           if (stacked) {
             // Keep the tab and its scroll position. Give the question and
             // keyboard the whole phone screen until the user resumes reading.

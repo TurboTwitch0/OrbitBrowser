@@ -1231,7 +1231,8 @@ document.addEventListener('keydown', event => {
   if (app.hidden) {
     if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'k') {
       event.preventDefault();
-      document.querySelector('#orbit-dashboard-query')?.focus();
+      // The dashboard chunk can still be loading, so ask the app to open and focus it.
+      window.dispatchEvent(new CustomEvent('orbit:show-dashboard'));
     }
     return;
   }
