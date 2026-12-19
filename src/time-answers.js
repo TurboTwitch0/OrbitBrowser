@@ -31,6 +31,15 @@ function asDate(text, today, direction = 1) {
 
 function dateAnswer(text, today) {
   const result = (value, detail) => ({ kind: 'calendar', label: 'Calendar', value, detail });
+  if (/^(?:what(?:'s| is)(?: the)?(?: today'?s date| date today)|what day is (?:it|today)|what day of the week is it)$/.test(text)) {
+    return result(readable(today), 'Local calendar');
+  }
+  text = text
+    .replace(/^(?:how many |number of )?days? (?:are\s+)?(?:left|remaining|there)\s+(?=until|till|to|since|between|from)/, 'days ')
+    .replace(/^what(?:'s| is) (?:the )?date\s+(?=\d)/, 'what date is ')
+    .replace(/^what date is it\s+/, 'what date is ')
+    .replace(/^what day is it\s+/, 'what day is ')
+    .replace(/^what(?:'s| is)\s+(?=\d{1,5} (?:days?|weeks?) (?:from|after|before)\b)/, '');
   const between = /^(?:how many )?days? (?:until|till|to|since|between|from) (.+)$/.exec(text);
   if (between) {
     const since = /\bsince\b/.test(text);

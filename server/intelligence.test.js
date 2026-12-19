@@ -317,6 +317,13 @@ test('calendar answers count whole dates, even over leap years and changes of ti
   assert.equal(lookup('next tuesday').value, 'Tuesday, January 5, 2027');
   assert.equal(lookup('what day is 31 december 2026').value, 'Thursday, December 31, 2026');
   assert.equal(lookup('what day will february 29 be').value, 'Tuesday, February 29, 2028');
+  assert.equal(lookup("what's today's date").value, 'Tuesday, December 29, 2026');
+  assert.equal(lookup('what day is it').value, 'Tuesday, December 29, 2026');
+  assert.equal(lookup('how many days are left until january 1').value, '3 days');
+  assert.equal(lookup('how many days are there until 2027-01-01').value, '3 days');
+  assert.equal(lookup("what's 30 days from today").value, 'Thursday, January 28, 2027');
+  assert.equal(lookup('what is the date 5 days from today').value, 'Sunday, January 3, 2027');
+  assert.equal(lookup('what date is it 1 week before 2027-01-01').value, 'Friday, December 25, 2026');
   assert.equal(lookup('days until 2025-02-29'), undefined);
   assert.equal(lookup('days until june 31'), undefined);
   assert.equal(lookup('1 day ago today'), undefined);
