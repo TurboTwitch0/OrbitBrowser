@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseStudyCoach, studyCoachAnswer } from '../src/study-coach.js';
+import { followUps } from '../src/follow-ups.js';
 import { clearStudyProgress, recordAttempt } from '../src/study-progress.js';
 
 function useStorage(t) {
@@ -81,6 +82,8 @@ test('study coach answers progress, subject, streak and next review questions', 
   assert.match(overview.text, /Mars — 100% correct across 1 answer/);
   assert.match(overview.text, /Plants absorb ____/);
   assert.match(overview.text, /Review my due questions/);
+  const chips = followUps(overview).map(choice => choice.question);
+  assert.deepEqual(chips, ['Review my due questions', 'Review my missed questions', 'Show my study progress', 'When is my next review?']);
 
   const subject = studyCoachAnswer('How am I doing in Photosynthesis?', { now });
   assert.equal(subject.heading, 'Photosynthesis progress');
@@ -108,4 +111,5 @@ test('study coach answers progress, subject, streak and next review questions', 
   clearStudyProgress();
   assert.match(studyCoachAnswer("What's my streak?").text, /start a streak/);
   assert.equal(studyCoachAnswer('When is my next review?').heading, 'No reviews scheduled');
+  assert.deepEqual(followUps(studyCoachAnswer('What should I study next?')), []);
 });

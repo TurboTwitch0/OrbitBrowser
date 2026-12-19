@@ -19,6 +19,7 @@ import { memoryCommandAnswer, assistantMemoryPrompt } from './memory.js';
 import { recallAnswer } from './recall.js';
 import { studyCoachAnswer } from './study-coach.js';
 import { reviewChatAnswer } from './review-session.js';
+import { threadFileName, threadTranscript } from './chat-export.js';
 import { planTurboAction, planTurboComputerAction } from './turbo-actions.js';
 import { renderTurboScreen, bindTurboScreen } from './turbo-screen.js';
 import { renderTurboComputer, bindTurboComputer } from './turbo-computer.js';
@@ -282,6 +283,7 @@ export function mountTurbo(root, {
     <aside class="turbo-rail" aria-label="TurboAgents chat history">
       <div class="turbo-brand"><span class="turbo-mark" aria-hidden="true">✦</span><span>TurboAgents<small>in OrbitBrowser</small></span></div>
       <button type="button" class="turbo-new" id="turbo-new">${icon('plus', 16)} New chat</button>
+      <button type="button" class="turbo-export" id="turbo-export" hidden>Export chat</button>
       <label class="turbo-thread-search">${icon('search', 14)}<input type="search" id="turbo-thread-query" maxlength="120" placeholder="Search chats" aria-label="Search chat history"></label>
       <div class="turbo-threads"></div>
       <div class="turbo-rail-foot">${icon('check', 15)} Chats are stored on this device</div>
@@ -703,6 +705,31 @@ export function mountTurbo(root, {
     renderComputerAction();
     renderModel();
     renderSearchFallback();
+    const active = thread();
+    const exportButton = query('#turbo-export');
+    const exportable = Boolean(active && !active.private && active.messages.some(message =>
+      (message?.role === 'user' || message?.role === 'assistant') && typeof message?.text === 'string' && message.text.trim()));
+    exportButton.hidden = !exportable;
+    exportButton.disabled = Boolean(pending);
+  }
+
+  function exportThread() {
+    const text = threadTranscript(thread());
+    if (!text) return;
+    try {
+      const blob = new Blob([text], { type: 'text/markdown' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = threadFileName();
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      notify('Chat exported as Markdown.');
+    } catch {
+      notify('Could not export this chat in this browser.', 'error');
+    }
   }
 
   function saveMessage(item, ...messages) {
@@ -1307,6 +1334,7 @@ export function mountTurbo(root, {
       return;
     }
     if (action.id === 'turbo-new') beginChat();
+    else if (action.id === 'turbo-export') exportThread();
     else if (action.id === 'turbo-screen') screen.open();
     else if (action.id === 'turbo-computer') computer.open();
     else if (action.id === 'turbo-computer-run') void runComputerAction();

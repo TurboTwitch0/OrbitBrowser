@@ -28,6 +28,15 @@ export function followUps(result) {
     { question: 'Summarize those notes', workflow: 'summarize' },
     { question: 'Make a 20-minute plan from those', workflow: 'tabs' },
   ];
+  if (result.coach?.empty) return [];
+  if (result.coach) {
+    const choices = [];
+    if (Number(result.coach.due) > 0) choices.push({ question: 'Review my due questions', workflow: 'study' });
+    if (Number(result.coach.weak) > 0) choices.push({ question: 'Review my missed questions', workflow: 'study' });
+    if (result.coach.subjects || result.coach.subject) choices.push({ question: 'Show my study progress', workflow: 'study' });
+    choices.push({ question: 'When is my next review?', workflow: 'study' });
+    return choices.slice(0, 4);
+  }
   if (result.comparison?.entries?.length >= 2) return [
     { question: 'How many more?', workflow: 'research' },
     { question: 'Put them in a comparison table', workflow: 'research' },

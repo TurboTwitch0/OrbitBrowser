@@ -996,6 +996,16 @@ test('Turbo chat supports branching, editing in a branch, history search and saf
   assert.match(await page.locator('.turbo-md').innerText(), /<img src=x/);
   assert.equal(await page.locator('.turbo-message[data-role="assistant"] [data-reply="regenerate"]').count(), 1);
   assert.equal(await page.locator('.turbo-message[data-role="assistant"] [data-reply="branch"]').count(), 1);
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('#turbo-export').click();
+  const download = await downloadPromise;
+  assert.match(download.suggestedFilename(), /^turbo-chat-\d{4}-\d{2}-\d{2}\.md$/);
+  const exported = await readFile(await download.path(), 'utf8');
+  assert.match(exported, /# Explain tables/);
+  assert.match(exported, /## Orbit/);
+  assert.match(exported, /Comparing cells/);
+  await page.locator('#turbo-new').click();
+  await page.waitForFunction(() => document.querySelector('#turbo-export').hidden);
 });
 
 
@@ -1497,6 +1507,11 @@ test('study coach answers from real saved quiz progress on this device', async t
   assert.match(await overview.innerText(), /Your study progress/);
   assert.match(await overview.innerText(), /Current streak/);
   assert.match(await overview.innerText(), /Review my due questions/);
+  await overview.getByRole('button', { name: 'Review my due questions' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.orbit-agent-turn').length === 4);
+  const followUp = page.locator('.orbit-agent-turn').nth(3);
+  await followUp.locator('.or-drill').waitFor();
+  assert.match(await followUp.locator('.or-drill-question').innerText(), /Plants absorb/);
 });
 
 test('review sessions quiz saved due and missed questions with sources', async t => {

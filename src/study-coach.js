@@ -88,7 +88,6 @@ function overviewAnswer(now) {
   const weakLines = summary.weak.slice(0, 3).map(item =>
     '– ' + item.question.replace(/^Fill in the blank · /, '').slice(0, 120) + ' (missed ' + item.wrong + (item.wrong === 1 ? ' time' : ' times') + ')');
   const text = [
-    'Study progress on this device',
     '• ' + summary.accuracy + '% correct across ' + summary.attempted + (summary.attempted === 1 ? ' answer' : ' answers') + ' (' + summary.correct + ' correct)',
     '• Current streak: ' + summary.streak + (summary.streak === 1 ? ' day' : ' days') + ' · ' + summary.activeDays + (summary.activeDays === 1 ? ' active day' : ' active days'),
     '• ' + summary.due + (summary.due === 1 ? ' question due for review' : ' questions due for review') + ' · ' + summary.weak.length + (summary.weak.length === 1 ? ' weak topic' : ' weak topics'),
@@ -96,7 +95,8 @@ function overviewAnswer(now) {
     weakLines.length ? '\nReview these first\n' + weakLines.join('\n') : '',
     summary.due ? '\nNext step: ask “Review my due questions” to start a quiz from saved progress.' : '\nNext step: ask “Quiz me on …” to keep practicing.',
   ].filter(Boolean).join('\n');
-  return { kind: 'local', label: 'Study', agent: 'study', private: true, sources: [], heading: 'Your study progress', text };
+  return { kind: 'local', label: 'Study', agent: 'study', private: true, sources: [], heading: 'Your study progress',
+    coach: { subjects: summary.subjects.length, due: summary.due, weak: summary.weak.length }, text };
 }
 
 function subjectAnswer(name, now) {
@@ -114,7 +114,6 @@ function subjectAnswer(name, now) {
   const due = dueQuestions(bucket.subject, now);
   const accuracy = bucket.attempts ? Math.round(100 * bucket.correct / bucket.attempts) : 0;
   const text = [
-    'Study progress for ' + bucket.subject + ' on this device',
     '• ' + accuracy + '% correct across ' + bucket.attempts + (bucket.attempts === 1 ? ' answer' : ' answers'),
     '• ' + due.length + (due.length === 1 ? ' question due for review' : ' questions due for review') + ' · ' + weak.length + (weak.length === 1 ? ' question missed' : ' questions missed'),
     weak.length ? '\nReview these first\n' + weak.map(item =>
@@ -130,8 +129,7 @@ function subjectAnswer(name, now) {
 function streakAnswer(now) {
   const summary = studySummary(now);
   const text = summary.attempted
-    ? ['Study streak on this device',
-        '• Current streak: ' + summary.streak + (summary.streak === 1 ? ' day' : ' days'),
+    ? ['• Current streak: ' + summary.streak + (summary.streak === 1 ? ' day' : ' days'),
         '• Active study days saved: ' + summary.activeDays,
         '• Answers saved: ' + summary.attempted + ' · ' + summary.accuracy + '% correct',
         summary.streak ? 'Keep it going with “Review my due questions” or a new quiz.' : 'Answer one quiz question today to start a streak.'].join('\n')

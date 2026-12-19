@@ -118,6 +118,25 @@
 }
 .turbo-new:not(:disabled):hover { background: #ffad7a2c; border-color: #ffae82a6; }
 .turbo-new svg { flex: 0 0 auto; width: 15px; height: 15px; }
+.turbo-export {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  width: 100%;
+  margin: -5px 0 10px;
+  padding: 6px 9px;
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 9px;
+  color: #d7d3e6;
+  background: rgba(255,255,255,.03);
+  font-size: 11px;
+  font-weight: 560;
+}
+.turbo-export[hidden] { display: none; }
+.turbo-export:not(:disabled):hover { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.22); }
+.turbo-export:disabled { opacity: .5; cursor: default; }
 .turbo-threads {
   display: grid;
   align-content: start;
