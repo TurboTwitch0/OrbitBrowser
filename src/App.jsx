@@ -19,6 +19,7 @@ export function App({ workspace, bridge }) {
   }, []);
   // Calls to the dashboard handle wait here until its chunk has loaded.
   const pendingCalls = useRef([]);
+  const readyWaiters = useRef([]);
   const [dock, renderDock] = useState(() => restoreDock(read(DOCK_STORAGE, null)));
   const dockRef = useRef(dock);
   const pages = useRef(new Map());
@@ -184,7 +185,27 @@ export function App({ workspace, bridge }) {
     const calls = pendingCalls.current;
     pendingCalls.current = [];
     for (const [method, args] of calls) dashboardRef.current?.[method]?.(...args);
+    const waiters = readyWaiters.current;
+    readyWaiters.current = [];
+    for (const waiter of waiters) waiter();
   }, []);
+
+  // The on-device ranker lives in the AI chunk. Search by meaning asks before
+  // that chunk may be loaded, so mount it and wait instead of returning nothing.
+  function related(docs, query, signal) {
+    if (dashboardRef.current) return dashboardRef.current.related(docs, query, signal);
+    setDashboardMounted(true);
+    return new Promise(resolve => {
+      const abort = () => { readyWaiters.current = readyWaiters.current.filter(item => item !== done); resolve([]); };
+      const done = () => {
+        signal?.removeEventListener?.('abort', abort);
+        resolve(dashboardRef.current?.related(docs, query, signal) ?? []);
+      };
+      if (signal?.aborted) { resolve([]); return; }
+      signal?.addEventListener?.('abort', abort, { once: true });
+      readyWaiters.current.push(done);
+    });
+  }
 
   // The AI chunk is large, so it loads only when the visitor shows interest:
   // a hover or focus on an AI entry, or Ctrl+K. A click opens it at once.
@@ -233,7 +254,7 @@ export function App({ workspace, bridge }) {
   }
 
   useImperativeHandle(bridge, () => ({ show: showDashboard, ask, open: openSource, openMany, sources, selectSource,
-    related: (docs, query, signal) => dashboardRef.current?.related(docs, query, signal),
+    related,
   }));
   useEffect(flush, [dock, flush]);
   useEffect(() => {

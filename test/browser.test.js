@@ -474,6 +474,28 @@ test('the start page loads the AI chunk only after the visitor shows interest', 
   assert.equal(requested.length >= 1, true, 'a hover on Ask Turbo AI must start the download');
 });
 
+test('search by meaning loads its ranker on a fresh page', async t => {
+  const { page } = await launch(t, '/', { init: () => { localStorage.setItem('orbit.search-by-meaning.v1', 'true'); } });
+  assert.equal(await page.locator('.orbit-agent-shell').count(), 0);
+  await page.locator('#command-input').click();
+  await page.locator('#command-input').pressSequentially('water cycle in:study', { delay: 8 });
+  await page.locator('.orbit-agent-shell').waitFor({ state: 'attached', timeout: 10000 });
+});
+
+test('an armed reset does not survive closing Settings', async t => {
+  const { page } = await launch(t, '/');
+  await page.locator('#settings-toggle').click();
+  const reset = page.locator('#clear-study-progress');
+  await reset.scrollIntoViewIfNeeded();
+  await reset.click();
+  assert.equal(await reset.innerText(), 'Confirm reset');
+  await page.keyboard.press('Escape');
+  await page.locator('#settings-toggle').click();
+  await reset.scrollIntoViewIfNeeded();
+  assert.equal(await reset.innerText(), 'Reset study progress', 'the button must not stay armed');
+  assert.equal(await page.locator('#study-progress-status').innerText(), '');
+});
+
 test('Clear chat asks in the pane and Cancel keeps the conversation', async t => {
   const { page, enter } = await launch(t, '/#orbit-dashboard');
   await enter('#orbit-dashboard-query', 'What can you do?');

@@ -778,7 +778,19 @@ function openDialog(id, focusSelector) {
 function closeDialog(dialog) {
   if (!dialog?.open) return;
   dialog.close();
+  disarmReset(dialog);
   restoreFocus?.focus({ preventScroll: true });
+}
+
+// A two-step button must not stay armed after its dialog closes, or the next
+// visit can wipe progress with one press.
+function disarmReset(scope) {
+  const button = scope?.querySelector?.('#clear-study-progress');
+  if (!button?.dataset.confirm) return;
+  delete button.dataset.confirm;
+  button.textContent = 'Reset study progress';
+  const status = scope.querySelector('#study-progress-status');
+  if (status) status.textContent = '';
 }
 
 // Built-in readings are fixed. Extract their text once without touching the
