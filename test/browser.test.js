@@ -1692,3 +1692,27 @@ test('dashboard exports the chat as Markdown and clears it only after confirmati
   assert.equal(await page.getByRole('button', { name: 'Export chat' }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Clear chat' }).count(), 0);
 });
+
+test('Ask Turbo AI recalls saved Reader highlights and notes on this device', async t => {
+  const { page, calls, enter } = await launch(t, '/#orbit-dashboard');
+  await page.evaluate(() => localStorage.setItem('orbit.reader-highlights.v1', JSON.stringify([
+    { id: 'hl-11111111-1111-1111-1111-111111111111', url: 'https://example.com/', title: 'Example', quote: 'The next section is about the atmosphere.', note: 'Review for quiz', createdAt: 1 },
+    { id: 'hl-22222222-2222-2222-2222-222222222222', url: 'https://example.org/cells', title: 'Cell guide', quote: 'Cells need energy to grow.', note: '', createdAt: 2 },
+  ])));
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await enter('#orbit-dashboard-query', 'What do my highlights say about atmosphere?');
+  const topic = page.locator('.orbit-agent-turn').last();
+  await topic.locator('.or-kind-local').waitFor();
+  assert.match(await topic.innerText(), /Highlights about “atmosphere”/);
+  assert.match(await topic.innerText(), /Review for quiz/);
+  assert.match(await topic.innerText(), /Example/);
+  assert.doesNotMatch(await topic.innerText(), /Cells need energy/);
+  await enter('#orbit-dashboard-query', 'Show my highlights');
+  await page.waitForFunction(() => document.querySelectorAll('.orbit-agent-turn').length === 2);
+  const all = page.locator('.orbit-agent-turn').last();
+  await all.locator('.or-kind-local').waitFor();
+  assert.match(await all.innerText(), /2 highlights saved on this device/);
+  assert.match(await all.innerText(), /Cells need energy/);
+  assert.deepEqual(calls, []);
+});
