@@ -463,6 +463,17 @@ test('Turbo AI announces a finished reply and its chat is a keyboard region', as
   assert.equal(await reply.getByRole('heading', { name: 'What Orbit can do' }).count(), 1);
 });
 
+test('the start page loads the AI chunk only after the visitor shows interest', async t => {
+  const { page } = await launch(t, '/');
+  const requested = [];
+  page.on('request', request => { if (/AgentDashboard/.test(request.url())) requested.push(request.url()); });
+  await page.waitForTimeout(2500);
+  assert.deepEqual(requested, [], 'an untouched start page must not download the AI chunk');
+  await page.locator('#open-turbo-ai').hover();
+  await page.waitForTimeout(800);
+  assert.equal(requested.length >= 1, true, 'a hover on Ask Turbo AI must start the download');
+});
+
 test('the memory dialog keeps the keyboard inside it and gives focus back', async t => {
   const { page } = await launch(t, '/#orbit-dashboard');
   const opener = page.locator('.orbit-memory-open');

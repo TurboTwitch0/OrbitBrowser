@@ -186,19 +186,25 @@ export function App({ workspace, bridge }) {
     for (const [method, args] of calls) dashboardRef.current?.[method]?.(...args);
   }, []);
 
-  // Load the AI dashboard after the first screen. A click opens it at once.
+  // The AI chunk is large, so it loads only when the visitor shows interest:
+  // a hover or focus on an AI entry, or Ctrl+K. A click opens it at once.
   useEffect(() => {
     if (dashboardMounted) return;
     // Do not spend a data-saver plan or a slow link on the AI chunk.
     const connection = navigator.connection;
     if (connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType || '')) return;
     const mount = () => setDashboardMounted(true);
-    if ('requestIdleCallback' in window) {
-      const id = requestIdleCallback(mount, { timeout: 4000 });
-      return () => cancelIdleCallback(id);
-    }
-    const timer = setTimeout(mount, 2000);
-    return () => clearTimeout(timer);
+    const nearAI = node => Boolean(node?.closest?.('#open-turbo-ai, [data-action="turbo-ai"], .today-asks, .hero-turbo-actions'));
+    const onNode = event => { if (nearAI(event.target)) mount(); };
+    const onKey = event => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') mount(); };
+    document.addEventListener('pointerover', onNode, true);
+    document.addEventListener('focusin', onNode, true);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('pointerover', onNode, true);
+      document.removeEventListener('focusin', onNode, true);
+      document.removeEventListener('keydown', onKey, true);
+    };
   }, [dashboardMounted]);
 
   useEffect(() => {
