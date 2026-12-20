@@ -96,6 +96,16 @@ export async function getTurboOfflineStatus() {
   return status;
 }
 
+/** Delete the saved Standard model files from this browser. */
+export async function removeTurboAiModel() {
+  if (!globalThis.caches) return false;
+  let removed = false;
+  for (const name of ['webllm/model', 'webllm/wasm', 'webllm/config']) {
+    try { if (await caches.delete(name)) removed = true; } catch { /* Try the remaining caches. */ }
+  }
+  return removed;
+}
+
 async function keepOfflineWorker() {
   if (!offlineSupported() || navigator.onLine === false) return;
   try {

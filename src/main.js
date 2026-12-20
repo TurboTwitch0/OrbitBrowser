@@ -26,7 +26,7 @@ import { NOTE_TEMPLATES, exportNotesJson, importNotesJson, normalizeFolder, pars
 import { loadReadings } from './readings.js';
 import { loadHighlights } from './highlights.js';
 import { ACCENTS, AMBIENT_MOODS, CONTRASTS, applyAccent, applyContrast, normalizeAccent, normalizeContrast, normalizeMood } from './themes.js';
-import { deviceData, deviceSummary } from './device-data.js';
+import { deviceCacheSummary, deviceData, deviceSummary } from './device-data.js';
 
 const escape = (value = '') => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -553,6 +553,7 @@ function dialogs() {
         ${persisted.rows.length > 1 ? '<input type="search" id="device-data-filter" class="device-data-filter" placeholder="Find an item" aria-label="Find a saved item" maxlength="40">' : ''}
         <ul>${persisted.rows.map(row => `<li><span>${escape(row.label)}</span><em>${row.text}</em></li>`).join('')}</ul>
         <p id="device-data-none" class="dialog-copy" role="status" hidden>No saved item matches that word.</p>
+        <p id="device-storage-total" class="dialog-copy" hidden></p>
         <p class="dialog-copy">Orbit keeps no passwords, payment card numbers or access tokens.</p>
       </details>
       <button type="submit" class="primary-button">Save settings</button>
@@ -781,6 +782,7 @@ function openDialog(id, focusSelector) {
   restoreFocus = document.activeElement;
   dialog.showModal();
   if (focusSelector) dialog.querySelector(focusSelector)?.focus();
+  if (id === '#settings-dialog') void fillDeviceStorage();
   return true;
 }
 
@@ -894,7 +896,9 @@ function chooseIntent(choice, query) {
       showToast('Shorten your search and try again.', 'error');
       return false;
     }
-    if (!orbitWorkspace.open({ url, title: question })) return false;
+    // Search engines block embedded pages, so a wider search opens in a real browser tab.
+    // Use window.open so the app's link handler does not send it to the Orbit source pane.
+    window.open(url, '_blank', 'noopener,noreferrer');
     rememberSearch(question, 'web');
     return;
   }
@@ -1259,6 +1263,17 @@ function filterDeviceData(value) {
   if (none) none.hidden = shown > 0 || !query;
 }
 
+// Cache Storage is asynchronous, so the size line fills in after the dialog opens.
+async function fillDeviceStorage() {
+  const line = app.querySelector('#device-storage-total');
+  if (!line) return;
+  const text = await deviceCacheSummary();
+  if (text && line.isConnected) {
+    line.textContent = text;
+    line.hidden = false;
+  }
+}
+
 app.addEventListener('submit', event => {
   const form = event.target;
   if (form.id === 'link-form') {
@@ -1327,6 +1342,7 @@ window.addEventListener('hashchange', () => {
     // Do not remount a chat that is already open; a remount would drop the thread.
     const here = current();
     if (here.spaceId !== 'home' || here.tabId !== 'turboagents') selectTab('home', 'turboagents');
+    else if (turboEntryAgent) window.dispatchEvent(new CustomEvent('orbit:turbo-agent', { detail: turboEntryAgent }));
   }
 });
 if (import.meta.env.PROD) {

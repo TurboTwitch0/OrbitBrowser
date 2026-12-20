@@ -688,6 +688,12 @@
   font-weight: 600;
 }
 .turbo-model #turbo-search-draft:hover { background: #a5e0c932; }
+.turbo-model #turbo-remove-model {
+  border-color: #f39f8b61;
+  background: #7e3b3d29;
+  color: #ffd7cc;
+}
+.turbo-model #turbo-remove-model:not(:disabled):hover { background: #7e3b3d4d; border-color: #f8b4a3a6; }
 .turbo-model-variant {
   display: inline-flex;
   align-items: center;

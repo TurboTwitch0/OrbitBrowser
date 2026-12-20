@@ -16,7 +16,7 @@ import { chatFileName, chatTranscript } from './chat-export.js';
 import { spokenText } from './plain-text.js';
 import { agentById, chooseWorkflow, rememberSearch } from './intent.js';
 import { bindSearchField } from './search-field.js';
-import { createTurboLite, getTurboLiteOfflineStatus, TURBO_LITE_MODEL_DOWNLOAD_MB } from './turbo-lite.js';
+import { createTurboLite, getTurboLiteOfflineStatus, removeTurboLiteModel, TURBO_LITE_MODEL_DOWNLOAD_MB } from './turbo-lite.js';
 import { localInventory } from './workspace-answers.js';
 import { read, save } from './state.js';
 import { icon } from './icons.js';
@@ -76,6 +76,8 @@ export function AgentDashboard({
   const [modelStatus, setModelStatus] = useState('idle');
   const [progress, setProgress] = useState('');
   const [modelCached, setModelCached] = useState(false);
+  const [removeConfirm, setRemoveConfirm] = useState(false);
+  const removeTimer = useRef(null);
   const [spaceLabel, setSpaceLabel] = useState('');
   const [pageScope, setPageScope] = useState(null);
   const savedDraft = useRef(null);
@@ -147,6 +149,8 @@ export function AgentDashboard({
       field.current?.close();
       setConfirmClear(false);
       setNeedsModel(false);
+      setRemoveConfirm(false);
+      clearTimeout(removeTimer.current);
       return;
     }
     const context = snapshot();
@@ -161,6 +165,7 @@ export function AgentDashboard({
   useEffect(() => () => {
     pending.current?.abort();
     loading.current?.abort();
+    clearTimeout(removeTimer.current);
     model.current?.unload();
   }, []);
   useLayoutEffect(() => {
@@ -241,6 +246,8 @@ export function AgentDashboard({
   async function loadLocal(signal) {
     if (model.current?.modelId) return;
     if (loading.current) throw new Error('The on-device model is still loading.');
+    clearTimeout(removeTimer.current);
+    setRemoveConfirm(false);
     const job = new AbortController();
     loading.current = job;
     model.current ??= createTurboLite({ onProgress: report => setProgress(report.text || 'Loading on-device AI…') });
@@ -256,6 +263,32 @@ export function AgentDashboard({
     } finally {
       loading.current = null;
     }
+  }
+
+  // Deleting the saved model asks in place first. Chats, notes and app files stay.
+  async function removeSavedLocal() {
+    if (modelStatus === 'loading') return;
+    if (!removeConfirm) {
+      setRemoveConfirm(true);
+      setNotice('Select Confirm remove again to delete the ' + TURBO_LITE_MODEL_DOWNLOAD_MB +
+        ' MB model from this browser. Your chats and notes stay.');
+      clearTimeout(removeTimer.current);
+      removeTimer.current = setTimeout(() => { setRemoveConfirm(false); setNotice(''); }, 10000);
+      return;
+    }
+    clearTimeout(removeTimer.current);
+    setRemoveConfirm(false);
+    if (request) {
+      setNotice('Wait for the current answer or stop it before removing the model.');
+      return;
+    }
+    model.current?.unload();
+    model.current = null;
+    setModelStatus('idle');
+    const removed = await removeTurboLiteModel();
+    const status = await getTurboLiteOfflineStatus().catch(() => ({ ready: false }));
+    setModelCached(Boolean(status.ready));
+    setNotice(removed ? 'Downloaded model removed from this browser.' : 'No saved model files were found in this browser.');
   }
 
   async function answerLocal(question, { signal, agent }, workspace, label) {
@@ -591,9 +624,10 @@ export function AgentDashboard({
       <p id="orbit-agent-announcement" className="orbit-visually-hidden" role="status" aria-live="polite" aria-atomic="true">{announce}</p>
       {notice && <p className="orbit-agent-notice" role="status">{notice}</p>}
       {(browse === 'off' || needsModel) && <div className="orbit-agent-model">
-        <span>{modelStatus === 'ready' ? 'On-device AI is ready' : modelStatus === 'loading' ? progress || 'Loading on-device AI…' : 'On-device model · ' + TURBO_LITE_MODEL_DOWNLOAD_MB + ' MB on first use'}</span>
+        <span>{modelStatus === 'ready' ? 'On-device AI is ready' : modelStatus === 'loading' ? progress || 'Loading on-device AI…' : modelCached ? 'On-device model · saved on this device' : 'On-device model · ' + TURBO_LITE_MODEL_DOWNLOAD_MB + ' MB on first use'}</span>
         {modelStatus === 'idle' && <button type="button" onClick={() => { void loadLocal().catch(error => { if (error.name !== 'AbortError') setNotice(error.message); }); }}>{modelCached ? 'Load saved model' : 'Load local model'}</button>}
         {modelStatus === 'loading' && <button type="button" onClick={() => loading.current?.abort()}>Cancel loading</button>}
+        {(modelCached || modelStatus === 'ready') && modelStatus !== 'loading' && <button type="button" onClick={() => { void removeSavedLocal(); }}>{removeConfirm ? 'Confirm remove' : 'Remove download'}</button>}
       </div>}
       <form ref={form} className="orbit-agent-form" aria-label="Ask Orbit" onSubmit={event => { event.preventDefault(); if (!request) void submit({ question: draft, fromComposer: true }); }}>
         {pageScope && <div className="or-read-scope">

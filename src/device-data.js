@@ -16,13 +16,12 @@ const KINDS = [
   ['orbit.agent-workspace.v1', 'Ask Turbo AI page'],
   ['orbit.agent-position.v1', 'Ask Turbo AI scroll position'],
   ['orbit.turbo.conversations.v1', 'Turbo chats'],
-  ['orbit.turbo.drafts.v1', 'Chat drafts'],
   ['orbit.turbo.model.v1', 'On-device model record'],
   ['orbit.memory.v1', 'Memory items'],
   ['orbit.memory-enabled.v1', 'Memory on or off'],
   ['orbit.search-by-meaning.v1', 'Search by meaning setting'],
   ['orbit.audio', 'Focus audio'],
-  ['orbit.ecb.v1', 'Reader estimate cache'],
+  ['orbit.ecb.v1', 'Currency rates cache'],
   ['orbit.source-browser.v1', 'Source pane state'],
   ['orbit.workspace-positions.v1', 'Panel positions'],
 ];
@@ -66,5 +65,19 @@ export function deviceData() {
 
 export function deviceSummary({ rows, total, text } = deviceData()) {
   if (!rows.length) return 'Nothing is saved yet. Everything you open or write is kept in this browser.';
-  return 'Orbit keeps ' + text + ' in this browser, in ' + rows.length + (rows.length === 1 ? ' place:' : ' places:');
+  return 'Orbit keeps ' + text + ' of saved items in this browser, in ' + rows.length + (rows.length === 1 ? ' place:' : ' places:');
+}
+
+// Cache Storage holds app files and downloaded models. The browser reports the
+// total size for this site, so the panel can show the big downloads too.
+export async function deviceCacheSummary() {
+  try {
+    if (!globalThis.caches || !navigator.storage?.estimate) return '';
+    const names = await caches.keys();
+    if (!names.some(name => name.startsWith('orbit-') || name.startsWith('webllm/'))) return '';
+    const estimate = await navigator.storage.estimate();
+    if (!Number.isFinite(estimate?.usage) || estimate.usage <= 0) return '';
+    return 'This site uses about ' + deviceSize(estimate.usage) +
+      ' of browser storage in total, including cached app files and any downloaded AI models.';
+  } catch { return ''; }
 }

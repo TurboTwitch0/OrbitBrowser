@@ -225,7 +225,7 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
   const ask = { type: 'ask', title: query, icon: 'sparkles', subtitle: 'Ask Turbo AI', workflow: 'ask' };
   const search = { type: 'ask', title: query, icon: 'search', subtitle: 'Search with sources', workflow: 'auto' };
   const choices = question ? [ask, search] : [search, ask];
-  choices.push({ type: 'ask', title: query, icon: 'globe', subtitle: 'Search ' + provider, workflow: 'web' });
+  choices.push({ type: 'ask', title: query, icon: 'globe', subtitle: 'Open ' + provider + ' in a new tab', workflow: 'web' });
   const related = relatedSearches(query, history).filter(item => !recent.some(row => row.title === item.query)).map(item => ({
     type: 'recent', workflow: item.workflow, icon: 'search', title: item.query, match: 40, quote: undefined,
     subtitle: 'Related search' + (agentById(item.workflow) ? ' · @' + agentById(item.workflow).name : ''),

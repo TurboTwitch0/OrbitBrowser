@@ -3,8 +3,8 @@ import './turbo-screen.css';
 import { icon } from './icons.js';
 import { read, save } from './state.js';
 import { TURBO_APPS as UNIVERSE_APPS, EXTERNAL_APPS, TURBO_AI_DESTINATIONS, TURBO_UNIVERSE_URL } from './turbo-catalog.js';
-import { createTurboAI, getTurboOfflineStatus, TURBO_AI_MODEL_DOWNLOAD_MB } from './turbo-ai.js';
-import { createTurboLite, getTurboLiteOfflineStatus, TURBO_LITE_MODEL_DOWNLOAD_MB } from './turbo-lite.js';
+import { createTurboAI, getTurboOfflineStatus, removeTurboAiModel, TURBO_AI_MODEL_DOWNLOAD_MB } from './turbo-ai.js';
+import { createTurboLite, getTurboLiteOfflineStatus, removeTurboLiteModel, TURBO_LITE_MODEL_DOWNLOAD_MB } from './turbo-lite.js';
 import { TURBO_TOOLS, runTurboTool, detectTurboToolCommand, answerTurboCalculation } from './turbo-tools.js';
 import { AGENTS, agentSystemPrompt } from './turbo-agents.js';
 import { getTurboProviders, streamTurboCloud } from './turbo-cloud.js';
@@ -50,8 +50,8 @@ const STORAGE = 'orbit.turbo.conversations.v1';
 const DRAFTS = 'orbit.turbo.drafts.v1';
 const MODEL_PREFERENCE = 'orbit.turbo.model.v1';
 const modelOptions = {
-  lite: { label: 'Lite · CPU', size: TURBO_LITE_MODEL_DOWNLOAD_MB, capability: 'Runs on the CPU without WebGPU.', create: createTurboLite, check: getTurboLiteOfflineStatus },
-  gpu: { label: 'Standard · WebGPU', size: TURBO_AI_MODEL_DOWNLOAD_MB, capability: 'Uses WebGPU for a larger model.', create: createTurboAI, check: getTurboOfflineStatus }
+  lite: { label: 'Lite · CPU', size: TURBO_LITE_MODEL_DOWNLOAD_MB, capability: 'Runs on the CPU without WebGPU.', create: createTurboLite, check: getTurboLiteOfflineStatus, remove: removeTurboLiteModel },
+  gpu: { label: 'Standard · WebGPU', size: TURBO_AI_MODEL_DOWNLOAD_MB, capability: 'Uses WebGPU for a larger model.', create: createTurboAI, check: getTurboOfflineStatus, remove: removeTurboAiModel }
 };
 
 function readDrafts() {
@@ -276,6 +276,9 @@ export function mountTurbo(root, {
   const modelHint = () => `About ${modelOptions[modelKind].size} MB the first time. ${modelOptions[modelKind].capability}`;
   let modelProgress = 0;
   let modelRun;
+  let removingModel = false;
+  let removeArmed = false;
+  let removeTimer;
   let threadToDelete;
   let offlineState;
   let providerStatus = 'idle';
@@ -327,6 +330,7 @@ export function mountTurbo(root, {
           <div class="turbo-model-controls">
             <label class="turbo-model-variant"><span class="turbo-sr-only">Local model</span><select id="turbo-model-select">${Object.entries(modelOptions).map(([key, item]) => `<option value="${key}">${item.label}</option>`).join('')}</select></label>
             <button type="button" id="turbo-load-model">Download model</button>
+            <button type="button" id="turbo-remove-model" hidden>Remove download</button>
             <button type="button" id="turbo-search-draft" hidden>Search with sources</button>
           </div>
         </div>
@@ -662,13 +666,22 @@ export function mountTurbo(root, {
     model.dataset.status = modelStatus;
     if (!model.hidden) {
       modelSelect.value = modelKind;
-      modelSelect.disabled = Boolean(pending && pending.mode === LOCAL);
+      modelSelect.disabled = Boolean(pending && pending.mode === LOCAL) || removingModel;
       query('#turbo-model-status').textContent = modelText || 'Set up local AI';
       query('.turbo-model-subtitle').textContent = modelStatus === 'idle' && !offlineState?.ready && navigator.onLine ? modelHint() : '';
-      load.disabled = !navigator.onLine && modelStatus !== 'ready' && modelStatus !== 'loading' && !offlineState?.ready;
+      load.disabled = removingModel || (!navigator.onLine && modelStatus !== 'ready' && modelStatus !== 'loading' && !offlineState?.ready);
       progress.hidden = modelStatus !== 'loading';
       progress.value = Number.isFinite(modelProgress) ? modelProgress : 0;
       load.textContent = modelStatus === 'loading' ? 'Cancel download' : modelStatus === 'ready' ? 'Unload model' : modelStatus === 'error' ? 'Try model again' : offlineState?.ready ? 'Load offline model' : 'Download model';
+      const remove = query('#turbo-remove-model');
+      const canRemove = !removingModel && modelStatus !== 'loading' && Boolean(offlineState?.modelCached || modelStatus === 'ready');
+      if (!canRemove) {
+        removeArmed = false;
+        clearTimeout(removeTimer);
+      }
+      remove.hidden = !canRemove;
+      remove.disabled = !canRemove;
+      remove.textContent = removeArmed ? 'Confirm remove' : 'Remove download';
       query('#turbo-search-draft').hidden = modelStatus === 'ready' || thread()?.private === true || !navigator.onLine;
     }
     const stop = pending && pending.id === state.active;
@@ -854,10 +867,11 @@ export function mountTurbo(root, {
     const bar = query('.turbo-provider');
     const online = navigator.onLine;
     const id = provider();
-    bar.hidden = !needsModel(agent()) || thread()?.private === true;
+    // Only list online providers this site has set up. A single On-device mode
+    // needs no reply-mode picker, so the bar stays hidden until one is ready.
+    const choices = [...new Set([...providers.map(item => item.id), ...(id !== LOCAL ? [id] : [])])];
+    bar.hidden = !needsModel(agent()) || thread()?.private === true || (!choices.length && id === LOCAL);
     if (bar.hidden) return;
-    const choices = [...new Set(['groq', ...providers.map(item => item.id)])];
-    if (id !== LOCAL && !choices.includes(id)) choices.push(id);
     providerSelect.innerHTML = `<option value="local">On-device · Offline AI</option>${choices.map(item => {
       const enabled = online && providers.some(entry => entry.id === item);
       return `<option value="${escape(item)}" ${enabled ? '' : 'disabled'}>${escape(providerName(item))} · ${enabled ? 'Online AI' : 'Unavailable'}</option>`;
@@ -872,8 +886,7 @@ export function mountTurbo(root, {
       ? id === LOCAL ? 'You are offline. This mode stays on your device.' : 'You are offline. Switch to On-device to keep chatting.'
       : providerStatus === 'loading' ? 'Checking online providers…'
           : id !== LOCAL ? 'Messages in this online chat go to its provider. Leave out personal details.'
-          : providerStatus === 'ready' && providers.length ? 'Online providers are optional. This chat stays on your device.'
-            : 'Online AI is not configured. An eligible adult project owner can set up Groq.';
+            : 'Online providers are optional. This chat stays on your device.';
   }
 
   async function refreshProviders(force = false) {
@@ -933,6 +946,9 @@ export function mountTurbo(root, {
   }
 
   async function toggleModel() {
+    if (removingModel) return;
+    clearTimeout(removeTimer);
+    removeArmed = false;
     if (modelStatus === 'loading' || modelStatus === 'ready') {
       modelRun = null;
       if (pending) pending.controller.abort();
@@ -962,6 +978,57 @@ export function mountTurbo(root, {
       modelText = error.message || 'Local AI couldn’t load. Try again.';
       renderModel();
     }
+  }
+
+  // Removing a saved model asks once in place, then deletes the model files.
+  // Chats, notes and the shared offline app files stay.
+  function removeSavedModel() {
+    if (removingModel || modelStatus === 'loading') return;
+    if (!(offlineState?.modelCached || modelStatus === 'ready')) return;
+    if (!removeArmed) {
+      removeArmed = true;
+      clearTimeout(removeTimer);
+      removeTimer = setTimeout(() => {
+        removeArmed = false;
+        if (!disposed) void refreshOffline();
+      }, 10000);
+      modelText = 'Select Confirm remove again to delete the ' + modelOptions[modelKind].size +
+        ' MB model from this browser. Your chats and notes stay.';
+      renderModel();
+      return;
+    }
+    clearTimeout(removeTimer);
+    removeArmed = false;
+    const run = {};
+    modelRun = run;
+    removingModel = true;
+    if (pending) pending.controller.abort();
+    engine.unload();
+    modelStatus = 'idle';
+    modelText = 'Removing the saved model…';
+    renderModel();
+    void (async () => {
+      let removed;
+      try {
+        removed = await modelOptions[modelKind].remove();
+      } catch {
+        if (disposed || modelRun !== run) return;
+        modelRun = undefined;
+        removingModel = false;
+        modelText = 'The saved model could not be removed. Check browser storage.';
+        renderModel();
+        return;
+      }
+      if (disposed || modelRun !== run) return;
+      await refreshOffline();
+      if (disposed || modelRun !== run) return;
+      modelRun = undefined;
+      removingModel = false;
+      modelText = removed
+        ? 'Downloaded model removed from this browser.'
+        : 'No saved model files were found in this browser.';
+      renderModel();
+    })();
   }
 
   function planAction(text) {
@@ -1411,6 +1478,7 @@ export function mountTurbo(root, {
     } else if (action.id === 'turbo-apps' || action.hasAttribute('data-open-directory')) openDirectory();
     else if (action.id === 'turbo-close-apps') drawer.close();
     else if (action.id === 'turbo-load-model') void toggleModel();
+    else if (action.id === 'turbo-remove-model') removeSavedModel();
     else if (action.id === 'turbo-tools' || action.dataset.turboTool) displayTool(action.dataset.turboTool ?? toolSelect.value);
     else if (action.id === 'turbo-tool-close') toolDialog.close();
     else if (action.id === 'turbo-tool-copy') {
@@ -1488,6 +1556,11 @@ export function mountTurbo(root, {
     renderHistory();
   }, options);
   query('#turbo-agent').addEventListener('change', event => beginChat(event.target.value, LOCAL), options);
+  // A hash link can switch the agent while the chat is already open.
+  window.addEventListener('orbit:turbo-agent', event => {
+    const next = event.detail;
+    if (Object.hasOwn(AGENTS, next) && agent() !== next) beginChat(next, LOCAL);
+  }, options);
   query('#turbo-access-form').addEventListener('submit', event => {
     event.preventDefault();
     const code = query('#turbo-access-code').value.trim();
@@ -1538,6 +1611,9 @@ export function mountTurbo(root, {
   modelSelect.addEventListener('change', () => {
     const next = modelSelect.value;
     if (next === modelKind || !Object.hasOwn(modelOptions, next) || pending) return;
+    clearTimeout(removeTimer);
+    removeArmed = false;
+    removingModel = false;
     modelRun = null;
     engine.unload();
     modelKind = next;
@@ -1582,6 +1658,7 @@ export function mountTurbo(root, {
     clearPrivateChat();
     statusRequest?.abort();
     pending?.controller.abort();
+    clearTimeout(removeTimer);
     listeners.abort();
     engine.unload();
   };

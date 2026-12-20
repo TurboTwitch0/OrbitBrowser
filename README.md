@@ -4,7 +4,7 @@ Orbit is a browser workspace with Home, Study, and Workshop spaces. Save website
 
 [Open Orbit Browser](https://orbitcloudbrowser.vercel.app/)
 
-The app stores workspace data and settings in this browser. The ambient background follows your device's reduced motion setting and can be turned off in Workspace settings. Focus radio generates audio on the device and starts when you press Play. Workspace settings can export and import notes, and can reset saved quiz progress after you confirm.
+The app stores workspace data and settings in this browser. The ambient background follows your device's reduced motion setting and can be turned off in Workspace settings. Focus radio generates audio on the device and starts when you press Play. Workspace settings can export and import notes, and can reset saved quiz progress after you confirm. **Saved in this browser** lists each saved item, its size and the total site storage, including cached app files and downloaded AI models.
 
 ## Search and open tabs
 
@@ -18,7 +18,7 @@ Use **20% off $85**, **percent change from 75 to 90**, **days until July 4**, **
 
 Combine **in:study**, **is:note** and a phrase to search note text in Study. Other filters include **in:home**, **in:workshop**, **is:bookmark**, **is:canvas**, **is:web** and **site:example.org**. These filters search your local workspace, including Reader text already available to Orbit. A matching passage can open at the highlighted text. Remove the filters for a public web search.
 
-Choose **Search with sources** for a reference answer, **Ask Turbo AI** for a question, or the Google or DuckDuckGo option for a wider search in an Orbit tab. You can change that provider in Workspace settings.
+Choose **Search with sources** for a reference answer, **Ask Turbo AI** for a question, or the Google or DuckDuckGo option to open a wider web search in a new browser tab. Search engines block embedded pages, so Orbit hands the query to a real tab. You can change that provider in Workspace settings.
 
 Recent public queries are kept locally, up to 20. Hover over a recent item and choose **×**, use **Shift Delete** on the selected item, or tap the delete control on a touchscreen. **Clear all** removes recent suggestions from both fields. Dashboard conversations, saved notes and browser tabs are separate.
 
@@ -106,7 +106,7 @@ Open **Computer** to choose a folder on your device in a browser that supports f
 
 Use **Find in folder** in Computer to look for a phrase in supported text files, or ask Workspace Actions to **Find meeting notes in files**. Results include line numbers and open directly in the file preview. Searches inspect a limited number of files at the top level of the chosen folder. Queries and results stay on your device.
 
-Choose **Ask Turbo AI** from Orbit Today or open `/orbitbrowser/#turbo-ai` to start an on-device chat. Simple questions such as **What is 12 × 7?** use the calculator immediately. **Lite** runs SmolLM2 135M on the CPU and downloads about 160 MB the first time. It works without WebGPU and is best for short, simple prompts. **Standard** runs Qwen2.5 0.5B through WebGPU and downloads about 300 MB. Both use recent messages for follow-up questions and need HTTPS or localhost. On a production build, wait for the app to confirm that the model is saved before disconnecting. Reopen the same site in the same browser profile and select **Load offline model**. Clearing site data or moving to a different site address requires downloading it again.
+Choose **Ask Turbo AI** from Orbit Today or open `/orbitbrowser/#turbo-ai` to start an on-device chat. Simple questions such as **What is 12 × 7?** use the calculator immediately. **Lite** runs SmolLM2 135M on the CPU and downloads about 162 MB the first time. It works without WebGPU and is best for short, simple prompts. **Standard** runs Qwen2.5 0.5B through WebGPU and downloads about 280 MB. Both use recent messages for follow-up questions and need HTTPS or localhost. On a production build, wait for the app to confirm that the model is saved before disconnecting. Reopen the same site in the same browser profile and select **Load offline model**. **Unload model** frees memory but keeps the saved files; **Remove download** deletes the saved model files from this browser after a second press. Clearing site data or moving to a different site address requires downloading it again.
 
 **Quick tools** and **App Finder** work from the cached site without downloading a model. Open **Tools** to calculate an expression, plan a focus session, or turn notes into a checklist. You can also enter `/calc`, `/focus`, or `/checklist` in the chat box. Drafts stay in this browser tab and are kept separately by conversation and reply mode. Use **Export chat** in the history sidebar to download the current conversation as Markdown with its public source links. Export is hidden for private screen and file chats.
 

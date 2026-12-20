@@ -386,18 +386,32 @@ test('switching source tabs restores safe reader text and scroll position, and a
   assert.equal(opened.length, 3);
 });
 
-test('wider searches use the chosen provider in Orbit, with an explicit device link if blocked', async t => {
-  const { page, calls, button } = await launch(t);
+test('wider searches open the chosen provider in a new browser tab', async t => {
+  const { page, button } = await launch(t);
+  await page.context().route('https://www.google.com/**', route => route.fulfill({
+    contentType: 'text/html', body: '<title>Google results</title>',
+  }));
   await page.locator('#settings-toggle').click();
   await page.locator('#settings-engine').selectOption('google');
   await button('Save settings').click();
   await page.locator('#command-input').fill('planets & moons');
-  await page.getByRole('option', { name: /Search Google/ }).click();
-  await page.locator('.orbit-recovery').waitFor();
-  assert.deepEqual(calls, [{ url: 'https://www.google.com/search?q=planets%20%26%20moons' }]);
-  const outgoing = page.getByRole('link', { name: 'Open Externally' });
-  assert.equal(await outgoing.getAttribute('href'), calls[0].url);
-  assert.equal(new URL(page.url()).origin, origin);
+  const [popup] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.getByRole('option', { name: /Open Google in a new tab/ }).click(),
+  ]);
+  await popup.waitForURL('https://www.google.com/search?q=planets%20%26%20moons');
+  assert.equal(new URL(popup.url()).origin, 'https://www.google.com');
+  await popup.close();
+  assert.equal(new URL(page.url()).origin, origin, 'Orbit must stay on its own page');
+  assert.equal(await page.locator('.orbit-remote').count(), 0, 'no blocked embed should open in Orbit');
+});
+
+test('an unconfigured online AI provider stays out of the chat', async t => {
+  const { page } = await launch(t, '/#turbo-ai');
+  await page.locator('.turbo-main').waitFor();
+  await page.waitForTimeout(150);
+  assert.equal(await page.locator('.turbo-provider').isVisible(), false, 'no reply-mode picker is needed for On-device only');
+  assert.equal(await page.getByText(/eligible adult|Groq|Unavailable/).count(), 0);
 });
 
 test('the conversation scrolls from the keyboard and announces a finished answer', async t => {
@@ -479,12 +493,18 @@ test('the start page loads the AI chunk only after the visitor shows interest', 
 test('a hash link opens its page after the page is already open', async t => {
   const { page } = await launch(t, '/');
   await page.locator('.shell').waitFor({ state: 'attached' });
-  await page.evaluate(() => { location.hash = '#turbo-ai'; });
+  await page.evaluate(() => { location.hash = '#turbo-search'; });
   await page.locator('.turbo-main').waitFor();
+  assert.equal(await page.locator('#turbo-agent').inputValue(), 'search');
+  await page.evaluate(() => { document.querySelector('.turbo').dataset.keep = '1'; });
+  await page.evaluate(() => { location.hash = '#turbo-ai'; });
+  await page.waitForFunction(() => document.querySelector('#turbo-agent')?.value === 'general');
+  assert.equal(await page.locator('.turbo').getAttribute('data-keep'), '1', 'the open chat must not remount');
   await page.evaluate(() => { location.hash = '#orbit-dashboard'; });
   await page.locator('#orbit-dashboard-query').waitFor();
   await page.goBack();
   await page.locator('.turbo-main').waitFor();
+  assert.equal(await page.locator('#turbo-agent').inputValue(), 'general');
   assert.equal(await page.locator('.orbit-agent-shell').isVisible(), false, 'Back must close the dashboard');
 });
 
@@ -589,7 +609,18 @@ test('the Clear chat bar takes focus, closes on Escape and disarms when the pane
 });
 
 test('Settings lists what Orbit keeps in this browser and filters the list', async t => {
-  const { page } = await launch(t, '/', { init: () => { localStorage.setItem('orbit.study-progress.v1', JSON.stringify({ seen: ['cells'] })); } });
+  const { page } = await launch(t, '/', { init: () => {
+    localStorage.setItem('orbit.study-progress.v1', JSON.stringify({ seen: ['cells'] }));
+    localStorage.setItem('orbit.ecb.v1', JSON.stringify({ rates: {}, when: '2026-12-19' }));
+  } });
+  await page.evaluate(async () => {
+    const cache = await caches.open('orbit-test-cache');
+    await cache.put('/orbit.svg', new Response('cached copy'));
+    for (let step = 0; step < 20; step += 1) {
+      if ((await navigator.storage.estimate()).usage > 0) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  });
   await page.locator('#settings-toggle').click();
   await page.locator('#settings-name').fill('Ada');
   await page.locator('#settings-form .primary-button').click();
@@ -598,14 +629,20 @@ test('Settings lists what Orbit keeps in this browser and filters the list', asy
   await panel.waitFor();
   await panel.locator('summary').click();
   const text = await panel.innerText();
-  assert.match(text, /Orbit keeps [\d.]+ (B|KB|MB) in this browser/);
+  assert.match(text, /Orbit keeps [\d.]+ (B|KB|MB) of saved items in this browser/);
   assert.match(text, /Settings/);
   assert.match(text, /no passwords/);
   assert.equal(await panel.locator('li:visible').count() >= 2, true, 'the saved items must be listed');
+  const storageTotal = panel.locator('#device-storage-total');
+  await storageTotal.waitFor({ state: 'visible' });
+  assert.match(await storageTotal.innerText(), /browser storage in total/);
   const filter = panel.locator('#device-data-filter');
   await filter.fill('study');
   assert.equal(await panel.locator('li:visible').count(), 1, 'only the matching item must stay');
   assert.match(await panel.locator('li:visible').innerText(), /Study progress/);
+  await filter.fill('currency');
+  assert.equal(await panel.locator('li:visible').count(), 1);
+  assert.match(await panel.locator('li:visible').innerText(), /Currency rates cache/);
   await filter.fill('zzzz');
   assert.equal(await panel.locator('li:visible').count(), 0);
   assert.match(await panel.locator('#device-data-none').innerText(), /No saved item matches/);
@@ -1305,8 +1342,10 @@ test('Turbo chat supports branching, editing in a branch, history search and saf
       { role: 'assistant', text: '# Comparing cells\n\n- **Light** reaction\n- Calvin cycle\n\n| Step | Where |\n| --- | --- |\n| Light | Thylakoid |\n\n<img src=x onerror="alert(1)">' },
     ] }], active: 'markdown-thread', agent: 'general', provider: 'local',
   })));
-  await page.goto(page.url().split('#')[0] + '#turbo-ai');
-  await page.reload();
+  // Load a fresh page so the stored thread is read on mount, not replaced by a hash change.
+  const markdownUrl = page.url().split('#')[0] + '#turbo-ai';
+  await page.goto('about:blank');
+  await page.goto(markdownUrl);
   await page.locator('.turbo-md table').waitFor();
   assert.equal(await page.locator('.turbo-md table th').count(), 2);
   assert.equal(await page.locator('.turbo-md h2').innerText(), 'Comparing cells');

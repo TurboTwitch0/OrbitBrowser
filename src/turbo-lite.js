@@ -44,6 +44,14 @@ export async function getTurboLiteOfflineStatus() {
   return status;
 }
 
+/** Delete the saved Lite model files. The shared runtime stays for search by meaning. */
+export async function removeTurboLiteModel() {
+  try {
+    if (!globalThis.caches) return false;
+    return await caches.delete(TURBO_LITE_MODEL_CACHE);
+  } catch { return false; }
+}
+
 export function prepareRuntime() {
   if (!import.meta.env?.PROD || navigator.onLine === false || !navigator.serviceWorker) return Promise.resolve();
   return new Promise((resolve) => {
