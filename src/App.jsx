@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createPortal, flushSync } from 'react-dom';
 import { RemoteView } from './RemoteView.jsx';
@@ -6,9 +6,24 @@ import { DOCK_STORAGE, RESUME_STORAGE, addSourceTabs, closeSourceTab, currentSou
 import { read, save } from './state.js';
 import { getReaderPage } from './online.js';
 
-// The AI dashboard is not needed for the first screen. Keep it in its own
-// chunk until an explicit request or a search needs it.
-const AgentDashboard = lazy(() => import('./AgentDashboard.jsx').then(module => ({ default: module.AgentDashboard })));
+// Keep the separate chunk and render as soon as it resolves. Suspending a
+// second time after the panel import delayed even a preloaded composer.
+function DashboardPanel(props) {
+  const [loaded, setLoaded] = useState(null);
+  useEffect(() => {
+    let mounted = true;
+    import('./AgentDashboard.jsx').then(
+      module => { if (mounted) setLoaded(module); },
+      error => { if (mounted) setLoaded({ error }); },
+    );
+    return () => { mounted = false; };
+  }, []);
+  if (loaded?.error) throw loaded.error;
+  if (!loaded) return props.active ? <p className="orbit-turbo-wait" role="status">Opening Turbo AI…</p> : null;
+  const { AgentDashboard } = loaded;
+  return <AgentDashboard {...props} />;
+}
+
 // Two toolbars, an input and a readable transcript cannot fit in half a
 // landscape phone screen. Keep both sessions and show one at a time.
 const singlePaneQuery = '(max-width: 740px) and (max-height: 600px)';
@@ -421,11 +436,9 @@ export function App({ workspace, bridge, split, legacy }) {
       pendingCalls.current = [];
       for (const done of readyWaiters.current.splice(0)) done();
     }}>
-      <Suspense fallback={dashboard ? <p className="orbit-turbo-wait" role="status">Opening Turbo AI…</p> : null}>
-        <AgentDashboard controller={dashboardRef} active={dashboard} onOpenSource={openSource} openMany={openMany} preparePage={preparePage}
-          onWorkspace={showWorkspace} hasSession={hasSession} onReopen={reopen} snapshot={snapshot} onReady={dashboardReady}
-          onTab={openWorkspaceTab} onSelectSource={selectSource} saveNote={workspace.saveNote} notify={workspace.notify} />
-      </Suspense>
+      <DashboardPanel controller={dashboardRef} active={dashboard} onOpenSource={openSource} openMany={openMany} preparePage={preparePage}
+        onWorkspace={showWorkspace} hasSession={hasSession} onReopen={reopen} snapshot={snapshot} onReady={dashboardReady}
+        onTab={openWorkspaceTab} onSelectSource={selectSource} saveNote={workspace.saveNote} notify={workspace.notify} />
     </DashboardBoundary>}
     {createPortal(<>
       <div className="orbit-divider" role="separator" aria-label="Resize browser pane" aria-orientation={stacked ? 'horizontal' : 'vertical'} aria-controls="orbit-remote-view" aria-valuemin={28} aria-valuemax={66} aria-valuenow={Math.round(dock.expanded ? 66 : dock.width)} tabIndex={dock.visible ? 0 : -1} aria-hidden={!dock.visible}
