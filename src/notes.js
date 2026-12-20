@@ -5,6 +5,8 @@ import { formatTags, normalizeFolder, noteToMarkdown, parseTags } from './note-t
 import { renderMarkdown } from './turbo-chat-tools.js';
 
 const NOTES = 'orbit.answer-notes.v1';
+const originals = new WeakMap();
+const unsaved = new WeakSet();
 const categories = ['answer-note', 'answer-tab', 'canvas-card'];
 export const isAnswer = tab => categories.includes(tab?.category);
 
@@ -22,8 +24,7 @@ export function planTasks(items) {
   });
 }
 
-export function loadAnswerNotes() {
-  const stored = read(NOTES, []);
+export function loadAnswerNotes(stored = read(NOTES, [])) {
   if (!Array.isArray(stored)) return [];
   return stored.flatMap(note => {
     if (!/^note-[a-f0-9-]{36}$/.test(note?.id) || !['home', 'study', 'workshop'].includes(note.spaceId) ||
@@ -37,17 +38,57 @@ export function loadAnswerNotes() {
     // creation time. Saved AI answers have neither an origin nor a start time.
     const origin = note.origin === 'user' || note.origin === 'assistant' ? note.origin
       : createdAt > 0 ? 'user' : 'assistant';
-    return [{
+    const loaded = {
       id: note.id, spaceId: note.spaceId, title, category: isAnswer(note) ? note.category : 'answer-note', origin,
       tasks: planTasks(note.tasks), tags, folder, createdAt, updatedAt,
       url: 'orbit://' + note.spaceId + '/' + note.id, text: note.text,
       searchText: [title, note.text, tags.join(' '), folder].filter(Boolean).join('\n'),
       sources: Array.isArray(note.sources) ? note.sources.slice(0, 8).map(sourceEntry).filter(Boolean) : [],
-    }];
+    };
+    originals.set(loaded, note);
+    return [loaded];
   });
 }
 
-export const saveAnswerNotes = notes => save(NOTES, notes);
+// Only write the entries this tab changed. Saving a stale copy of the whole
+// notebook loses other tabs' edits and can even restore deleted notes.
+export function saveAnswerNotes(changed, removed = []) {
+  const failure = { ok: false, error: 'Could not save changes. Check site storage.' };
+  const stored = read(NOTES, null);
+  if (!Array.isArray(stored)) {
+    try { if (localStorage.getItem(NOTES) !== null) return failure; }
+    catch { return failure; }
+  }
+  const byId = new Map((stored || []).map(entry => [entry?.id, entry]));
+  for (const note of [...changed, ...removed]) {
+    const previous = originals.get(note);
+    const current = byId.get(note.id);
+    if (JSON.stringify(previous) !== JSON.stringify(current)) {
+      return { ok: false, conflict: true, error: 'Another tab changed this note. Export your edits before reloading.' };
+    }
+  }
+  for (const note of removed) byId.delete(note.id);
+  for (const note of changed) {
+    // Both fields are rebuilt on load. Storing searchText duplicates the entire body.
+    const { searchText, url, ...record } = note;
+    byId.set(note.id, record);
+  }
+  if (!save(NOTES, [...byId.values()])) return failure;
+  for (const note of changed) {
+    // Task checkboxes mutate a nested array after saving.
+    originals.set(note, JSON.parse(JSON.stringify(byId.get(note.id))));
+    unsaved.delete(note);
+  }
+  return { ok: true };
+}
+
+export function notesForBackup(notes) {
+  const stored = read(NOTES, null);
+  if (!Array.isArray(stored)) return notes;
+  const current = loadAnswerNotes(stored);
+  const localCopies = notes.filter(note => unsaved.has(note));
+  return [...current, ...localCopies.map(note => ({ ...note, id: 'note-' + crypto.randomUUID() }))];
+}
 
 function downloadText(name, text, type) {
   const blob = new Blob([text], { type });
@@ -96,7 +137,9 @@ export function noteEditor(workspace, note, { onChange, onRemove, onOpen, onJump
     if (!saveTimer) return;
     clearTimeout(saveTimer);
     saveTimer = 0;
-    status.textContent = onChange() ? 'Saved on this device' : 'Changes are only available for this session.';
+    const result = onChange();
+    if (!result.ok) unsaved.add(note);
+    status.textContent = result.ok ? 'Saved on this device' : result.conflict ? result.error : 'Changes are only available for this session.';
   }
   function saveChanges(immediate = false) {
     touch();
@@ -131,7 +174,12 @@ export function noteEditor(workspace, note, { onChange, onRemove, onOpen, onJump
       jump.innerHTML = '<strong></strong><span></span>' + icon('diagonal', 15);
       jump.querySelector('strong').textContent = task.title;
       jump.querySelector('span').textContent = task.detail;
-      jump.addEventListener('click', () => task.source ? onOpen(task.source) : onJump(task), options);
+      if (task.source || task.tabId && task.tabId !== 'imported' || task.url) {
+        jump.addEventListener('click', () => task.source ? onOpen(task.source) : onJump(task), options);
+      } else {
+        jump.disabled = true;
+        jump.querySelector('svg')?.remove();
+      }
       row.append(checkbox, jump);
       body.append(row);
     }
@@ -211,5 +259,6 @@ export function noteEditor(workspace, note, { onChange, onRemove, onOpen, onJump
   panel.querySelector('[data-remove-note]').addEventListener('click', () => dialog.showModal(), options);
   dialog.addEventListener('close', () => { if (dialog.returnValue === 'remove') onRemove(); }, options);
   window.addEventListener('pagehide', flush, options);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); }, options);
   return () => { flush(); listeners.abort(); };
 }

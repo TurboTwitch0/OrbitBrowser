@@ -2690,3 +2690,55 @@ test('memory controls and errors remain reachable on a small phone with full sto
   assert.match(await status.innerText(), /could not update/);
   assert.ok(await modal.evaluate(element => element.scrollWidth <= element.clientWidth));
 });
+
+test('two Orbit tabs keep independent notes and a stale edit cannot replace a newer one', async t => {
+  const { page } = await launch(t);
+  const other = await page.context().newPage();
+  await other.goto(origin);
+  await other.locator('.shell').waitFor();
+  const add = async (target, title) => {
+    await target.getByRole('button', { name: 'New note', exact: true }).click();
+    await target.locator('#note-title').fill(title);
+    await target.getByRole('button', { name: 'Create note', exact: true }).click();
+    await target.locator('.orbit-answer-note').waitFor();
+  };
+  const edit = async (target, text) => {
+    await target.getByRole('textbox', { name: 'Note text' }).fill(text);
+    await target.locator('[data-note-tags]').click();
+  };
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.answer-notes.v1')));
+  await add(page, 'Title only');
+  await add(other, 'In another tab');
+  assert.deepEqual((await stored()).map(item => item.title), ['Title only', 'In another tab']);
+  await page.reload();
+  await page.locator('.orbit-answer-note h1').filter({ hasText: 'In another tab' }).waitFor();
+  const long = 'Details '.repeat(3000) + 'Preserve the end.';
+  await edit(other, long);
+  assert.equal((await stored())[1].text, long);
+  assert.equal((await stored())[1].searchText, undefined);
+  await edit(page, 'Keep this conflict copy');
+  await page.locator('.orbit-answer-note [role=status]').filter({ hasText: /Another tab changed/ }).waitFor();
+  assert.equal((await stored())[1].text, long);
+  assert.equal(await page.getByRole('textbox', { name: 'Note text' }).inputValue(), 'Keep this conflict copy');
+  await page.locator('#settings-toggle').click();
+  const download = page.waitForEvent('download');
+  await page.locator('#export-notes').click();
+  const bytes = await readFile(await (await download).path());
+  assert.deepEqual(JSON.parse(bytes.toString()).notes.map(note => note.text), ['', long, 'Keep this conflict copy']);
+  await other.close();
+
+  // Restore the file using the actual import control in an empty test notebook.
+  await page.evaluate(() => localStorage.removeItem('orbit.answer-notes.v1'));
+  await page.reload();
+  await page.locator('#settings-toggle').click();
+  const restore = () => page.locator('#import-notes-file').setInputFiles({
+    name: 'orbit-notes.json', mimeType: 'application/json', buffer: bytes,
+  });
+  await restore();
+  await page.locator('#settings-dialog[open]').waitFor({ state: 'detached' });
+  assert.deepEqual((await stored()).map(item => item.text), ['', long, 'Keep this conflict copy']);
+  await page.locator('#settings-toggle').click();
+  await restore();
+  await page.locator('#notes-backup-status').filter({ hasText: /No new notes/ }).waitFor();
+  assert.equal((await stored()).length, 3);
+});

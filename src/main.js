@@ -15,14 +15,14 @@ import { clearStudyProgress } from './study-progress.js';
 import { mountOrbitApp } from './App.jsx';
 import { bindSearchField, searchBox } from './search-field.js';
 import { rememberSearch } from './intent.js';
-import { isAnswer, loadAnswerNotes, noteEditor, planTasks, saveAnswerNotes } from './notes.js';
+import { isAnswer, loadAnswerNotes, noteEditor, notesForBackup, planTasks, saveAnswerNotes } from './notes.js';
 import { todayOverview } from './today.js';
 import { nextStudyStep } from './study-next.js';
 import { studyWeek } from './study-report.js';
 import { fold, matchScore } from './match.js';
 import { markRecent, quickAccess, trackWorkspace } from './workspace-session.js';
 import { highlightText } from './highlight.js';
-import { NOTE_TEMPLATES, exportNotesJson, importNotesJson, normalizeFolder, parseTags, templateById } from './note-tools.js';
+import { MAX_BACKUP_BYTES, NOTE_TEMPLATES, exportNotesJson, importNotesJson, normalizeFolder, parseTags, templateById } from './note-tools.js';
 import { loadReadings } from './readings.js';
 import { loadHighlights } from './highlights.js';
 import { ACCENTS, AMBIENT_MOODS, CONTRASTS, applyAccent, applyContrast, normalizeAccent, normalizeContrast, normalizeMood } from './themes.js';
@@ -609,11 +609,16 @@ function renderWorkspace(tab) {
   if (isDashboard(tab)) workspace.innerHTML = dashboard(currentSpace());
   else if (isAnswer(tab)) {
     disposePage = noteEditor(workspace, tab, {
-      onChange: () => saveAnswerNotes(notes),
+      onChange: () => saveAnswerNotes([tab]),
       onRemove: () => removeSavedTab(tab),
       onOpen: source => orbitWorkspace.open(source),
-      onJump: ({ sourceId, spaceId, tabId, quote, url }) => {
-        if (sourceId) return orbitWorkspace.selectSource(sourceId, quote, url);
+      onJump: ({ sourceId, spaceId, tabId, quote, url, title }) => {
+        if (sourceId) {
+          if (url && !orbitWorkspace.sources().some(tab => tab.id === sourceId && tab.url === url)) {
+            return orbitWorkspace.open({ url, title, quote, ...(quote ? { view: { mode: 'reader', scrollTop: 0 } } : {}) });
+          }
+          return orbitWorkspace.selectSource(sourceId, quote, url);
+        }
         if (spaces().some(space => space.id === spaceId && space.tabs.some(tab => tab.id === tabId))) {
           selectTab(spaceId, tabId);
           if (quote) revealQuote(quote);
@@ -942,17 +947,18 @@ function saveAnswer({ question, text, sources = [], spaceId = current().spaceId,
   const id = 'note-' + crypto.randomUUID();
   const category = destination === 'canvas' ? 'canvas-card' : destination === 'tab' ? 'answer-tab' : 'answer-note';
   const plan = destination === 'canvas' && result?.plan;
+  const now = Date.now();
   const note = {
     id, spaceId, category, origin: 'assistant', url: 'orbit://' + spaceId + '/' + id,
+    createdAt: now, updatedAt: now,
     title: (plan ? result.heading : question).trim().replace(/\s+/g, ' ').slice(0, 72) || 'Turbo AI answer',
     text: text.trim(), sources, tasks: plan ? planTasks(result.items) : [],
   };
-  notes.push(note);
-  if (!saveAnswerNotes(notes)) {
-    notes.pop();
+  if (!saveAnswerNotes([note]).ok) {
     showToast('Your answer could not be saved. Check browser storage.', 'error');
     return false;
   }
+  notes.push(note);
   markRecent(spaceId, id);
   if (destination === 'canvas' || destination === 'tab') {
     tabFilter = '';
@@ -1014,13 +1020,12 @@ function finishNote(form) {
     title, text: body, sources: [], tasks: [], tags, folder,
     createdAt: now, updatedAt: now, searchText: [title, body, ...tags, folder].filter(Boolean).join('\n'),
   };
-  notes.push(note);
-  if (!saveAnswerNotes(notes)) {
-    notes.pop();
+  if (!saveAnswerNotes([note]).ok) {
     error.textContent = 'This note could not be saved. Check browser storage.';
     error.hidden = false;
     return;
   }
+  notes.push(note);
   closeDialog(form.closest('dialog'));
   tabFilter = '';
   selectTab(note.spaceId, note.id);
@@ -1030,7 +1035,8 @@ function finishNote(form) {
 function exportNotesFile() {
   const status = app.querySelector('#notes-backup-status');
   try {
-    const blob = new Blob([exportNotesJson(notes)], { type: 'application/json' });
+    const backup = notesForBackup(notes);
+    const blob = new Blob([exportNotesJson(backup)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -1039,7 +1045,7 @@ function exportNotesFile() {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    if (status) status.textContent = 'Exported ' + notes.length + (notes.length === 1 ? ' note.' : ' notes.');
+    if (status) status.textContent = 'Exported ' + backup.length + (backup.length === 1 ? ' note.' : ' notes.');
   } catch {
     if (status) status.textContent = 'Could not export notes in this browser.';
   }
@@ -1048,18 +1054,18 @@ function exportNotesFile() {
 async function importNotesFile(file) {
   const status = app.querySelector('#notes-backup-status');
   if (!file) return;
-  if (file.size > 2 * 1024 * 1024) { if (status) status.textContent = 'Keep the notes file under 2 MB.'; return; }
+  if (file.size > MAX_BACKUP_BYTES) { if (status) status.textContent = 'Keep the notes file under 16 MB.'; return; }
   let result;
-  try { result = importNotesJson(await file.text(), { targetSpaceId: current().spaceId, existing: notes }); }
+  try { result = importNotesJson(await file.text(), { targetSpaceId: current().spaceId, existing: notesForBackup(notes) }); }
   catch { result = { ok: false, error: 'That notes file could not be read.' }; }
   if (!result.ok) { if (status) status.textContent = result.error; return; }
   if (!result.added.length) { if (status) status.textContent = 'No new notes were found. ' + result.skipped + ' skipped.'; return; }
-  notes.push(...result.added);
-  if (!saveAnswerNotes(notes)) {
-    notes.splice(notes.length - result.added.length, result.added.length);
-    if (status) status.textContent = 'Storage is full. Notes were not imported.';
+  const saved = saveAnswerNotes(result.added);
+  if (!saved.ok) {
+    if (status) status.textContent = saved.error + ' Notes were not imported.';
     return;
   }
+  notes.push(...result.added);
   closeDialog(app.querySelector('#settings-dialog'));
   render();
   showToast('Imported ' + result.added.length + (result.added.length === 1 ? ' note' : ' notes') + (result.skipped ? ' · skipped ' + result.skipped : '') + '.');
@@ -1157,9 +1163,11 @@ function removeSavedTab(tab) {
   if (isNote) {
     const index = notes.findIndex(note => note.id === tab.id);
     if (index < 0) return;
+    const result = saveAnswerNotes([], [notes[index]]);
+    if (!result.ok) { showToast(result.error, 'error'); return; }
     notes.splice(index, 1);
   } else links = links.filter(link => link.id !== tab.id);
-  const persisted = isNote ? saveAnswerNotes(notes) : save('orbit.links', links);
+  const persisted = isNote || save('orbit.links', links);
   const fallback = currentSpace().tabs[0].id;
   for (let index = visits.length - 1; index >= 0; index--) {
     if (visits[index].tabId !== tab.id) continue;
