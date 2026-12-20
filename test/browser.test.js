@@ -2965,3 +2965,94 @@ test('a stalled Standard worker times out, leaves no partial history and offers 
   await select.selectOption('lite');
   assert.equal(await page.locator('#turbo-input').inputValue(), prompt);
 });
+
+for (const dashboard of [true, false]) {
+  test((dashboard ? 'dashboard' : 'standalone') + ' chat deletion survives edits and blur in a second window', async t => {
+    const path = dashboard ? '/#orbit-dashboard' : '/#turbo-ai';
+    const key = dashboard ? 'orbit.agent-workspace.v1' : 'orbit.turbo.conversations.v1';
+    const selector = dashboard ? '#orbit-dashboard-query' : '#turbo-input';
+    const messages = dashboard ? '.orbit-agent-turn[data-turn]' : '.turbo-message[data-role=assistant]';
+    const { page, button, enter } = await launch(t, path);
+    await enter(selector, 'What is 21 × 2?');
+    await page.locator(messages).waitFor();
+    const other = await page.context().newPage();
+    other.setDefaultTimeout(6000);
+    await other.goto(origin + path);
+    await other.locator(messages).waitFor();
+    const editor = other.locator(selector);
+    await editor.fill('Unsent question in the second window');
+    if (dashboard) {
+      await button('Clear chat').click();
+      await page.locator('.orbit-agent-confirm').getByRole('button', { name: 'Clear chat' }).click();
+    } else {
+      await page.locator('.turbo-thread-delete').click();
+      await page.locator('.turbo-confirm').getByRole('button', { name: 'Delete chat' }).click();
+    }
+    await page.locator(messages).waitFor({ state: 'detached' });
+    await other.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await other.locator(messages).waitFor({ state: 'detached' });
+    assert.equal(await editor.inputValue(), 'Unsent question in the second window');
+    await editor.fill('What is 19 × 3?');
+    await editor.press('Enter');
+    await other.locator(messages).waitFor();
+    if (!dashboard) await other.locator('#turbo-new').click();
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    const stored = await page.evaluate(key => localStorage.getItem(key), key);
+    assert.doesNotMatch(stored, /21 × 2/);
+    assert.match(stored, /19 × 3/);
+    await page.reload();
+    const saved = page.locator(dashboard ? messages : '.turbo-thread-delete');
+    await saved.waitFor();
+    assert.equal(await saved.count(), 1);
+  });
+}
+
+test('deleting an online chat elsewhere cancels its pending reply and keeps the unsent prompt', async t => {
+  const { page, button, enter } = await launch(t, '/#turbo-ai', { init: mockTurboCloud });
+  await page.locator('.turbo-provider').waitFor();
+  await page.locator('#turbo-provider-select').selectOption('groq');
+  await page.locator('#turbo-access').click();
+  await page.locator('#turbo-access-code').fill('local-test-access-code-123456');
+  await button('Use access code').click();
+  await page.evaluate(() => { window.__turboSlow = false; });
+  await enter('#turbo-input', 'Describe the height of ocean tides.');
+  await page.getByText('Second reply.', { exact: true }).waitFor();
+  const other = await page.context().newPage();
+  await other.addInitScript(mockTurboCloud);
+  await other.goto(origin + '/#turbo-ai');
+  await other.locator('.turbo-thread-delete').waitFor({ timeout: 6000 });
+  await page.evaluate(() => { window.__turboSlow = true; });
+  const prompt = 'What changes during a storm?';
+  await enter('#turbo-input', prompt);
+  await page.locator('#turbo-stream').filter({ hasText: 'Partial chunk.' }).waitFor();
+  await other.locator('.turbo-thread-delete').click();
+  await other.locator('.turbo-confirm').getByRole('button', { name: 'Delete chat' }).click();
+  await page.waitForFunction(() => !document.querySelector('#turbo-new').disabled);
+  assert.equal(await page.locator('#turbo-input').inputValue(), prompt);
+  assert.equal(await page.locator('.turbo-message').count(), 0);
+  await page.evaluate(() => { window.__turboSlow = false; });
+  await page.locator('#turbo-input').press('Enter');
+  await page.getByText('Second reply.', { exact: true }).waitFor();
+  const last = await page.evaluate(() => window.__turboCalls.filter(call => call.method === 'POST').at(-1).body);
+  assert.deepEqual(last.messages, [{ role: 'user', content: prompt }]);
+  assert.doesNotMatch(await page.evaluate(() => localStorage.getItem('orbit.turbo.conversations.v1')), /ocean tides|Partial chunk/);
+});
+
+test('reload during regeneration preserves the previous complete chat', async t => {
+  const { page, button, enter } = await launch(t, '/#turbo-ai', { init: mockTurboCloud });
+  await page.locator('.turbo-provider').waitFor();
+  await page.locator('#turbo-provider-select').selectOption('groq');
+  await page.locator('#turbo-access').click();
+  await page.locator('#turbo-access-code').fill('local-test-access-code-123456');
+  await button('Use access code').click();
+  await page.evaluate(() => { window.__turboSlow = false; });
+  await enter('#turbo-input', 'Explain ocean tides.');
+  await page.getByText('Second reply.', { exact: true }).waitFor();
+  await page.evaluate(() => { window.__turboSlow = true; });
+  await page.locator('[data-reply="regenerate"]').click();
+  await page.locator('#turbo-stream').filter({ hasText: 'Partial chunk.' }).waitFor();
+  await page.reload();
+  await page.getByText('Second reply.', { exact: true }).waitFor();
+  assert.equal(await page.locator('.turbo-message').count(), 2);
+  assert.equal(await page.locator('#turbo-stream').count(), 0);
+});

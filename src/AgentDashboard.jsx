@@ -1,5 +1,6 @@
 import React, { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { OrbitResults } from './OrbitResults.jsx';
+import { chatStorage, chatVersions, reconcileChats } from './chat-storage.js';
 import { MeaningControl, useMeaning } from './MeaningControl.jsx';
 import { MemoryControl } from './MemoryControl.jsx';
 import { memoryCommandAnswer, assistantMemoryPrompt } from './memory.js';
@@ -34,8 +35,7 @@ const examples = [
   { agent: 'Research', prompt: 'Compare Earth and Mars', workflow: 'research' },
 ];
 
-function readDashboard() {
-  const saved = read(DASHBOARD_STORAGE, null);
+function normalizeDashboard(saved) {
   const turns = Array.isArray(saved?.turns) ? saved.turns.filter(turn =>
     typeof turn?.id === 'string' && retainedTurn(turn)) : [];
   return {
@@ -66,7 +66,10 @@ export function AgentDashboard({
   active, controller, snapshot, onOpenSource, openMany, onTab, onSelectSource, saveNote, notify,
   onWorkspace, onReopen, hasSession, preparePage, onReady,
 }) {
-  const [saved] = useState(readDashboard);
+  const [storage] = useState(() => chatStorage(DASHBOARD_STORAGE, normalizeDashboard));
+  const saved = storage.initial;
+  const persisted = useRef(saved);
+  const lastComposer = useRef(saved);
   const [browse, setBrowse] = useState(saved.browse);
   const [draft, setDraft] = useState(saved.draft);
   const [turns, setTurns] = useState(saved.turns);
@@ -105,15 +108,43 @@ export function AgentDashboard({
   latest.current = { browse, draft, workflow, turns, pageScope };
   const draftTimer = useRef(null);
   const saveFailed = useRef(false);
-  function writeDashboard({ browse, draft, workflow, turns, pageScope }) {
+  function receiveChanges() {
+    const fresh = storage.changes();
+    if (!fresh) return;
+    const current = latest.current.turns;
+    const versions = chatVersions(persisted.current.turns);
+    const merged = reconcileChats(current, versions, fresh.turns);
+    persisted.current = fresh;
+    if (merged === current) return;
+    if (pending.current && current.some(turn => versions.has(turn.id) && !merged.includes(turn))) {
+      pending.current.abort();
+    }
+    const next = merged.sort((a, b) => (a.when || 0) - (b.when || 0)).slice(-MAX_TURNS);
+    latest.current = { ...latest.current, turns: next };
+    setTurns(next);
+    if (!next.length) setConfirmClear(false);
+  }
+  function writeDashboard(clear = false) {
     clearTimeout(draftTimer.current);
     draftTimer.current = null;
+    receiveChanges();
+    const { browse, draft, workflow, turns, pageScope } = latest.current;
     const composer = pageScope ? savedDraft.current : { draft, workflow };
-    return save(DASHBOARD_STORAGE, { browse, ...composer, draft: isPrivatePrompt(composer?.draft) ? '' : composer?.draft,
-      turns: turns.filter(retainedTurn) });
+    const fields = { browse, workflow: composer?.workflow ?? workflow,
+      draft: isPrivatePrompt(composer?.draft) ? '' : composer?.draft || '' };
+    const next = { ...persisted.current, turns: clear ? [] : turns.filter(retainedTurn) };
+    // An idle tab must not replace another tab's more recent composer settings.
+    for (const key of Object.keys(fields)) {
+      if (fields[key] !== lastComposer.current[key]) next[key] = fields[key];
+    }
+    if (clear && !pageScope) fields.draft = next.draft = '';
+    if (!storage.write(next)) return false;
+    persisted.current = next;
+    lastComposer.current = fields;
+    return true;
   }
   function storeDashboard() {
-    const success = writeDashboard(latest.current);
+    const success = writeDashboard();
     if (!success && !saveFailed.current) notify?.('Chat changes could not be saved. Check site storage.', 'error');
     saveFailed.current = !success;
   }
@@ -124,9 +155,14 @@ export function AgentDashboard({
     return () => clearTimeout(draftTimer.current);
   }, [draft]);
   useEffect(() => {
+    const sync = event => {
+      if (event.key === DASHBOARD_STORAGE || event.key === null) receiveChanges();
+    };
+    window.addEventListener('storage', sync);
     window.addEventListener('pagehide', storeDashboard);
     window.addEventListener('blur', storeDashboard);
     return () => {
+      window.removeEventListener('storage', sync);
       window.removeEventListener('pagehide', storeDashboard);
       window.removeEventListener('blur', storeDashboard);
       storeDashboard();
@@ -553,7 +589,7 @@ export function AgentDashboard({
   function deleteChat() {
     setConfirmClear(false);
     const cleared = { ...latest.current, turns: [], draft: '' };
-    if (!writeDashboard(cleared) && turns.some(retainedTurn)) {
+    if (!writeDashboard(true) && turns.some(retainedTurn)) {
       setNotice('Could not clear the saved chat. Check site storage and try again.');
       input.current?.focus({ preventScroll: true });
       return;

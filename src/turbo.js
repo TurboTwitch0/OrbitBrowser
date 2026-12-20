@@ -2,6 +2,7 @@ import './turbo.css';
 import './turbo-screen.css';
 import { icon } from './icons.js';
 import { read, save } from './state.js';
+import { chatStorage, chatVersions, reconcileChats } from './chat-storage.js';
 import { TURBO_APPS as UNIVERSE_APPS, EXTERNAL_APPS, TURBO_AI_DESTINATIONS, TURBO_UNIVERSE_URL } from './turbo-catalog.js';
 import { createTurboAI, getTurboOfflineStatus, removeTurboAiModel, TURBO_AI_MODEL_DOWNLOAD_MB } from './turbo-ai.js';
 import { createTurboLite, getTurboLiteOfflineStatus, removeTurboLiteModel, TURBO_LITE_MODEL_DOWNLOAD_MB } from './turbo-lite.js';
@@ -193,8 +194,7 @@ function renderReferencePassage(question, searchQuery, references) {
   </figure>`;
 }
 
-function restoreChats() {
-  const value = read(STORAGE, null);
+function normalizeChats(value) {
   const list = Array.isArray(value?.threads) ? value.threads : [];
   const threads = list.filter(thread => typeof thread?.id === 'string' && !thread.private && Object.hasOwn(AGENTS, thread.agent) && Array.isArray(thread.messages))
     .slice(0, MAX_THREADS).map(thread => ({
@@ -261,7 +261,9 @@ export function mountTurbo(root, {
   webSearch = text => 'https://duckduckgo.com/?q=' + encodeURIComponent(text),
   navigation = {}
 } = {}) {
-  const state = restoreChats();
+  const storage = chatStorage(STORAGE, normalizeChats);
+  const state = storage.initial;
+  let versions = chatVersions(state.threads);
   if (Object.hasOwn(AGENTS, initialAgent) && (state.threads.find(item => item.id === state.active)?.agent ?? state.agent) !== initialAgent) {
     state.active = null;
     state.agent = initialAgent;
@@ -483,8 +485,44 @@ export function mountTurbo(root, {
   });
   let mentionDraft;
 
-  function persist(threads = state.threads) {
-    if (thread()?.private && threads === state.threads) return;
+  function receiveChanges() {
+    const fresh = storage.changes();
+    if (!fresh) return;
+    const active = thread();
+    const previousKey = draftKey();
+    const merged = reconcileChats(state.threads, versions, fresh.threads);
+    versions = chatVersions(fresh.threads);
+    if (merged === state.threads) return;
+    state.threads = merged.sort((a, b) => b.updated - a.updated).slice(0, MAX_THREADS);
+    if (active && active !== thread()) {
+      const removed = !thread();
+      const text = draft || pending?.prompt || '';
+      if (pending?.id === active.id) {
+        pending.superseded = true;
+        pending.controller.abort();
+      }
+      if (removed) {
+        clearComputerAction();
+        rememberDraft('', previousKey);
+        state.active = null;
+        if (text) rememberDraft(text);
+        else recallDraft();
+      } else if (text) rememberDraft(text);
+      notify(removed ? 'This chat was deleted in another tab.' : 'This chat was updated in another tab.');
+      render();
+    } else {
+      renderHistory();
+    }
+  }
+
+  window.addEventListener('storage', event => {
+    if (event.key === STORAGE || event.key === null) receiveChanges();
+  }, options);
+
+  function persist(removeId) {
+    if (thread()?.private && !removeId) return;
+    receiveChanges();
+    const threads = removeId ? state.threads.filter(item => item.id !== removeId) : state.threads;
     // Private turns stay ephemeral in both on-device and hosted chats.
     const stored = { ...state, threads: threads.flatMap(item => {
       if (item.private) return [];
@@ -493,7 +531,11 @@ export function mountTurbo(root, {
       return messages.length ? [{ ...item, messages }] : [];
     }) };
     if (stored.active && !stored.threads.some(item => item.id === stored.active)) stored.active = null;
-    const success = save(STORAGE, stored);
+    const success = storage.write(stored);
+    if (success) {
+      versions = chatVersions(stored.threads);
+      if (removeId) state.threads = threads;
+    }
     query('.turbo-rail-foot').lastChild.textContent = success ? ' Chats are stored on this device' : ' Could not save chat changes';
     if (!success && !storageFailed) notify('Chat history can’t be saved in this browser.', 'error');
     storageFailed = !success;
@@ -624,8 +666,8 @@ export function mountTurbo(root, {
     }
     const previousDraftKey = draftKey();
     const fallbackAssistant = { ...assistant };
+    // Keep the old answer on disk until regeneration completes.
     item.messages.splice(index, 1);
-    persist();
     render();
     await streamReply(item, user.text, previousDraftKey, { appendUser: false, fallbackAssistant });
   }
@@ -812,7 +854,7 @@ export function mountTurbo(root, {
     const now = Date.now();
     item.messages.push(...messages.map(message => ({ when: now, ...message })));
     if (item.messages.length > MAX_MESSAGES) item.messages.splice(0, item.messages.length - MAX_MESSAGES);
-    item.updated = now;
+    item.updated = Math.max(now, item.updated + 1);
     if (item.private) return;
     state.threads = [item, ...state.threads.filter(candidate => candidate.id !== item.id)].slice(0, MAX_THREADS);
     persist();
@@ -1469,7 +1511,7 @@ export function mountTurbo(root, {
       clearTimeout(timeout);
     }
     if (disposed) return;
-    if (item.private && privateThread !== item) {
+    if (request.superseded || (item.private && privateThread !== item)) {
       pending = null;
       render();
       return;
@@ -1479,8 +1521,9 @@ export function mountTurbo(root, {
     const finalReply = failure ? '' : reply;
     if (finalReply.trim()) {
       rememberDraft('', previousDraftKey);
-      if (appendUser) saveMessage(item, { role: 'user', text });
-      saveMessage(item, { role: 'assistant', text: finalReply.trim() });
+      const answer = { role: 'assistant', text: finalReply.trim() };
+      if (appendUser) saveMessage(item, { role: 'user', text }, answer);
+      else saveMessage(item, answer);
     } else {
       if (fallbackAssistant) saveMessage(item, fallbackAssistant);
       else if (state.active === item.id && !thread()) state.active = null;
@@ -1594,12 +1637,10 @@ export function mountTurbo(root, {
       notify('Stop the reply before deleting this chat.', 'error');
       return;
     }
-    const remaining = state.threads.filter(item => item.id !== threadToDelete);
-    if (!persist(remaining)) {
+    if (!persist(threadToDelete)) {
       notify('Could not delete this chat. Check site storage and try again.', 'error');
       return;
     }
-    state.threads = remaining;
     rememberDraft('', `thread:${threadToDelete}`);
     if (state.active === threadToDelete) beginChat(state.agent);
     else {
@@ -1708,7 +1749,8 @@ export function mountTurbo(root, {
     void sendMessage();
   }, options);
   render();
-  if (initialAgent) persist();
+  // Rewrite legacy records through the current privacy filter on chat startup.
+  if (initialAgent || state.threads.length) persist();
   if (needsModel(agent())) {
     void refreshProviders();
     void refreshOffline();
