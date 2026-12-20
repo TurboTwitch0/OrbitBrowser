@@ -378,6 +378,11 @@ dialog::backdrop { background: #07080bb5; backdrop-filter: blur(5px); }
 }
 .hero-turbo:hover { border-color: #ffe2cc80; background: #ffe2cc25; }
 .hero-turbo > svg:first-child { color: #ffab7c; }
+/* On a phone, stack the three start actions so they do not sit in a ragged row. */
+@media (max-width: 520px) {
+  .hero-turbo-actions { display: grid; gap: 7px; }
+  .hero-turbo { width: 100%; justify-content: flex-start; }
+}
 .mini-turbo {
   background: radial-gradient(ellipse at 50% 100%, #885c72, #412941 48%, #232035);
   color: #ffc5a0;
