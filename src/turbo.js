@@ -278,7 +278,7 @@ export function mountTurbo(root, {
   let modelStatus = 'idle';
   let modelKind = read(MODEL_PREFERENCE, 'lite') === 'gpu' ? 'gpu' : 'lite';
   let modelText = '';
-  const modelHint = () => `About ${modelOptions[modelKind].size} MB the first time. ${modelOptions[modelKind].capability}`;
+  const modelHint = () => `About ${modelOptions[modelKind].size} MB the first time.`;
   let modelProgress = 0;
   let modelRun;
   let removingModel = false;
@@ -286,6 +286,7 @@ export function mountTurbo(root, {
   let removeTimer;
   let threadToDelete;
   let offlineState;
+  let lastOfflineCheck;
   let providerStatus = 'idle';
   let providers = [];
   let statusRequest;
@@ -682,12 +683,20 @@ export function mountTurbo(root, {
     if (!model.hidden) {
       modelSelect.value = modelKind;
       modelSelect.disabled = Boolean(pending && pending.mode === LOCAL) || removingModel;
-      query('#turbo-model-status').textContent = modelText || 'Set up local AI';
-      query('.turbo-model-subtitle').textContent = modelStatus === 'idle' && !offlineState?.ready && navigator.onLine ? modelHint() : '';
-      load.disabled = removingModel || (!navigator.onLine && modelStatus !== 'ready' && modelStatus !== 'loading' && !offlineState?.ready);
+      const checking = modelKind === 'gpu' && !offlineState;
+      const inactive = modelStatus === 'idle' || modelStatus === 'error';
+      const unavailable = inactive && offlineState?.graphics === 'unavailable';
+      const hint = modelStatus === 'idle' && !offlineState?.ready && navigator.onLine && !unavailable ? modelHint() : '';
+      const advice = offlineState?.graphics === 'software' && modelStatus !== 'error'
+        ? 'Software WebGPU can be very slow. Try Lite for CPU chat.' : hint ? modelOptions[modelKind].capability : '';
+      query('#turbo-model-status').textContent = removeArmed
+        ? 'Select Confirm remove to delete these model files. Your chats and notes stay.'
+        : checking ? 'Checking WebGPU…' : modelText || 'Set up local AI';
+      query('.turbo-model-subtitle').textContent = checking || removeArmed ? '' : [hint, advice].filter(Boolean).join(' ');
+      load.disabled = checking || removingModel || (!navigator.onLine && inactive && !offlineState?.ready && !unavailable);
       progress.hidden = modelStatus !== 'loading';
       progress.value = Number.isFinite(modelProgress) ? modelProgress : 0;
-      load.textContent = modelStatus === 'loading' ? 'Cancel download' : modelStatus === 'ready' ? 'Unload model' : modelStatus === 'error' ? 'Try model again' : offlineState?.ready ? 'Load offline model' : 'Download model';
+      load.textContent = checking || unavailable ? 'Check WebGPU' : modelStatus === 'loading' ? 'Cancel download' : modelStatus === 'ready' ? 'Unload model' : modelStatus === 'error' ? 'Try model again' : offlineState?.ready ? 'Load offline model' : 'Download model';
       const remove = query('#turbo-remove-model');
       const canRemove = !removingModel && modelStatus !== 'loading' && Boolean(offlineState?.modelCached || offlineState?.modelPartial || modelStatus === 'ready');
       if (!canRemove) {
@@ -944,10 +953,13 @@ export function mountTurbo(root, {
 
   async function refreshOffline() {
     const checking = modelKind;
+    const check = lastOfflineCheck = {};
     const stored = await modelOptions[checking].check();
-    if (disposed || checking !== modelKind) return;
+    if (disposed || checking !== modelKind || check !== lastOfflineCheck) return;
     offlineState = stored;
-    if (modelStatus === 'idle') modelText = stored.ready ? 'Offline model saved. Load it to chat on this device.'
+    if (modelStatus === 'idle' && !removeArmed) modelText = stored.graphics === 'unavailable'
+      ? 'WebGPU is unavailable. Choose Lite to use the CPU.'
+      : stored.ready ? 'Offline model saved. Load it to chat on this device.'
       : navigator.onLine ? 'Set up local AI' : 'No offline copy is ready on this browser. Connect once to download the model.';
     if (modelStatus === 'ready') modelText = stored.ready ? 'Local AI is ready and saved for offline use.' : 'Local AI is ready. Offline copy is not confirmed.';
     renderModel();
@@ -973,6 +985,13 @@ export function mountTurbo(root, {
     if (removingModel) return;
     clearTimeout(removeTimer);
     removeArmed = false;
+    if (offlineState?.graphics === 'unavailable' && modelStatus !== 'ready' && modelStatus !== 'loading') {
+      offlineState = undefined;
+      modelStatus = 'idle';
+      renderModel();
+      await refreshOffline();
+      return;
+    }
     if (modelStatus === 'loading' || modelStatus === 'ready') {
       modelRun = null;
       if (pending) pending.controller.abort();
@@ -1016,10 +1035,8 @@ export function mountTurbo(root, {
       clearTimeout(removeTimer);
       removeTimer = setTimeout(() => {
         removeArmed = false;
-        if (!disposed) void refreshOffline();
+        if (!disposed) renderModel();
       }, 10000);
-      modelText = 'Select Confirm remove again to delete the ' + modelOptions[modelKind].size +
-        ' MB model from this browser. Your chats and notes stay.';
       renderModel();
       return;
     }
@@ -1470,9 +1487,9 @@ export function mountTurbo(root, {
       if (!fallbackAssistant) rememberDraft(text, previousDraftKey);
     }
     if (failure?.status === 401 || failure?.status === 403) cloudAccessCode = '';
-    if (failure && mode === LOCAL && !engine.modelId) {
-      modelStatus = 'idle';
-      modelText = 'Set up local AI';
+    if (failure && mode === LOCAL && !engine.modelId && modelStatus === 'ready') {
+      modelStatus = failure.name === 'AbortError' ? 'idle' : 'error';
+      modelText = failure.message || 'The model stopped responding. Try loading it again.';
       void refreshOffline();
     }
     if (failure && failure.name !== 'AbortError') notify(failure.message || 'The reply was interrupted.', 'error');

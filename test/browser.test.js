@@ -2901,3 +2901,66 @@ test('a disconnected reply restores the draft and stays out of conversation and 
   assert.ok(posts[0].body.messages[0].content.startsWith(prompt));
   assert.deepEqual(posts[1].body.messages, posts[0].body.messages);
 });
+
+test('Standard checks graphics before download and keeps the draft when switching to Lite', async t => {
+  const requests = [];
+  const { page, button } = await launch(t, '/#turbo-ai', {
+    viewport: { width: 390, height: 712 }, requests,
+    init: () => {
+      Object.defineProperty(navigator, 'gpu', { value: {
+        requestAdapter: async () => window.__softwareGPU
+          ? { info: { isFallbackAdapter: true }, features: new Set() } : null,
+      } });
+    },
+  });
+  const models = page.locator('#turbo-model-select');
+  const prompt = 'Write a haiku about rain';
+  await page.locator('#turbo-input').fill(prompt);
+  await models.selectOption('gpu');
+  await page.locator('#turbo-model-status').filter({ hasText: /WebGPU is unavailable.*Lite/ }).waitFor();
+  assert.equal(await button('Download model').count(), 0);
+  await page.evaluate(() => { window.__softwareGPU = true; });
+  await button('Check WebGPU').click();
+  await page.locator('.turbo-model-subtitle').filter({ hasText: /Software WebGPU.*Lite/ }).waitFor();
+  await button('Download model').waitFor();
+  assert.equal(requests.some(url => /turbo-ai\.worker|huggingface\.co/.test(url)), false);
+  await models.selectOption('lite');
+  assert.doesNotMatch(await page.locator('#turbo-model-status').innerText(), /WebGPU/);
+  assert.equal(await page.locator('#turbo-input').inputValue(), prompt);
+});
+
+test('a stalled Standard worker times out, leaves no partial history and offers Lite with the prompt intact', async t => {
+  const { page, button, enter } = await launch(t, '/#turbo-ai', { init: () => {
+    Object.defineProperty(navigator, 'gpu', { value: {
+      requestAdapter: async () => ({ info: { isFallbackAdapter: false }, features: new Set() }),
+    } });
+    const OriginalWorker = window.Worker;
+    window.Worker = class extends EventTarget {
+      constructor(url, options) {
+        super();
+        if (options?.name !== 'orbit-turbo-ai') return new OriginalWorker(url, options);
+      }
+      postMessage({ id, kind }) {
+        const data = kind === 'load' ? { id, kind: 'done', payload: { modelId: 'test-standard' } }
+          : { id, kind: 'chunk', payload: 'Interrupted response' };
+        queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', { data })));
+      }
+      terminate() { window.__modelTerminated = true; }
+    };
+  } });
+  const select = page.locator('#turbo-model-select');
+  await page.clock.install();
+  await select.selectOption('gpu');
+  await button('Download model').click();
+  await button('Unload model').waitFor();
+  const prompt = 'Write a haiku about rain';
+  await enter('#turbo-input', prompt);
+  await page.locator('#turbo-stream').filter({ hasText: 'Interrupted response' }).waitFor();
+  await page.clock.fastForward(121000);
+  await page.locator('#turbo-model-status').filter({ hasText: /stopped responding.*Lite/ }).waitFor();
+  assert.ok(await page.evaluate(() => window.__modelTerminated));
+  assert.equal(await page.locator('.turbo-message').count(), 0);
+  assert.doesNotMatch(await page.evaluate(() => localStorage.getItem('orbit.turbo.conversations.v1') || ''), /Interrupted response/);
+  await select.selectOption('lite');
+  assert.equal(await page.locator('#turbo-input').inputValue(), prompt);
+});
