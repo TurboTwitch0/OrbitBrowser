@@ -26,7 +26,7 @@ export function todayOverview(space, { pageState = {}, notes = [], webTabs = [],
       const date = typeof record.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(record.date) && Number.isFinite(Date.parse(record.date + 'T00:00:00Z')) ? record.date : null;
       if (date && date >= today && date <= weekEnd) {
         upcoming.push({ task: label, detail: clean(record.detail), time: clean(record.start), end: clean(record.end),
-          subject: clean(record.subject), date, tabId: tab.id, spaceId: space.id, category: tab.category });
+          subject: clean(record.subject), note: clean(record.note), date, tabId: tab.id, spaceId: space.id, category: tab.category });
       }
     }
   }

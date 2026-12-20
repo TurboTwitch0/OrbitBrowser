@@ -1767,9 +1767,14 @@ test('Orbit Today shows upcoming plans and spaced review counts', async t => {
   await page.locator('.dashboard[data-today-space="study"]').waitFor();
   const upcoming = page.locator('.today-upcoming-list');
   await upcoming.waitFor();
-  assert.match(await upcoming.innerText(), /Practice equations/);
-  assert.match(await upcoming.innerText(), /Review cell transport/);
-  assert.match(await upcoming.innerText(), /16:00/);
+  const upcomingText = await upcoming.innerText();
+  assert.match(upcomingText, /Practice equations/);
+  assert.match(upcomingText, /Review cell transport/);
+  assert.match(upcomingText, /16:00–17:00 · Maths/);
+  assert.match(upcomingText, /10:00–11:00 · Biology/);
+  assert.doesNotMatch(upcomingText, /\d{4}-\d{2}-\d{2}/, 'Coming up must not show a raw ISO date');
+  assert.equal((upcomingText.match(/16:00/g) || []).length, 1, 'the start time must appear once');
+  assert.ok(!upcomingText.includes('· 16:00'), 'the start time must not repeat inside the detail line');
   const order = await upcoming.locator('strong').allTextContents();
   assert.deepEqual(order.slice(0, 2), ['Practice equations', 'Review cell transport']);
   const tools = page.locator('.today-study-actions');
@@ -2412,7 +2417,9 @@ test('Study Today panels fit a phone with a long plan title and detail', async t
   await page.locator('[data-space="study"]').click();
   await page.locator('.dashboard[data-today-space="study"]').waitFor();
   await page.locator('.today-upcoming-list').waitFor();
-  assert.match(await page.locator('.today-upcoming-list').innerText(), /A very long plan title/);
+  const upcomingText = await page.locator('.today-upcoming-list').innerText();
+  assert.match(upcomingText, /A very long plan title/);
+  assert.match(upcomingText, /09:00–10:00 · Biology and chemistry revision · Bring the full textbook and review notes for every chapter/);
   for (const [width, height] of [[390, 844], [320, 568]]) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(150);
@@ -2459,6 +2466,29 @@ test('Settings refreshes storage sizes and drops cancelled edits', async t => {
   await row.waitFor();
   assert.match(await row.innerText(), /KB/);
   assert.match(await panel.locator('p').first().innerText(), /Orbit keeps [\d.]+ KB of saved items/);
+
+  const reset = page.locator('#clear-study-progress');
+  await reset.scrollIntoViewIfNeeded();
+  await page.clock.install();
+  await reset.click();
+  assert.match(await page.locator('#study-progress-status').innerText(), /Press Confirm reset to continue/);
+  await page.clock.fastForward(10000);
+  assert.equal(await reset.innerText(), 'Reset study progress');
+  assert.equal(await page.locator('#study-progress-status').innerText(), '', 'the confirm warning must clear when its window ends');
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'orbit.study-progress.v1') throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      return original.call(this, key, value);
+    };
+  });
+  await reset.click();
+  await reset.click();
+  assert.equal(await page.locator('#study-progress-status').innerText(), 'This browser could not reset study progress.');
+  await page.keyboard.press('Escape');
+  await page.locator('#settings-toggle').click();
+  await reset.scrollIntoViewIfNeeded();
+  assert.equal(await page.locator('#study-progress-status').innerText(), '', 'a failed-reset message must clear on reopen');
 });
 
 test('Reader Save offline reports when browser storage is full', async t => {

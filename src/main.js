@@ -446,9 +446,13 @@ function todayInsight(space) {
     '<h3 id="today-upcoming-title">Coming up <span>' + overview.counts.upcoming + '</span></h3><ul class="today-upcoming-list">' +
     overview.upcoming.slice(0, 4).map(task => {
       const when = new Date(task.date + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+      const timeRange = task.time ? task.time + (task.end ? '–' + task.end : '') : '';
+      const meta = task.category === 'schedule'
+        ? [timeRange, task.subject, task.note].filter(Boolean).join(' · ')
+        : [timeRange, task.detail].filter(Boolean).join(' · ');
       return '<li><button type="button" data-tab="' + escape(task.tabId) + '" data-tab-space="' + escape(task.spaceId) + '">' +
         '<span class="today-upcoming-date">' + escape(when) + '</span><span><strong>' + escape(task.task) + '</strong>' +
-        ((task.time || task.detail) ? '<small>' + escape([task.time, task.detail].filter(Boolean).join(' · ')) + '</small>' : '') + '</span></button></li>';
+        (meta ? '<small>' + escape(meta) + '</small>' : '') + '</span></button></li>';
     }).join('') + '</ul></section>' : '';
   const notePanel = overview.notes.length ? '<section class="today-panel" aria-labelledby="today-notes-title">' +
     '<h3 id="today-notes-title">Recent notes</h3><ul class="today-note-list">' +
@@ -824,10 +828,11 @@ function closeDialog(dialog) {
 // visit can wipe progress with one press.
 function disarmReset(scope) {
   const button = scope?.querySelector?.('#clear-study-progress');
-  if (!button?.dataset.confirm) return;
-  delete button.dataset.confirm;
-  button.textContent = 'Reset study progress';
-  const status = scope.querySelector('#study-progress-status');
+  if (button) {
+    delete button.dataset.confirm;
+    button.textContent = 'Reset study progress';
+  }
+  const status = scope?.querySelector?.('#study-progress-status');
   if (status) status.textContent = '';
 }
 
@@ -1073,8 +1078,7 @@ function resetStudyProgress() {
     button.textContent = 'Confirm reset';
     if (status) status.textContent = 'This removes all saved quiz progress on this device. Notes, highlights and chats stay. Press Confirm reset to continue.';
     resetConfirmTimer = setTimeout(() => {
-      delete button.dataset.confirm;
-      button.textContent = 'Reset study progress';
+      disarmReset(app.querySelector('#settings-dialog'));
     }, 10000);
     return;
   }
