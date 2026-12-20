@@ -8,7 +8,7 @@ const KINDS = [
   ['orbit.recent-tabs.v1', 'Recent tabs'],
   ['orbit.recent-searches.v1', 'Recent searches'],
   ['orbit.pages', 'Notes, highlights and study plans'],
-  ['orbit.answer-notes.v1', 'Saved answers'],
+  ['orbit.answer-notes.v1', 'Notes and saved answers'],
   ['orbit.links', 'Saved links'],
   ['orbit.saved-readings.v1', 'Reading list'],
   ['orbit.reader-highlights.v1', 'Page highlights'],

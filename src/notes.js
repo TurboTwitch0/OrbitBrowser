@@ -33,8 +33,12 @@ export function loadAnswerNotes() {
     const title = note.title.slice(0, 72);
     const createdAt = Number.isFinite(note.createdAt) ? note.createdAt : 0;
     const updatedAt = Number.isFinite(note.updatedAt) ? note.updatedAt : createdAt;
+    // A written note has no origin in older data, but it always carries a real
+    // creation time. Saved AI answers have neither an origin nor a start time.
+    const origin = note.origin === 'user' || note.origin === 'assistant' ? note.origin
+      : createdAt > 0 ? 'user' : 'assistant';
     return [{
-      id: note.id, spaceId: note.spaceId, title, category: isAnswer(note) ? note.category : 'answer-note',
+      id: note.id, spaceId: note.spaceId, title, category: isAnswer(note) ? note.category : 'answer-note', origin,
       tasks: planTasks(note.tasks), tags, folder, createdAt, updatedAt,
       url: 'orbit://' + note.spaceId + '/' + note.id, text: note.text,
       searchText: [title, note.text, tags.join(' '), folder].filter(Boolean).join('\n'),
@@ -63,7 +67,7 @@ export function noteEditor(workspace, note, { onChange, onRemove, onOpen, onJump
   const canvas = note.category === 'canvas-card';
   const tab = note.category === 'answer-tab';
   const kind = tab ? 'tab' : canvas ? 'card' : 'note';
-  const title = tab ? 'Turbo AI answer' : canvas ? 'Canvas card' : 'Turbo AI note';
+  const title = tab ? 'Turbo AI answer' : canvas ? 'Canvas card' : note.origin === 'assistant' ? 'Turbo AI note' : 'Note';
   const editable = kind === 'note';
   workspace.innerHTML = '<article class="orbit-answer-note"><header><span>' + icon(tab ? 'tabs' : canvas ? 'canvas' : 'note') +
     ' ' + title + '</span><div class="orbit-note-head-actions">' +

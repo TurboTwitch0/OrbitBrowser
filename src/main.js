@@ -194,7 +194,7 @@ const categories = {
   agents: 'TurboUniverse chat and app directory'
 };
 const categoryIcon = tab => tab.category === 'canvas-card' ? 'canvas' : tab.category === 'agents' ? 'sparkles' : tab.category === 'radio' ? 'headphones' : /reading|article|links|bookmark|web/.test(tab.category) ? 'globe' : isDashboard(tab) ? 'orbit' : 'note';
-const categoryLabel = tab => categories[tab.category] ?? tab.category ?? 'Page';
+const categoryLabel = tab => tab.category === 'answer-note' && tab.origin !== 'assistant' ? 'Note' : categories[tab.category] ?? tab.category ?? 'Page';
 
 function miniature(tab) {
   if (tab.category === 'notes') return '<span class="mini-art mini-science" aria-hidden="true">' +
@@ -458,7 +458,7 @@ function todayInsight(space) {
   const study = overview.study ? '<section class="today-panel today-progress-panel" aria-labelledby="today-study-title">' +
     '<h3 id="today-study-title">Study progress</h3><div class="today-study-stats">' +
     '<span><strong>' + overview.study.accuracy + '%</strong><small>accuracy</small></span>' +
-    '<span><strong>' + overview.study.streak + '</strong><small>' + (overview.study.streak === 1 ? 'day streak' : 'day streak') + '</small></span>' +
+    '<span><strong>' + overview.study.streak + '</strong><small>day streak</small></span>' +
     '<span><strong>' + overview.study.attempted + '</strong><small>answers</small></span>' +
     (overview.study.due > 0 ? '<span><strong>' + overview.study.due + '</strong><small>due to review</small></span>' : '') + '</div>' +
     '<div class="today-study-week" role="img" aria-label="' + escape('Last 7 days: ' + (overview.study.activity.some(day => day.active)
@@ -911,7 +911,7 @@ function saveAnswer({ question, text, sources = [], spaceId = current().spaceId,
   const category = destination === 'canvas' ? 'canvas-card' : destination === 'tab' ? 'answer-tab' : 'answer-note';
   const plan = destination === 'canvas' && result?.plan;
   const note = {
-    id, spaceId, category, url: 'orbit://' + spaceId + '/' + id,
+    id, spaceId, category, origin: 'assistant', url: 'orbit://' + spaceId + '/' + id,
     title: (plan ? result.heading : question).trim().replace(/\s+/g, ' ').slice(0, 72) || 'Turbo AI answer',
     text: text.trim(), sources, tasks: plan ? planTasks(result.items) : [],
   };
@@ -978,7 +978,7 @@ function finishNote(form) {
   const tags = parseTags(fields.get('tags'));
   const folder = normalizeFolder(fields.get('folder'));
   const note = {
-    id, spaceId: current().spaceId, category: 'answer-note', url: 'orbit://' + current().spaceId + '/' + id,
+    id, spaceId: current().spaceId, category: 'answer-note', origin: 'user', url: 'orbit://' + current().spaceId + '/' + id,
     title, text: body, sources: [], tasks: [], tags, folder,
     createdAt: now, updatedAt: now, searchText: [title, body, ...tags, folder].filter(Boolean).join('\n'),
   };

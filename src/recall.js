@@ -58,7 +58,7 @@ export function pastExchanges() {
 const lastPattern = /^(?:what (?:were|was) (?:we|i) (?:talking|discussing|chatting) about|what (?:did|have) we (?:talk|talked|discuss|discussed) about|where did we leave off|remind me where we left off|continue (?:our|the|my) (?:conversation|chat|discussion)|what was my last question|(?:what|which) did i ask (?:you )?(?:last time|before|earlier|last))[?.!\s]*$/i;
 
 const searchPatterns = [
-  /^(?:what|where|when) did i (?:ask|type|write) (?:you )?about\s+(.{2,120}?)[?.!\s]*$/i,
+  /^(?:what|where|when) did i (?:ask|type) (?:you )?about\s+(.{2,120}?)[?.!\s]*$/i,
   /^what did you (?:tell|say to) me about\s+(.{2,120}?)[?.!\s]*$/i,
   /^(?:show|find|list|search|look through|check)\s+(?:me\s+)?(?:my\s+)?(?:past|previous|saved|older|old)\s+(?:questions?|answers?|chats?|conversations?|history)\s+(?:about|for|on)\s+(.{2,120}?)[?.!\s]*$/i,
   /^(?:search|look through|check)\s+(?:my|our)\s+(?:past\s+|saved\s+|previous\s+)?(?:chats?|conversations?|history|answers?)\s+(?:for|about)\s+(.{2,120}?)[?.!\s]*$/i,

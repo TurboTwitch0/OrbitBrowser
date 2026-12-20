@@ -370,8 +370,9 @@ export function AgentDashboard({
       window.dispatchEvent(new Event('orbit-memory-change'));
       return;
     }
-    // Local answers from saved data: chat recall and study coaching.
-    const localAssistant = !scope && !pageScope ? helpAnswer(question) ?? highlightRecallAnswer(question) ?? noteQuiz(question) ?? highlightQuiz(question) ?? recallAnswer(question) ?? reviewSession(question) ?? explainMistake(question) ?? noteSearchAnswer(question) ?? studyReportAnswer(question) ?? studyCoachAnswer(question) : null;
+    // Local answers from saved data: chat recall and study coaching. With
+    // search by meaning on, note topic questions use the workspace ranker.
+    const localAssistant = !scope && !pageScope ? helpAnswer(question) ?? highlightRecallAnswer(question) ?? noteQuiz(question) ?? highlightQuiz(question) ?? recallAnswer(question) ?? reviewSession(question) ?? explainMistake(question) ?? noteSearchAnswer(question, { semantic: meaning.enabled }) ?? studyReportAnswer(question) ?? studyCoachAnswer(question) : null;
     if (localAssistant) {
       pending.current?.abort();
       const recallContext = snapshot();

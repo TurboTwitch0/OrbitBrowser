@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { noteSearchAnswer, noteSearchRequest } from '../src/note-search.js';
+import { loadAnswerNotes } from '../src/notes.js';
 import { followUps } from '../src/follow-ups.js';
 import { clearStudyProgress } from '../src/study-progress.js';
 
@@ -59,6 +60,30 @@ test('note search answers from the matching saved note sentence', t => {
   assert.equal(missing.heading, 'No notes about “volcanoes”');
   assert.match(missing.text, /None of your 2 saved notes mentions/);
   assert.equal(missing.noteSearch.count, 0);
+});
+
+test('with semantic search on, note topic questions reach the workspace ranker', t => {
+  const store = useStorage(t);
+  store.set('orbit.answer-notes.v1', JSON.stringify(notes));
+  assert.equal(noteSearchAnswer('What do my notes say about travel costs?', { semantic: true }), null);
+  assert.equal(noteSearchAnswer('What did I write about mitochondria?', { semantic: true }), null);
+  assert.equal(noteSearchAnswer('Where did I write about mitochondria?', { semantic: true }), null);
+  // Lookup verbs and list questions keep the exact local note answer.
+  const found = noteSearchAnswer('Search my notes for a catalyst', { semantic: true });
+  assert.equal(found.heading, 'From your notes: “a catalyst”');
+  assert.equal(noteSearchAnswer('What do my notes say?', { semantic: true }).heading, 'Your saved notes');
+  // Without semantic search, the note answer is unchanged.
+  assert.match(noteSearchAnswer('What do my notes say about mitochondria?').text, /Mitochondria release energy/);
+});
+
+test('saved notes keep who wrote them', t => {
+  const store = useStorage(t);
+  store.set('orbit.answer-notes.v1', JSON.stringify([
+    { id: 'note-11111111-1111-1111-1111-111111111111', spaceId: 'home', category: 'answer-note', title: 'Mine', text: 'My own words.', createdAt: 100, updatedAt: 101 },
+    { id: 'note-22222222-2222-2222-2222-222222222222', spaceId: 'home', category: 'answer-note', title: 'From AI', text: 'AI text.', origin: 'assistant' },
+    { id: 'note-33333333-3333-3333-3333-333333333333', spaceId: 'home', category: 'answer-note', title: 'Old answer', text: 'Old AI text.' },
+  ]));
+  assert.deepEqual(loadAnswerNotes().map(note => note.origin), ['user', 'assistant', 'assistant']);
 });
 
 test('note search is honest when no notes are saved', t => {

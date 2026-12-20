@@ -89,9 +89,15 @@ function listAnswer(notes) {
   };
 }
 
-export function noteSearchAnswer(text) {
+const lookupVerb = /^(?:please\s+)?(?:find|locate|show|list|search|open)\b/i;
+
+export function noteSearchAnswer(text, { semantic = false } = {}) {
   const request = noteSearchRequest(text);
   if (!request) return null;
+  // With search by meaning on, topic questions pass to the workspace ranker,
+  // which reads saved notes and notebook pages together. Lookup verbs keep
+  // the exact note search, because the workspace list handles them instead.
+  if (semantic && request.topic && !lookupVerb.test(text.trim())) return null;
   const notes = loadAnswerNotes().filter(note => typeof note.text === 'string' && note.text.trim())
     .sort((a, b) => b.updatedAt - a.updatedAt);
   if (!notes.length) return noNotesAnswer();

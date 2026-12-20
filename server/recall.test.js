@@ -23,6 +23,8 @@ test('recall commands detect questions about saved chats and ignore new topics',
   assert.equal(parseRecallCommand('Where did we leave off?').action, 'last');
   assert.equal(parseRecallCommand('What did the Romans build?'), null);
   assert.equal(parseRecallCommand('Show me my Study notes'), null);
+  assert.equal(parseRecallCommand('Where did I write about volcanic eruptions?'), null);
+  assert.equal(parseRecallCommand('What did I write about oxygen?'), null);
   assert.equal(parseRecallCommand('What is photosynthesis?'), null);
   assert.equal(parseRecallCommand('x'.repeat(300)), null);
   assert.deepEqual(recallTokens('The photosynthesis light reaction'), ['photosynthesis', 'light', 'reaction']);

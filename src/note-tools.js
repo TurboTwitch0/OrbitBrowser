@@ -90,6 +90,7 @@ export function exportNotesJson(notes) {
       title: clean(task.title, 260), detail: clean(task.detail, 220), done: task.done === true,
       ...(Number.isSafeInteger(task.minutes) && task.minutes > 0 && task.minutes <= 1440 ? { minutes: task.minutes } : {}),
     })),
+    ...(note.origin === 'user' || note.origin === 'assistant' ? { origin: note.origin } : {}),
     ...(Number.isFinite(note.createdAt) ? { createdAt: note.createdAt } : {}),
     ...(Number.isFinite(note.updatedAt) ? { updatedAt: note.updatedAt } : {}),
   }));
@@ -128,7 +129,8 @@ export function importNotesJson(payload, { targetSpaceId = 'home', existing = []
     }));
     const created = Number.isFinite(row.createdAt) && row.createdAt > 0 ? row.createdAt : now;
     added.push({
-      id, spaceId, category, url: 'orbit://' + spaceId + '/' + id, title, text: body, tags, folder, sources, tasks,
+      id, spaceId, category, ...(row.origin === 'user' || row.origin === 'assistant' ? { origin: row.origin } : {}),
+      url: 'orbit://' + spaceId + '/' + id, title, text: body, tags, folder, sources, tasks,
       createdAt: created, updatedAt: Number.isFinite(row.updatedAt) && row.updatedAt > 0 ? row.updatedAt : now,
       searchText: [title, body, tags.join(' '), folder].join('\n'),
     });

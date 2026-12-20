@@ -189,6 +189,7 @@ test('blocked sites stay in the tab and support retry, Reader, external open, su
   await button('View note').click();
   const editor = page.getByRole('textbox', { name: 'Note text' });
   assert.match(await editor.inputValue(), /the atmosphere/);
+  assert.equal((await page.locator('.orbit-answer-note > header > span').innerText()).trim(), 'Turbo AI note');
   await editor.fill('Edited findings about the atmosphere.');
   await button('Close browser').click();
   await page.reload();
@@ -1399,6 +1400,7 @@ test('new notes use templates, Markdown preview, folders and tags that persist a
   await button('Create note').click();
   await page.locator('.orbit-answer-note').waitFor();
   assert.equal(await page.locator('.orbit-answer-note h1').innerText(), 'Osmosis review');
+  assert.equal((await page.locator('.orbit-answer-note > header > span').innerText()).trim(), 'Note');
   await button('Preview').click();
   const preview = page.locator('.orbit-note-preview');
   await preview.waitFor();
