@@ -550,7 +550,9 @@ function dialogs() {
       <div class="settings-backup"><span>Study progress</span><div><button type="button" class="utility-button" id="clear-study-progress">Reset study progress</button></div><p id="study-progress-status" class="dialog-copy" role="status"></p></div>
       <details class="settings-device" id="device-data"><summary>Saved in this browser</summary>
         <p class="dialog-copy">${escape(deviceSummary(persisted))}</p>
+        ${persisted.rows.length > 1 ? '<input type="search" id="device-data-filter" class="device-data-filter" placeholder="Find an item" aria-label="Find a saved item" maxlength="40">' : ''}
         <ul>${persisted.rows.map(row => `<li><span>${escape(row.label)}</span><em>${row.text}</em></li>`).join('')}</ul>
+        <p id="device-data-none" class="dialog-copy" role="status" hidden>No saved item matches that word.</p>
         <p class="dialog-copy">Orbit keeps no passwords, payment card numbers or access tokens.</p>
       </details>
       <button type="submit" class="primary-button">Save settings</button>
@@ -1239,7 +1241,23 @@ app.addEventListener('input', event => {
     event.target.removeAttribute('aria-invalid');
     app.querySelector('#link-error').hidden = true;
   }
+  else if (event.target.id === 'device-data-filter') filterDeviceData(event.target.value);
 });
+
+// Keep the saved-items list short: hide the rows that do not match the word.
+function filterDeviceData(value) {
+  const panel = app.querySelector('#device-data');
+  if (!panel) return;
+  const query = value.trim().toLowerCase();
+  let shown = 0;
+  for (const row of panel.querySelectorAll('li')) {
+    const match = !query || row.textContent.toLowerCase().includes(query);
+    row.hidden = !match;
+    if (match) shown += 1;
+  }
+  const none = panel.querySelector('#device-data-none');
+  if (none) none.hidden = shown > 0 || !query;
+}
 
 app.addEventListener('submit', event => {
   const form = event.target;

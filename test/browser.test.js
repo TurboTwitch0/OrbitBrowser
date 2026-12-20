@@ -588,8 +588,8 @@ test('the Clear chat bar takes focus, closes on Escape and disarms when the pane
   assert.equal(await page.locator('.orbit-agent-turn').count(), 1);
 });
 
-test('Settings lists what Orbit keeps in this browser', async t => {
-  const { page } = await launch(t, '/');
+test('Settings lists what Orbit keeps in this browser and filters the list', async t => {
+  const { page } = await launch(t, '/', { init: () => { localStorage.setItem('orbit.study-progress.v1', JSON.stringify({ seen: ['cells'] })); } });
   await page.locator('#settings-toggle').click();
   await page.locator('#settings-name').fill('Ada');
   await page.locator('#settings-form .primary-button').click();
@@ -601,7 +601,16 @@ test('Settings lists what Orbit keeps in this browser', async t => {
   assert.match(text, /Orbit keeps [\d.]+ (B|KB|MB) in this browser/);
   assert.match(text, /Settings/);
   assert.match(text, /no passwords/);
-  assert.equal(await panel.locator('li').count() >= 1, true, 'a saved setting must be listed');
+  assert.equal(await panel.locator('li:visible').count() >= 2, true, 'the saved items must be listed');
+  const filter = panel.locator('#device-data-filter');
+  await filter.fill('study');
+  assert.equal(await panel.locator('li:visible').count(), 1, 'only the matching item must stay');
+  assert.match(await panel.locator('li:visible').innerText(), /Study progress/);
+  await filter.fill('zzzz');
+  assert.equal(await panel.locator('li:visible').count(), 0);
+  assert.match(await panel.locator('#device-data-none').innerText(), /No saved item matches/);
+  await filter.fill('');
+  assert.equal(await panel.locator('li:visible').count() >= 2, true, 'clearing the word must show all again');
 });
 
 test('Back closes the dashboard instead of leaving Orbit', async t => {

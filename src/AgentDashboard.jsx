@@ -17,8 +17,6 @@ import { spokenText } from './plain-text.js';
 import { agentById, chooseWorkflow, rememberSearch } from './intent.js';
 import { bindSearchField } from './search-field.js';
 import { createTurboLite, getTurboLiteOfflineStatus, TURBO_LITE_MODEL_DOWNLOAD_MB } from './turbo-lite.js';
-import { agentSystemPrompt } from './turbo-agents.js';
-import { buildLocalContext } from './turbo-context.js';
 import { localInventory } from './workspace-answers.js';
 import { read, save } from './state.js';
 import { icon } from './icons.js';
@@ -265,6 +263,10 @@ export function AgentDashboard({
       if (!modelCached) throw new Error('This question needs the on-device model. Load it below to continue.');
       await loadLocal(signal);
     }
+    // The on-device prompt parts are not needed to draw the screen, so they load here.
+    const [{ buildLocalContext }, { agentSystemPrompt }] = await Promise.all([
+      import('./turbo-context.js'), import('./turbo-agents.js'),
+    ]);
     const mode = agent === 'study' ? 'study' : agent === 'stocks' ? 'business' : agent === 'build' ? 'build' : 'general';
     const inventory = localInventory(workspace, question);
     const remembered = assistantMemoryPrompt(question);
