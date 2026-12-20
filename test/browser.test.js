@@ -52,6 +52,7 @@ function mockTurboCloud() {
       const stream = new ReadableStream({
         start(controller) {
           controller.enqueue(encoder.encode(JSON.stringify({ delta: 'Partial chunk.' }) + '\n'));
+          if (window.__turboDisconnect) { controller.close(); return; }
           init.signal?.addEventListener('abort', () => {
             try { controller.error(new DOMException('Stopped', 'AbortError')); } catch { /* already closed */ }
           });
@@ -2817,4 +2818,86 @@ test('a delayed browser tools download cannot reopen the dashboard after Back', 
   await page.locator('.orbit-divider').waitFor({ state: 'attached' });
   assert.ok(await page.locator('#command-input').isVisible());
   assert.equal(await page.locator('.orbit-agent-turn').count(), 0);
+});
+
+test('failed deletion leaves saved chats and Reader highlights visible with an error', async t => {
+  const { page, button, enter } = await launch(t, '/#orbit-dashboard', { init: () => {
+    localStorage.setItem('orbit.agent-workspace.v1', JSON.stringify({
+      turns: [{ id: 'saved', question: 'What is a prism?', result: { kind: 'digest', text: 'A transparent optical element.', sources: [] } }],
+    }));
+    const original = Storage.prototype.setItem;
+    window.denyKey = '';
+    Storage.prototype.setItem = function (key, value) {
+      if (key === window.denyKey) throw new DOMException('Storage is full', 'QuotaExceededError');
+      original.call(this, key, value);
+    };
+  } });
+  const deny = key => page.evaluate(key => { window.denyKey = key; }, key);
+  const clear = async () => {
+    await button('Clear chat').click();
+    await page.locator('.orbit-agent-confirm').getByRole('button', { name: 'Clear chat' }).click();
+  };
+  await deny('orbit.agent-workspace.v1');
+  await clear();
+  await page.getByText(/Could not clear the saved chat/).waitFor();
+  assert.equal(await page.locator('.orbit-agent-turn').count(), 1);
+  await deny('');
+  await clear();
+  await page.locator('.orbit-agent-turn').waitFor({ state: 'detached' });
+
+  await button('Workspaces').click();
+  await enter('#command-input', 'example.com');
+  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-excerpt').first().evaluate(node => getSelection().selectAllChildren(node));
+  await button('Highlight selected text').click();
+  await page.locator('.orbit-reader-highlights summary').click();
+  await deny('orbit.reader-highlights.v1');
+  await page.locator('.orbit-highlight-remove').click();
+  await page.getByText(/Could not remove this highlight/).waitFor();
+  assert.equal(await page.locator('.orbit-highlight-quote').count(), 1);
+  await deny('');
+  await page.locator('.orbit-highlight-remove').click();
+  await page.getByText('Highlight removed.').waitFor();
+  await button('Close browser').click();
+
+  await page.goto(origin + '/#turbo-ai');
+  await enter('#turbo-input', 'What is 21 × 2?');
+  await page.locator('.turbo-message[data-role=assistant]').waitFor();
+  const remove = async () => {
+    await page.locator('.turbo-thread-delete').first().click();
+    await page.locator('.turbo-confirm').getByRole('button', { name: 'Delete chat' }).click();
+  };
+  await deny('orbit.turbo.conversations.v1');
+  await remove();
+  await page.getByText(/Could not delete this chat/).waitFor();
+  assert.equal(await page.locator('.turbo-thread-delete').count(), 1);
+  assert.equal(await page.locator('.turbo-message[data-role=assistant]').count(), 1);
+  await deny('');
+  await remove();
+  await page.locator('.turbo-thread-delete').waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.turbo.conversations.v1')).threads.length), 0);
+});
+
+test('a disconnected reply restores the draft and stays out of conversation and provider history', async t => {
+  const { page, enter, button } = await launch(t, '/#turbo-ai', { init: mockTurboCloud });
+  await page.locator('.turbo-provider').waitFor({ state: 'visible' });
+  await page.locator('#turbo-provider-select').selectOption('groq');
+  await page.locator('#turbo-access').click();
+  await page.locator('#turbo-access-code').fill('local-test-access-code-123456');
+  await button('Use access code').click();
+  await page.evaluate(() => { window.__turboDisconnect = true; });
+  const prompt = 'Explain ocean tides briefly.';
+  await enter('#turbo-input', prompt);
+  await page.locator('.toast-message').filter({ hasText: /reply was interrupted/ }).waitFor();
+  assert.equal(await page.locator('#turbo-input').inputValue(), prompt);
+  assert.equal(await page.locator('.turbo-message').count(), 0);
+  assert.doesNotMatch(await page.evaluate(() => localStorage.getItem('orbit.turbo.conversations.v1') || ''), /Partial chunk|ocean tides/);
+  await page.evaluate(() => { window.__turboSlow = false; });
+  await page.locator('#turbo-input').press('Enter');
+  await page.getByText('Second reply.', { exact: true }).waitFor();
+  const posts = await page.evaluate(() => window.__turboCalls.filter(call => call.method === 'POST'));
+  assert.equal(posts[0].body.messages.length, 1);
+  assert.equal(posts[0].body.messages[0].role, 'user');
+  assert.ok(posts[0].body.messages[0].content.startsWith(prompt));
+  assert.deepEqual(posts[1].body.messages, posts[0].body.messages);
 });

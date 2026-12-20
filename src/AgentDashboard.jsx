@@ -104,13 +104,18 @@ export function AgentDashboard({
   const latest = useRef({});
   latest.current = { browse, draft, workflow, turns, pageScope };
   const draftTimer = useRef(null);
-  function storeDashboard() {
+  const saveFailed = useRef(false);
+  function writeDashboard({ browse, draft, workflow, turns, pageScope }) {
     clearTimeout(draftTimer.current);
     draftTimer.current = null;
-    const { browse, draft, workflow, turns, pageScope } = latest.current;
     const composer = pageScope ? savedDraft.current : { draft, workflow };
-    save(DASHBOARD_STORAGE, { browse, ...composer, draft: isPrivatePrompt(composer?.draft) ? '' : composer?.draft,
+    return save(DASHBOARD_STORAGE, { browse, ...composer, draft: isPrivatePrompt(composer?.draft) ? '' : composer?.draft,
       turns: turns.filter(retainedTurn) });
+  }
+  function storeDashboard() {
+    const success = writeDashboard(latest.current);
+    if (!success && !saveFailed.current) notify?.('Chat changes could not be saved. Check site storage.', 'error');
+    saveFailed.current = !success;
   }
   useEffect(() => { storeDashboard(); }, [browse, workflow, turns, pageScope]);
   useEffect(() => {
@@ -375,17 +380,17 @@ export function AgentDashboard({
     if (hasCredentials(question)) { setNotice(privacyNotice); return; }
     if (question.length > MAX_PROMPT) { setNotice('Keep your question under 1,201 characters.'); return; }
     // Local memory commands never reach a model or network provider.
-    const memoryResult = memoryCommandAnswer(question);
-    if (memoryResult) {
+    const privateAnswer = memoryCommandAnswer(question) ?? recallAnswer(question);
+    if (privateAnswer) {
       pending.current?.abort();
-      const memoryContext = snapshot();
-      finishLocalTurn({ question, workflow, spaceId: memoryContext.spaceId, result: memoryResult, fromComposer });
-      window.dispatchEvent(new Event('orbit-memory-change'));
+      finishLocalTurn({ question, workflow, spaceId: snapshot().spaceId, result: privateAnswer, fromComposer });
+      if (privateAnswer.label === 'Memory') window.dispatchEvent(new Event('orbit-memory-change'));
       return;
     }
+    if (isPrivatePrompt(question)) { setNotice('Add a word or phrase to your memory command.'); return; }
     // Local answers from saved data: chat recall and study coaching. With
     // search by meaning on, note topic questions use the workspace ranker.
-    const localAssistant = !scope && !pageScope ? helpAnswer(question) ?? highlightRecallAnswer(question) ?? noteQuiz(question) ?? highlightQuiz(question) ?? recallAnswer(question) ?? reviewSession(question) ?? explainMistake(question) ?? noteSearchAnswer(question, { semantic: meaning.enabled }) ?? studyReportAnswer(question) ?? studyCoachAnswer(question) : null;
+    const localAssistant = !scope && !pageScope ? helpAnswer(question) ?? highlightRecallAnswer(question) ?? noteQuiz(question) ?? highlightQuiz(question) ?? reviewSession(question) ?? explainMistake(question) ?? noteSearchAnswer(question, { semantic: meaning.enabled }) ?? studyReportAnswer(question) ?? studyCoachAnswer(question) : null;
     if (localAssistant) {
       pending.current?.abort();
       const recallContext = snapshot();
@@ -547,6 +552,13 @@ export function AgentDashboard({
 
   function deleteChat() {
     setConfirmClear(false);
+    const cleared = { ...latest.current, turns: [], draft: '' };
+    if (!writeDashboard(cleared) && turns.some(retainedTurn)) {
+      setNotice('Could not clear the saved chat. Check site storage and try again.');
+      input.current?.focus({ preventScroll: true });
+      return;
+    }
+    latest.current = cleared;
     pending.current?.abort();
     setTurns([]);
     setPartial(null);

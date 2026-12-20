@@ -303,6 +303,18 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
     setHighlightStatus(result.item.note ? 'Highlight note saved.' : 'Highlight note removed.');
   }
 
+  function deleteHighlight(id) {
+    const removed = removeHighlight(id);
+    const remaining = highlightsFor(url);
+    setHighlights(remaining);
+    if (!removed && remaining.some(item => item.id === id)) {
+      setHighlightStatus('Could not remove this highlight. Check site storage.');
+      return;
+    }
+    if (noteEdit?.id === id) setNoteEdit(null);
+    setHighlightStatus(removed ? 'Highlight removed.' : 'That highlight was already removed.');
+  }
+
   function toggleOffline() {
     if (offline) {
       if (!removeReading(url)) {
@@ -375,7 +387,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
                 {item.note ? 'Edit note' : 'Add note'}</button>}
           </div>
           <button type="button" className="orbit-highlight-remove" aria-label={'Remove highlight: ' + item.quote.slice(0, 48)}
-            onClick={() => { removeHighlight(item.id); if (noteEdit?.id === item.id) setNoteEdit(null); setHighlights(highlightsFor(url)); setHighlightStatus('Highlight removed.'); }}>
+            onClick={() => deleteHighlight(item.id)}>
             <Icon name="close" size={13} /></button>
         </li>)}</ul>
       </details>}

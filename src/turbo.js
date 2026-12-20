@@ -482,10 +482,10 @@ export function mountTurbo(root, {
   });
   let mentionDraft;
 
-  function persist() {
-    if (thread()?.private) return;
+  function persist(threads = state.threads) {
+    if (thread()?.private && threads === state.threads) return;
     // Private turns stay ephemeral in both on-device and hosted chats.
-    const stored = { ...state, threads: state.threads.flatMap(item => {
+    const stored = { ...state, threads: threads.flatMap(item => {
       if (item.private) return [];
       if (!item.messages.some(message => message.local)) return [item];
       const messages = item.messages.filter(message => !message.local);
@@ -493,9 +493,10 @@ export function mountTurbo(root, {
     }) };
     if (stored.active && !stored.threads.some(item => item.id === stored.active)) stored.active = null;
     const success = save(STORAGE, stored);
-    query('.turbo-rail-foot').lastChild.textContent = success ? ' Chats are stored on this device' : ' Chat history lasts for this visit';
+    query('.turbo-rail-foot').lastChild.textContent = success ? ' Chats are stored on this device' : ' Could not save chat changes';
     if (!success && !storageFailed) notify('Chat history can’t be saved in this browser.', 'error');
     storageFailed = !success;
+    return success;
   }
 
   function renderHistory() {
@@ -1447,7 +1448,6 @@ export function mountTurbo(root, {
       }
     } catch (error) {
       failure = error;
-      reply = request.text;
     } finally {
       clearTimeout(timeout);
     }
@@ -1458,9 +1458,8 @@ export function mountTurbo(root, {
       return;
     }
 
-    // Stop restores the prompt, so a partial reply is discarded like an empty one.
-    const stopped = failure?.name === 'AbortError';
-    const finalReply = stopped ? '' : reply;
+    // Only a completed stream belongs in chat history and future model context.
+    const finalReply = failure ? '' : reply;
     if (finalReply.trim()) {
       rememberDraft('', previousDraftKey);
       if (appendUser) saveMessage(item, { role: 'user', text });
@@ -1578,11 +1577,15 @@ export function mountTurbo(root, {
       notify('Stop the reply before deleting this chat.', 'error');
       return;
     }
-    state.threads = state.threads.filter(item => item.id !== threadToDelete);
+    const remaining = state.threads.filter(item => item.id !== threadToDelete);
+    if (!persist(remaining)) {
+      notify('Could not delete this chat. Check site storage and try again.', 'error');
+      return;
+    }
+    state.threads = remaining;
     rememberDraft('', `thread:${threadToDelete}`);
     if (state.active === threadToDelete) beginChat(state.agent);
     else {
-      persist();
       renderHistory();
       query('#turbo-new').focus();
     }
