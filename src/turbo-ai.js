@@ -1,4 +1,4 @@
-import { hasTurboModelFiles, turboVariant } from './turbo-ai-model.js';
+import { hasAnyTurboModelFiles, hasTurboModelFiles, turboVariant, TURBO_AI_MODEL_CACHES } from './turbo-ai-model.js';
 
 export const TURBO_AI_MODEL_NAME = 'Qwen2.5 0.5B Instruct';
 export const TURBO_AI_MODEL_DOWNLOAD_MB = 280;
@@ -67,10 +67,12 @@ export function registerTurboOffline() {
 
 /** Check what the browser still has on disk without fetching anything. */
 export async function getTurboOfflineStatus() {
-  const status = { supported: offlineSupported(), shellReady: false, workerCached: false, modelCached: false, ready: false };
+  const status = { supported: offlineSupported(), shellReady: false, workerCached: false, modelCached: false, modelPartial: false, ready: false };
   if (!status.supported) return status;
   try {
     await preparingOfflineWorker;
+    // A cancelled or failed download still holds space until the user removes it.
+    status.modelPartial = await hasAnyTurboModelFiles();
     const metadata = await (await caches.match('/.orbit-shell-current', { cacheName: SHELL_META }))?.json();
     if (!metadata?.version || !Array.isArray(metadata.assets)) return status;
     const cacheName = SHELL_FILES + metadata.version;
@@ -89,6 +91,7 @@ export async function getTurboOfflineStatus() {
       const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
       if (adapter) status.modelCached = await hasTurboModelFiles(turboVariant(adapter));
     }
+    if (status.modelCached) status.modelPartial = false;
     status.ready = status.shellReady && status.workerCached && status.modelCached;
   } catch {
     // Private browsing, cleared storage, or GPU policy can prevent offline checks.
@@ -100,7 +103,7 @@ export async function getTurboOfflineStatus() {
 export async function removeTurboAiModel() {
   if (!globalThis.caches) return false;
   let removed = false;
-  for (const name of ['webllm/model', 'webllm/wasm', 'webllm/config']) {
+  for (const name of TURBO_AI_MODEL_CACHES) {
     try { if (await caches.delete(name)) removed = true; } catch { /* Try the remaining caches. */ }
   }
   return removed;

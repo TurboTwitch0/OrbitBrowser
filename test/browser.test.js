@@ -32,6 +32,39 @@ const references = ['Photosynthesis', 'Chlorophyll', 'Light reaction'].map((titl
   excerpt: title + ' is a topic in plant biology. Plants absorb light to convert carbon dioxide into sugars.',
 }));
 
+// Deterministic online provider for standalone chat checks. No real network call.
+function mockTurboCloud() {
+  const realFetch = window.fetch.bind(window);
+  window.__turboCalls = [];
+  window.__turboSlow = true;
+  window.fetch = async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (!url.includes('/api/turbo-chat')) return realFetch(input, init);
+    const method = (init.method || 'GET').toUpperCase();
+    window.__turboCalls.push({ method, body: init.body ? JSON.parse(init.body) : null });
+    if (method === 'GET') {
+      return new Response(JSON.stringify({ providers: [{ id: 'groq', label: 'Groq', available: true }] }), {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    const encoder = new TextEncoder();
+    if (window.__turboSlow) {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode(JSON.stringify({ delta: 'Partial chunk.' }) + '\n'));
+          init.signal?.addEventListener('abort', () => {
+            try { controller.error(new DOMException('Stopped', 'AbortError')); } catch { /* already closed */ }
+          });
+        },
+      });
+      return new Response(stream, { headers: { 'Content-Type': 'application/x-ndjson' } });
+    }
+    return new Response(JSON.stringify({ delta: 'Second reply.' }) + '\n' + JSON.stringify({ done: true }) + '\n', {
+      headers: { 'Content-Type': 'application/x-ndjson' },
+    });
+  };
+}
+
 async function launch(t, path = '/', options = {}) {
   const { init, requests, ...contextOptions } = options;
   const context = await browser.newContext({
@@ -2361,4 +2394,96 @@ test('Study tab shows a real weekly report and Ask Turbo AI reads saved notes', 
   assert.match(noteText, /Mitochondria release energy from glucose in the cell\./);
   assert.doesNotMatch(noteText, /A catalyst lowers/);
   assert.deepEqual(calls, []);
+});
+
+test('screen sharing explains when the site policy blocks capture', async t => {
+  const { page } = await launch(t, '/#turbo-ai', { init: () => {
+    Object.defineProperty(document, 'featurePolicy', {
+      configurable: true,
+      get: () => ({ allowsFeature: name => name !== 'display-capture' }),
+    });
+  } });
+  await page.locator('.turbo-main').waitFor();
+  await page.locator('#turbo-screen').click();
+  await page.locator('#turbo-screen-dialog[open]').waitFor();
+  assert.equal(await page.locator('#turbo-screen-start').isDisabled(), true, 'blocked capture must not be offered');
+  assert.match(await page.locator('.turbo-screen-status').innerText(),
+    /Live screen sharing is unavailable here\. Choose a screenshot to read instead\./);
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'turbo-screen-close');
+});
+
+test('local commands stay on this device in an online standalone chat', async t => {
+  const { page, enter } = await launch(t, '/#turbo-ai', { init: mockTurboCloud });
+  await page.locator('.turbo-provider').waitFor({ state: 'visible' });
+  await page.locator('#turbo-provider-select').selectOption('groq');
+  await page.locator('#turbo-access').click();
+  await page.locator('#turbo-access-code').fill('local-test-access-code-123456');
+  await page.getByRole('button', { name: 'Use access code' }).click();
+  await page.waitForFunction(() => !document.querySelector('.turbo-access-dialog').open);
+  const assistant = page.locator('.turbo-message[data-role="assistant"]');
+  const posts = () => page.evaluate(() => window.__turboCalls.filter(call => call.method === 'POST'));
+
+  await enter('#turbo-input', 'What is 12 × 7?');
+  await assistant.last().getByText('84').waitFor();
+  await enter('#turbo-input', 'Remember that I prefer short answers with examples.');
+  await assistant.last().getByText(/I’ll remember/).waitFor();
+  await enter('#turbo-input', 'What do you remember?');
+  await assistant.last().getByText(/short answers with examples/).waitFor();
+  await enter('#turbo-input', 'Show my study progress');
+  await page.waitForFunction(() => document.querySelectorAll('.turbo-message[data-role="assistant"]').length === 4);
+  assert.match(await assistant.last().innerText(), /No quiz answers are saved/);
+  assert.deepEqual(await posts(), [], 'deterministic commands must not call the online provider');
+  const memories = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.memory.v1')));
+  assert.equal(memories.length, 1, 'a memory command saves in online mode too');
+  assert.equal(memories[0].text, 'I prefer short answers with examples.');
+
+  await page.evaluate(() => { window.__turboSlow = false; });
+  await enter('#turbo-input', 'Explain tides briefly.');
+  await assistant.last().getByText('Second reply.').waitFor();
+  const calls = await posts();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.messages.length, 1);
+  assert.equal(calls[0].body.messages[0].role, 'user');
+  assert.match(calls[0].body.messages[0].content, /^Explain tides briefly\./);
+  assert.doesNotMatch(calls[0].body.messages[0].content, /short answers|\b84\b|No quiz|study progress/i,
+    'local answers and prompts must not enter the online context');
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.turbo.conversations.v1')));
+  assert.equal(stored.threads.length, 1);
+  assert.deepEqual(stored.threads[0].messages.map(message => message.text), ['Explain tides briefly.', 'Second reply.'],
+    'local answers inside an online chat are not saved to disk');
+  assert.equal(stored.threads[0].messages.some(message => message.local), false);
+});
+
+test('Stop restores the prompt in an online standalone reply and blocks stranded requests', async t => {
+  const { page, enter } = await launch(t, '/#turbo-ai', { init: mockTurboCloud });
+  await page.locator('.turbo-provider').waitFor({ state: 'visible' });
+  await page.locator('#turbo-provider-select').selectOption('groq');
+  await page.locator('#turbo-access').click();
+  await page.locator('#turbo-access-code').fill('local-test-access-code-123456');
+  await page.getByRole('button', { name: 'Use access code' }).click();
+  await page.waitForFunction(() => !document.querySelector('.turbo-access-dialog').open);
+  await enter('#turbo-input', 'Slow hosted question');
+  await page.waitForFunction(() => document.querySelector('#turbo-stream')?.textContent === 'Partial chunk.');
+  assert.equal(await page.locator('#turbo-new').isDisabled(), true, 'New chat must not strand a running reply');
+  assert.equal(await page.locator('#turbo-agent').isDisabled(), true);
+  assert.equal(await page.locator('#turbo-send').getAttribute('aria-label'), 'Stop reply');
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('orbit:turbo-agent', { detail: 'search' })));
+  await page.waitForFunction(() => document.querySelector('.toast-message')?.textContent === 'Stop the current reply before starting another chat.');
+  assert.equal(await page.locator('#turbo-agent').inputValue(), 'general');
+  assert.equal(await page.locator('#turbo-send').getAttribute('aria-label'), 'Stop reply');
+
+  await page.locator('#turbo-send').click();
+  await page.waitForFunction(() => document.querySelector('#turbo-input').value === 'Slow hosted question');
+  assert.equal(await page.locator('.turbo-message').count(), 0, 'a stopped partial reply must not be saved');
+  assert.equal(await page.locator('#turbo-new').isDisabled(), false);
+  assert.equal(await page.locator('#turbo-agent').isDisabled(), false);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.turbo.conversations.v1') || 'null')?.threads?.length ?? 0), 0);
+
+  await page.evaluate(() => { window.__turboSlow = false; });
+  await enter('#turbo-input', 'Second hosted question');
+  await page.locator('.turbo-message[data-role="assistant"]').last().getByText('Second reply.').waitFor();
+  assert.equal(await page.locator('.turbo-message[data-role="assistant"]').count(), 1);
+  const posts = await page.evaluate(() => window.__turboCalls.filter(call => call.method === 'POST'));
+  assert.equal(posts.length, 2);
+  assert.deepEqual(posts[1].body.messages, [{ role: 'user', content: 'Second hosted question' }]);
 });

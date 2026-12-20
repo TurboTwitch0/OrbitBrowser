@@ -44,6 +44,12 @@ function stopTracks(stream) {
   stream?.getTracks().forEach(track => track.stop());
 }
 
+function captureAllowed() {
+  if (!globalThis.isSecureContext || typeof navigator.mediaDevices?.getDisplayMedia !== 'function') return false;
+  const policy = document.featurePolicy ?? document.permissionsPolicy;
+  return typeof policy?.allowsFeature !== 'function' || policy.allowsFeature('display-capture');
+}
+
 export function bindTurboScreen(dialog, { notify, onUseText }) {
   const listeners = new AbortController();
   const { signal } = listeners;
@@ -56,7 +62,7 @@ export function bindTurboScreen(dialog, { notify, onUseText }) {
   const results = dialog.querySelector('.turbo-screen-text');
   const placeholder = dialog.querySelector('.turbo-screen-empty');
   const status = dialog.querySelector('.turbo-screen-status');
-  const supported = globalThis.isSecureContext && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+  const supported = captureAllowed();
   let stream;
   let captureJob;
   let starting = false;

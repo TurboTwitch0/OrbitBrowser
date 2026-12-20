@@ -651,6 +651,8 @@ test('deployment config sends baseline security headers without breaking app rou
   assert.match(headers['Permissions-Policy'], /camera=\(\)/);
   assert.match(headers['Permissions-Policy'], /microphone=\(\)/);
   assert.match(headers['Permissions-Policy'], /geolocation=\(\)/);
+  assert.match(headers['Permissions-Policy'], /display-capture=\(self\)/);
+  assert.doesNotMatch(headers['Permissions-Policy'], /display-capture=\(\)/, 'screen sharing must work on the Orbit site');
   assert.match(headers['Referrer-Policy'], /strict-origin/);
   assert.ok(config.headers.some(group => group.source === '/(.*)'));
   const assets = config.headers.find(group => group.source === '/assets/(.*)');

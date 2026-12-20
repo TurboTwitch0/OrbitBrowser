@@ -74,7 +74,7 @@ const MAX_MESSAGES = 40;
 const HOSTED_CONTEXT_MESSAGES = 5;
 
 function hostedContext(messages, currentText) {
-  const recent = messages.slice(-(HOSTED_CONTEXT_MESSAGES - 1))
+  const recent = messages.filter(message => !message.local).slice(-(HOSTED_CONTEXT_MESSAGES - 1))
     .map(message => ({ role: message.role, content: message.text.slice(0, 1600) }));
   while (recent[0]?.role === 'assistant') recent.shift();
   return [...recent, { role: 'user', content: currentText }];
@@ -478,7 +478,15 @@ export function mountTurbo(root, {
 
   function persist() {
     if (thread()?.private) return;
-    const success = save(STORAGE, state);
+    // Answers made on this device inside an online chat are not saved to disk,
+    // so recall cannot read them and the provider never receives them later.
+    const stored = { ...state, threads: state.threads.flatMap(item => {
+      if (item.private || item.provider === LOCAL || !item.messages.some(message => message.local)) return [item];
+      const messages = item.messages.filter(message => !message.local);
+      return messages.length ? [{ ...item, messages }] : [];
+    }) };
+    if (stored.active && !stored.threads.some(item => item.id === stored.active)) stored.active = null;
+    const success = save(STORAGE, stored);
     query('.turbo-rail-foot').lastChild.textContent = success ? ' Chats are stored on this device' : ' Chat history lasts for this visit';
     if (!success && !storageFailed) notify('Chat history can’t be saved in this browser.', 'error');
     storageFailed = !success;
@@ -518,7 +526,7 @@ export function mountTurbo(root, {
         <div class="turbo-message-content"><strong>${message.role === 'assistant' ? escape(AGENTS[active.agent].label) : 'You'}</strong>
         ${active.agent === SEARCH && message.role === 'assistant' ? renderSearchReply(message, transcript[index - 1])
           : message.role === 'assistant' ? renderMarkdown(message.text) : `<p>${escape(message.text)}</p>`}
-        ${message.role === 'user' && !active.private && active.agent !== ACTIONS ? `<button type="button" class="turbo-edit-message" data-edit-message="${index}" title="Edit this prompt in a new branch">Edit prompt</button>` : ''}
+        ${message.role === 'user' && !active.private && active.agent !== ACTIONS && !message.local ? `<button type="button" class="turbo-edit-message" data-edit-message="${index}" title="Edit this prompt in a new branch">Edit prompt</button>` : ''}
         ${message.apps?.length ? `<div class="turbo-result-apps">${message.apps.map(id => catalogById.get(id)).filter(Boolean).map(appCard).join('')}</div>` : ''}
         ${message.directory ? '<button type="button" class="turbo-apps-trigger" data-open-directory>Browse all apps</button>' : ''}
         ${active.agent === ACTIONS && message.role === 'assistant' ? renderPlannedAction(message) : ''}
@@ -546,8 +554,8 @@ export function mountTurbo(root, {
       <button type="button" data-reply="canvas">${icon('canvas', 15)}Send to Canvas</button>
       <button type="button" data-reply="tab">${icon('tabs', 15)}New tab</button>
       ${hasSources ? '<button type="button" data-reply="open">Open sources in tabs</button>' : ''}
-      ${isLast && active.agent !== SEARCH ? '<button type="button" data-reply="regenerate">Regenerate</button>' : ''}
-      <button type="button" data-reply="branch">Branch</button>
+      ${isLast && active.agent !== SEARCH && !active.messages[index]?.local ? '<button type="button" data-reply="regenerate">Regenerate</button>' : ''}
+      ${active.messages[index]?.local ? '' : '<button type="button" data-reply="branch">Branch</button>'}
       <button type="button" data-reply="summarize">${hasSources ? 'Summarize these sources' : 'Summarize this answer'}</button>
     </div>`;
   }
@@ -674,7 +682,7 @@ export function mountTurbo(root, {
       progress.value = Number.isFinite(modelProgress) ? modelProgress : 0;
       load.textContent = modelStatus === 'loading' ? 'Cancel download' : modelStatus === 'ready' ? 'Unload model' : modelStatus === 'error' ? 'Try model again' : offlineState?.ready ? 'Load offline model' : 'Download model';
       const remove = query('#turbo-remove-model');
-      const canRemove = !removingModel && modelStatus !== 'loading' && Boolean(offlineState?.modelCached || modelStatus === 'ready');
+      const canRemove = !removingModel && modelStatus !== 'loading' && Boolean(offlineState?.modelCached || offlineState?.modelPartial || modelStatus === 'ready');
       if (!canRemove) {
         removeArmed = false;
         clearTimeout(removeTimer);
@@ -686,6 +694,8 @@ export function mountTurbo(root, {
     }
     const stop = pending && pending.id === state.active;
     const search = agent() === SEARCH;
+    query('#turbo-new').disabled = Boolean(pending);
+    query('#turbo-agent').disabled = Boolean(pending);
     send.setAttribute('aria-label', stop ? search ? 'Cancel search' : 'Stop reply' : search ? 'Search' : 'Send message');
     send.innerHTML = stop ? '<span aria-hidden="true">■</span>' : icon(search ? 'search' : 'right', 19);
   }
@@ -709,7 +719,7 @@ export function mountTurbo(root, {
     query('.turbo-private-chat p').textContent = privateSource === 'file'
       ? 'File text and replies clear when you leave this chat.' : 'Screen text and replies clear when you leave this chat.';
     query('.turbo-chip').textContent = privateChat ? 'Private chat' : actions ? 'Workspace actions' : search ? 'Web sources' : agent() === 'discover' ? 'Catalog search' : provider() === LOCAL ? 'On-device AI' : providerName(provider());
-    query('.turbo-caption').textContent = privateChat ? `Try “Show ${privateSource} text”, “Count words”, or “Find a phrase”. Other questions use a local model.`
+    query('.turbo-caption').textContent = privateChat ? `Try “Show ${privateSource} text”, “Count words”, or “Find” and a word from the text. Other questions use a local model.`
       : actions ? 'Review the proposed workspace action before running it.'
         : search
       ? navigator.onLine ? 'Wikipedia receives your question and the previous topic if you refer back to it.' : 'You’re offline. Saved search results are still available.'
@@ -828,6 +838,12 @@ export function mountTurbo(root, {
   }
 
   function beginChat(agentId = agent(), nextProvider = provider()) {
+    if (pending) {
+      notify('Stop the current reply before starting another chat.', 'error');
+      render();
+      query('#turbo-send').focus();
+      return;
+    }
     clearComputerAction();
     clearPrivateChat();
     state.provider = needsModel(agentId) ? nextProvider : LOCAL;
@@ -956,6 +972,7 @@ export function mountTurbo(root, {
       modelStatus = 'idle';
       modelText = offlineState?.ready ? 'Offline model saved. Load it when you want to chat.' : 'Local model unloaded. Downloaded files may stay cached.';
       renderModel();
+      void refreshOffline();
       return;
     }
     const run = {};
@@ -977,6 +994,7 @@ export function mountTurbo(root, {
       modelStatus = 'error';
       modelText = error.message || 'Local AI couldn’t load. Try again.';
       renderModel();
+      void refreshOffline();
     }
   }
 
@@ -984,7 +1002,7 @@ export function mountTurbo(root, {
   // Chats, notes and the shared offline app files stay.
   function removeSavedModel() {
     if (removingModel || modelStatus === 'loading') return;
-    if (!(offlineState?.modelCached || modelStatus === 'ready')) return;
+    if (!(offlineState?.modelCached || offlineState?.modelPartial || modelStatus === 'ready')) return;
     if (!removeArmed) {
       removeArmed = true;
       clearTimeout(removeTimer);
@@ -1255,10 +1273,11 @@ export function mountTurbo(root, {
       }
     }
     const mode = needsModel(currentAgent) ? provider() : LOCAL;
-    const calculation = currentAgent === 'general' && mode === LOCAL && !activeThread?.private ? answerTurboCalculation(text) : null;
+    // Deterministic answers stay on this device, even when the chat's reply mode is online.
+    const calculation = currentAgent === 'general' && !activeThread?.private ? answerTurboCalculation(text) : null;
     const instant = !calculation && currentAgent === 'general' && !activeThread?.private ? instantText(instantPreview(text).answer) : '';
     const help = currentAgent === 'general' && !activeThread?.private ? helpAnswer(text, { standalone: true }) ?? highlightRecallAnswer(text) ?? noteQuizChatAnswer(text) ?? highlightQuizChatAnswer(text) : null;
-    const localAssistant = help ?? (currentAgent === 'general' && mode === LOCAL && !activeThread?.private && calculation === null
+    const localAssistant = help ?? (currentAgent === 'general' && !activeThread?.private && calculation === null
       ? memoryCommandAnswer(text) ?? recallAnswer(text) ?? reviewChatAnswer(text) ?? explainMistakeChatAnswer(text) ??
         noteSearchAnswer(text) ?? studyReportAnswer(text) ?? studyCoachAnswer(text) : null);
     if (currentAgent === SEARCH && !navigator.onLine) {
@@ -1270,7 +1289,7 @@ export function mountTurbo(root, {
       if (!query('#turbo-load-model').disabled) query('#turbo-load-model').focus();
       return;
     }
-    if (mode !== LOCAL) {
+    if (mode !== LOCAL && calculation === null && !instant && !localAssistant) {
       if (!navigator.onLine || !providers.some(entry => entry.id === mode)) {
         notify('Online AI is unavailable. Switch to On-device to keep chatting.', 'error');
         return;
@@ -1285,9 +1304,15 @@ export function mountTurbo(root, {
     const previousDraftKey = draftKey();
     state.active = item.id;
     draft = '';
+    // A local answer inside an online chat stays out of storage and provider context.
+    const localPair = answer => {
+      const user = { role: 'user', text };
+      const assistant = { role: 'assistant', text: answer };
+      return mode === LOCAL ? [user, assistant] : [{ ...user, local: true }, { ...assistant, local: true }];
+    };
     if (calculation !== null) {
       rememberDraft('', previousDraftKey);
-      saveMessage(item, { role: 'user', text }, { role: 'assistant', text: calculation });
+      saveMessage(item, ...localPair(calculation));
       render();
       announceAnswer(calculation);
       input.focus();
@@ -1295,7 +1320,7 @@ export function mountTurbo(root, {
     }
     if (instant) {
       rememberDraft('', previousDraftKey);
-      saveMessage(item, { role: 'user', text }, { role: 'assistant', text: instant });
+      saveMessage(item, ...localPair(instant));
       render();
       announceAnswer(instant);
       input.focus();
@@ -1304,7 +1329,7 @@ export function mountTurbo(root, {
     if (localAssistant) {
       rememberDraft('', previousDraftKey);
       if (localAssistant.memory) window.dispatchEvent(new Event('orbit-memory-change'));
-      saveMessage(item, { role: 'user', text }, { role: 'assistant', text: titled(localAssistant) });
+      saveMessage(item, ...localPair(titled(localAssistant)));
       render();
       announceAnswer(localAssistant.text);
       input.focus();
@@ -1421,10 +1446,13 @@ export function mountTurbo(root, {
       return;
     }
 
-    if (reply.trim()) {
+    // Stop restores the prompt, so a partial reply is discarded like an empty one.
+    const stopped = failure?.name === 'AbortError';
+    const finalReply = stopped ? '' : reply;
+    if (finalReply.trim()) {
       rememberDraft('', previousDraftKey);
       if (appendUser) saveMessage(item, { role: 'user', text });
-      saveMessage(item, { role: 'assistant', text: reply.trim() });
+      saveMessage(item, { role: 'assistant', text: finalReply.trim() });
     } else {
       if (fallbackAssistant) saveMessage(item, fallbackAssistant);
       else if (state.active === item.id && !thread()) state.active = null;
@@ -1437,10 +1465,10 @@ export function mountTurbo(root, {
       void refreshOffline();
     }
     if (failure && failure.name !== 'AbortError') notify(failure.message || 'The reply was interrupted.', 'error');
-    if (!failure && !reply.trim()) notify('The model returned an empty reply. Your draft is still here.', 'error');
+    if (!failure && !finalReply.trim()) notify('The model returned an empty reply. Your draft is still here.', 'error');
     pending = null;
     render();
-    if (!failure && reply.trim()) announceAnswer(reply);
+    if (!failure && finalReply.trim()) announceAnswer(finalReply);
     if (state.active === item.id || draftKey() === previousDraftKey) input.focus();
   }
 
@@ -1508,6 +1536,10 @@ export function mountTurbo(root, {
       input.value = draft;
       input.focus();
     } else if (action.dataset.thread) {
+      if (pending) {
+        notify('Stop the current reply before switching chats.', 'error');
+        return;
+      }
       clearComputerAction();
       clearPrivateChat();
       state.active = action.dataset.thread;

@@ -76,6 +76,7 @@ export function AgentDashboard({
   const [modelStatus, setModelStatus] = useState('idle');
   const [progress, setProgress] = useState('');
   const [modelCached, setModelCached] = useState(false);
+  const [modelPartial, setModelPartial] = useState(false);
   const [removeConfirm, setRemoveConfirm] = useState(false);
   const removeTimer = useRef(null);
   const [spaceLabel, setSpaceLabel] = useState('');
@@ -159,7 +160,11 @@ export function AgentDashboard({
     void import('./workflows.js').catch(() => {});
     setSpaceLabel(context.spaces.find(space => space.id === context.spaceId)?.label || '');
     let live = true;
-    getTurboLiteOfflineStatus().then(status => { if (live) setModelCached(status.ready); });
+    getTurboLiteOfflineStatus().then(status => {
+      if (!live) return;
+      setModelCached(status.ready);
+      setModelPartial(Boolean(status.modelPartial));
+    });
     return () => { live = false; };
   }, [active]);
   useEffect(() => () => {
@@ -257,8 +262,12 @@ export function AgentDashboard({
       await model.current.load({ signal: signal ? AbortSignal.any([signal, job.signal]) : job.signal });
       setModelStatus('ready');
       setModelCached(true);
+      setModelPartial(false);
     } catch (error) {
       setModelStatus('idle');
+      const status = await getTurboLiteOfflineStatus().catch(() => ({ ready: false, modelPartial: false }));
+      setModelCached(Boolean(status.ready));
+      setModelPartial(Boolean(status.modelPartial));
       throw error;
     } finally {
       loading.current = null;
@@ -286,8 +295,9 @@ export function AgentDashboard({
     model.current = null;
     setModelStatus('idle');
     const removed = await removeTurboLiteModel();
-    const status = await getTurboLiteOfflineStatus().catch(() => ({ ready: false }));
+    const status = await getTurboLiteOfflineStatus().catch(() => ({ ready: false, modelPartial: false }));
     setModelCached(Boolean(status.ready));
+    setModelPartial(Boolean(status.modelPartial));
     setNotice(removed ? 'Downloaded model removed from this browser.' : 'No saved model files were found in this browser.');
   }
 
@@ -628,7 +638,7 @@ export function AgentDashboard({
         <span>{modelStatus === 'ready' ? 'On-device AI is ready' : modelStatus === 'loading' ? progress || 'Loading on-device AI…' : modelCached ? 'On-device model · saved on this device' : 'On-device model · ' + TURBO_LITE_MODEL_DOWNLOAD_MB + ' MB on first use'}</span>
         {modelStatus === 'idle' && <button type="button" onClick={() => { void loadLocal().catch(error => { if (error.name !== 'AbortError') setNotice(error.message); }); }}>{modelCached ? 'Load saved model' : 'Load local model'}</button>}
         {modelStatus === 'loading' && <button type="button" onClick={() => loading.current?.abort()}>Cancel loading</button>}
-        {(modelCached || modelStatus === 'ready') && modelStatus !== 'loading' && <button type="button" onClick={() => { void removeSavedLocal(); }}>{removeConfirm ? 'Confirm remove' : 'Remove download'}</button>}
+        {(modelCached || modelPartial || modelStatus === 'ready') && modelStatus !== 'loading' && <button type="button" onClick={() => { void removeSavedLocal(); }}>{removeConfirm ? 'Confirm remove' : 'Remove download'}</button>}
       </div>}
       <form ref={form} className="orbit-agent-form" aria-label="Ask Orbit" onSubmit={event => { event.preventDefault(); if (!request) void submit({ question: draft, fromComposer: true }); }}>
         {pageScope && <div className="or-read-scope">

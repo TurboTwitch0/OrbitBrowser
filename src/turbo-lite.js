@@ -13,6 +13,15 @@ const modelBase = `https://huggingface.co/${TURBO_LITE_MODEL_ID}/resolve/${TURBO
 const stopped = () => new DOMException('TurboAgents stopped.', 'AbortError');
 const encoder = new TextEncoder();
 
+/** True when the saved Lite model cache holds at least one file. */
+export async function hasAnyTurboLiteModelFiles() {
+  if (!globalThis.caches) return false;
+  try {
+    if (!(await caches.keys()).includes(TURBO_LITE_MODEL_CACHE)) return false;
+    return (await (await caches.open(TURBO_LITE_MODEL_CACHE)).keys()).length > 0;
+  } catch { return false; }
+}
+
 /** Check the exact revision and working runtime files without issuing network requests. */
 export async function getTurboLiteOfflineStatus() {
   const status = {
@@ -20,13 +29,17 @@ export async function getTurboLiteOfflineStatus() {
     shellReady: false,
     workerCached: false,
     modelCached: false,
+    modelPartial: false,
     ready: false,
   };
   if (!status.supported) return status;
   try {
+    // A cancelled or failed download still holds space until the user removes it.
+    status.modelPartial = await hasAnyTurboLiteModelFiles();
     const metadata = await (await caches.match('/.orbit-shell-current', { cacheName: shellMeta }))?.json();
     if (!metadata?.version || !Array.isArray(metadata.assets)) return status;
-    const [registration, names] = await Promise.all([navigator.serviceWorker.getRegistration('/'), caches.keys()]);
+    const names = await caches.keys();
+    const registration = await navigator.serviceWorker.getRegistration('/');
     const hasAllFiles = async (name, paths) => {
       if (!names.includes(name)) return false;
       const cached = new Set((await (await caches.open(name)).keys()).map(request => request.url));
@@ -37,6 +50,7 @@ export async function getTurboLiteOfflineStatus() {
       Boolean(metadata.lite?.length) && hasAllFiles(runtimeCachePrefix + metadata.version, metadata.lite),
       hasAllFiles(TURBO_LITE_MODEL_CACHE, liteFiles.map(file => modelBase + file)),
     ]);
+    if (status.modelCached) status.modelPartial = false;
     status.ready = status.shellReady && status.workerCached && status.modelCached;
   } catch {
     // Private browsing, cleared storage, or policy can prevent checking the cache.

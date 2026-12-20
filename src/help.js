@@ -27,7 +27,7 @@ export function helpAnswer(text, { standalone = false } = {}) {
     ? '- **Study and review.** “Review my due questions”, “Show my study progress”, “What should I study next?”, “Explain my mistake”, “What do my notes say about …” and “How was my study week?” work here. Quizzes and exams from a topic work in Ask Turbo AI.'
     : '- **Study and review.** “Quiz me on photosynthesis”, “Make a multiple-choice exam on cells”, “Review my due questions”, “Show my study progress”, “What should I study next?”, “Explain my mistake”, “What do my notes say about …” and “How was my study week?”.';
   const organize = standalone
-    ? '- **Plan and organize.** “Plan my Study space in 25 minutes” or “Show my remaining tasks” opens the answer in Ask Turbo AI. Saving an answer to Notes or Canvas works in Ask Turbo AI.'
+    ? '- **Plan and organize.** “Plan my Study space in 25 minutes” or “Show my remaining tasks” opens the answer in Ask Turbo AI. Use **Save to Notes** or **Send to Canvas** under an answer to keep it.'
     : '- **Plan and organize.** “Plan my Study space in 25 minutes”, “Show my remaining tasks”, “Save that to Notes” or “Save that plan to Canvas”.';
   // The heading is drawn from `heading`, so the body must not repeat it.
   const body = [

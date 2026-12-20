@@ -14,6 +14,20 @@ export function turboModelRecord(variant) {
 }
 
 export const turboVariant = (adapter) => adapter.features.has('shader-f16') ? 'q4f16_1' : 'q4f32_1';
+export const TURBO_AI_MODEL_CACHES = ['webllm/model', 'webllm/wasm', 'webllm/config'];
+
+/** True when any saved Standard model cache holds at least one file. */
+export async function hasAnyTurboModelFiles() {
+  if (!globalThis.caches) return false;
+  try {
+    const names = new Set(await caches.keys());
+    for (const name of TURBO_AI_MODEL_CACHES) {
+      if (!names.has(name)) continue;
+      if ((await (await caches.open(name)).keys()).length) return true;
+    }
+  } catch { /* Storage can be blocked in private browsing. */ }
+  return false;
+}
 
 /** Check only the file keys needed by this exact WebLLM integration. No fetches or weight reads. */
 export async function hasTurboModelFiles(variant) {

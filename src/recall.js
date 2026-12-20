@@ -47,6 +47,7 @@ export function pastExchanges() {
     for (let i = 0; i < thread.messages.length - 1; i += 1) {
       const question = thread.messages[i], answer = thread.messages[i + 1];
       if (question?.role !== 'user' || answer?.role !== 'assistant') continue;
+      if (question.local === true || answer.local === true) continue;
       if (typeof question.text !== 'string' || typeof answer.text !== 'string' || !answer.text.trim()) continue;
       rows.push({ id: thread.id + '-' + i, question: tidy(question.text, 300), answer: answer.text,
         source: 'Turbo AI chat', when: Number(thread.updated) || 0 });
