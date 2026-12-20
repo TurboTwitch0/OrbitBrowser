@@ -178,30 +178,6 @@
 .or-source-excerpt { color: #c5bbcf; font-size: 12px; line-height: 1.5; }
 .or-credit { margin: 9px 0 0; color: #bdb2c9; font-size: 11px; line-height: 1.5; }
 .or-credit a { text-decoration: underline; text-underline-offset: 2px; }
-.or-answer-actions, .or-followups { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 13px; }
-.or-answer-actions button, .or-followups button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 32px;
-  border: 1px solid var(--or-line);
-  padding: 7px 10px;
-  border-radius: 8px;
-  background: #ede2fc06;
-  color: #e5dce7;
-  font-size: 12px;
-  font-weight: 530;
-  text-align: left;
-}
-.or-followups button { border-radius: 18px; border-color: #ffb4854a; color: #ffd2b4; background: #ff9c6921; }
-.or-answer-actions button:hover, .or-followups button:hover { border-color: #ffb48588; background: #ffbc8b21; }
-.or-followups svg { flex: 0 0 auto; }
-.orbit-copy-dialog { max-width: min(95vw, 560px); border: 1px solid #ffe7e246; border-radius: 15px; color: #f9f0e9; background: #1c1929; }
-.orbit-copy-dialog::backdrop { background: #090812a6; }
-.orbit-copy-dialog textarea { display: block; margin: 14px 0; padding: 14px; width: min(68vw, 470px); height: 35vh; border-radius: 8px; color: #fff4ef; background: #100f1f; }
-
-
 .orbit-results .or-footnote {
   display: inline-grid;
   place-items: center;

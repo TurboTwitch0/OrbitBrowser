@@ -1,3 +1,4 @@
+import './answer-controls.css';
 import './turbo.css';
 import './turbo-screen.css';
 import { icon } from './icons.js';
@@ -323,23 +324,28 @@ export function mountTurbo(root, {
       <p id="turbo-answer-announcement" class="turbo-sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
       <div class="turbo-scroll" role="region" aria-label="Conversation" tabindex="0"></div>
       <div class="turbo-bottom">
-        <div class="turbo-provider" hidden>
-          <label for="turbo-provider-select">Reply mode</label>
-          <select id="turbo-provider-select"></select>
-          <button type="button" id="turbo-access" hidden>Set access code</button>
-          <p class="turbo-provider-note" role="status"></p>
-        </div>
-        <div class="turbo-model" hidden>
-          <div class="turbo-model-copy">
-            <strong id="turbo-model-status" role="status"></strong>
-            <p class="turbo-model-subtitle"></p>
-            <progress max="1" value="0" hidden aria-label="Local model load progress"></progress>
+        <button type="button" id="turbo-setup" aria-label="Model and reply settings" aria-expanded="false" aria-controls="turbo-options" aria-describedby="turbo-setup-state">
+          ${icon('settings', 15)}<span class="turbo-setup-mode"></span><span id="turbo-setup-state" class="turbo-setup-summary"></span>${icon('down', 14)}
+        </button>
+        <div id="turbo-options">
+          <div class="turbo-provider" hidden>
+            <label for="turbo-provider-select">Reply mode</label>
+            <select id="turbo-provider-select"></select>
+            <button type="button" id="turbo-access" hidden>Set access code</button>
+            <p class="turbo-provider-note" role="status"></p>
           </div>
-          <div class="turbo-model-controls">
-            <label class="turbo-model-variant"><span class="turbo-sr-only">Local model</span><select id="turbo-model-select">${Object.entries(modelOptions).map(([key, item]) => `<option value="${key}">${item.label}</option>`).join('')}</select></label>
-            <button type="button" id="turbo-load-model">Download model</button>
-            <button type="button" id="turbo-remove-model" hidden>Remove download</button>
-            <button type="button" id="turbo-search-draft" hidden>Search with sources</button>
+          <div class="turbo-model" hidden>
+            <div class="turbo-model-copy">
+              <strong id="turbo-model-status" role="status"></strong>
+              <p class="turbo-model-subtitle"></p>
+              <progress max="1" value="0" hidden aria-label="Local model load progress"></progress>
+            </div>
+            <div class="turbo-model-controls">
+              <label class="turbo-model-variant"><span class="turbo-sr-only">Local model</span><select id="turbo-model-select">${Object.entries(modelOptions).map(([key, item]) => `<option value="${key}">${item.label}</option>`).join('')}</select></label>
+              <button type="button" id="turbo-load-model">Download model</button>
+              <button type="button" id="turbo-remove-model" hidden>Remove download</button>
+              <button type="button" id="turbo-search-draft" hidden>Search with sources</button>
+            </div>
           </div>
         </div>
         <div class="turbo-private-chat" hidden>
@@ -409,6 +415,8 @@ export function mountTurbo(root, {
   const input = query('#turbo-input');
   const send = query('#turbo-send');
   const scroll = query('.turbo-scroll');
+  const setup = query('#turbo-setup');
+  const settings = query('#turbo-options');
   const drawer = query('.turbo-directory');
   const confirm = query('.turbo-confirm');
   const accessDialog = query('.turbo-access-dialog');
@@ -561,7 +569,22 @@ export function mountTurbo(root, {
     container.innerHTML = show ? webLink(searchFallback.text) : '';
   }
 
-  function renderTranscript({ scrollToEnd = true } = {}) {
+  let alignedAt = 0;
+  function showLatestAnswer() {
+    const latest = scroll.querySelector('.turbo-message:last-child');
+    if (!latest || !scroll.clientHeight) return;
+    // Start at the answer when it is taller than the pane. Short answers
+    // naturally clamp to the bottom with their question still in view.
+    const top = latest.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+    scroll.scrollTop = pending ? scroll.scrollHeight : Math.max(0, scroll.scrollTop + top - 4);
+    alignedAt = scroll.scrollTop;
+  }
+  const resizeChat = new ResizeObserver(() => {
+    if (Math.abs(scroll.scrollTop - alignedAt) < 2) showLatestAnswer();
+  });
+  resizeChat.observe(scroll);
+
+  function renderTranscript() {
     const active = thread();
     const transcript = active?.messages ?? [];
     const streaming = pending && (pending.id === active?.id || pending.id === state.active) ? pending : null;
@@ -594,7 +617,7 @@ export function mountTurbo(root, {
         query('.turbo-messages').insertBefore(provisional, query('[aria-busy="true"]'));
       }
     }
-    if (scrollToEnd) scroll.scrollTop = scroll.scrollHeight;
+    showLatestAnswer();
   }
 
   function answerActions(index, hasSources, active, isLast = false) {
@@ -720,8 +743,11 @@ export function mountTurbo(root, {
     model.dataset.model = modelKind;
     model.dataset.cached = String(Boolean(offlineState?.ready));
     const progress = model.querySelector('progress');
-    model.hidden = !needsModel(agent()) || provider() !== LOCAL;
+    setup.hidden = !needsModel(agent());
+    model.hidden = setup.hidden || provider() !== LOCAL;
     model.dataset.status = modelStatus;
+    query('.turbo-setup-mode').textContent = provider() === LOCAL ? modelOptions[modelKind].label : providerName(provider());
+    query('.turbo-setup-summary').textContent = provider() === LOCAL ? modelText || 'Set up local AI' : 'Online AI';
     if (!model.hidden) {
       modelSelect.value = modelKind;
       modelSelect.disabled = Boolean(pending && pending.mode === LOCAL) || removingModel;
@@ -791,10 +817,10 @@ export function mountTurbo(root, {
     input.readOnly = Boolean(pending && pending.id === state.active);
     input.value = draft;
     renderHistory();
-    renderTranscript();
     renderComputerAction();
     renderModel();
     renderSearchFallback();
+    renderTranscript();
     const active = thread();
     const exportButton = query('#turbo-export');
     const exportable = Boolean(active && !active.private && active.messages.some(message =>
@@ -1358,7 +1384,8 @@ export function mountTurbo(root, {
     }
     if (needsModel(currentAgent) && mode === LOCAL && modelStatus !== 'ready' && calculation === null && !instant && !localAssistant) {
       notify('Load the local model first. Your draft is still here.', 'error');
-      if (!query('#turbo-load-model').disabled) query('#turbo-load-model').focus();
+      if (setup.offsetHeight && setup.getAttribute('aria-expanded') === 'false') setup.focus();
+      else if (!query('#turbo-load-model').disabled) query('#turbo-load-model').focus();
       return;
     }
     if (mode !== LOCAL && calculation === null && !instant && !localAssistant) {
@@ -1713,6 +1740,21 @@ export function mountTurbo(root, {
     showToolResult();
   }, options);
   toolSelect.addEventListener('change', () => displayTool(toolSelect.value), options);
+  function showSettings(open) {
+    setup.setAttribute('aria-expanded', String(open));
+    if (open) settings.scrollTop = 0;
+    else if (setup.offsetHeight) showLatestAnswer();
+  }
+  setup.addEventListener('click', () => showSettings(setup.getAttribute('aria-expanded') !== 'true'), options);
+  query('.turbo-bottom').addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !setup.offsetHeight || setup.getAttribute('aria-expanded') !== 'true') return;
+    event.stopPropagation();
+    showSettings(false);
+    setup.focus();
+  }, options);
+  input.addEventListener('focus', () => {
+    if (setup.getAttribute('aria-expanded') === 'true') showSettings(false);
+  }, options);
   modelSelect.addEventListener('change', () => {
     const next = modelSelect.value;
     if (next === modelKind || !Object.hasOwn(modelOptions, next) || pending) return;
@@ -1757,6 +1799,7 @@ export function mountTurbo(root, {
   }
   return () => {
     disposed = true;
+    resizeChat.disconnect();
     mentions.dispose();
     screen.dispose();
     clearComputerAction();

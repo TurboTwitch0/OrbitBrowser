@@ -6,6 +6,7 @@ import { copyAnswer } from './copy-answer.js';
 import { Practice, practiceCards } from './Practice.jsx';
 import { hasChoices } from './exam.js';
 import { subjectProgress } from './study-progress.js';
+import './answer-controls.css';
 import './orbit-results.css';
 import './intelligence.css';
 

@@ -397,8 +397,21 @@ test('the existing TurboAgents screen handles source actions and shares the ment
   await enter('#turbo-input', 'Photosynthesis');
   await page.locator('.turbo-search-card').first().waitFor();
   assert.equal(await page.locator('.turbo-search-card').count(), 3);
-  await page.locator('[data-reply="open"]').click();
-  assert.equal(await page.locator('.orbit-source-tab').count(), 3);
+  // First use loads the source pane on demand. Hold that import and make
+  // sure one click is enough to open the whole set when the pane is ready.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/App.jsx*', async route => { await held; await route.continue(); });
+  const requested = page.waitForRequest('**/App.jsx*');
+  try {
+    await page.locator('[data-reply="open"]').click();
+    await requested;
+    assert.equal(await page.locator('.orbit-source-tab').count(), 0);
+  } finally { release(); }
+  const tabs = page.locator('.orbit-source-tab');
+  await tabs.nth(2).waitFor({ state: 'attached' });
+  assert.equal(await tabs.count(), 3);
+  for (const ref of references) assert.ok((await tabs.allTextContents()).some(title => title.includes(ref.title)));
   await page.locator('[data-reply="save"]').click();
   assert.equal(await page.locator('[data-reply="save"]').innerText(), 'Saved');
   await page.locator('.turbo-compose [data-mention]').click();
@@ -3055,4 +3068,44 @@ test('reload during regeneration preserves the previous complete chat', async t 
   await page.getByText('Second reply.', { exact: true }).waitFor();
   assert.equal(await page.locator('.turbo-message').count(), 2);
   assert.equal(await page.locator('#turbo-stream').count(), 0);
+});
+
+test('short screens show the reply above the composer and let users expand model settings', async t => {
+  const { page, enter, button } = await launch(t, '/#turbo-ai', {
+    viewport: { width: 568, height: 320 }, isMobile: true, hasTouch: true,
+  });
+  const setup = button('Model and reply settings');
+  const scroll = page.locator('.turbo-scroll');
+  const answer = page.locator('.turbo-message[data-role=assistant] p').first();
+  const input = page.locator('#turbo-input');
+  const models = page.locator('#turbo-model-select');
+  for (const [width, height] of [[568, 320], [390, 370], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await enter('#turbo-input', 'What is 21 × 2?');
+    await answer.waitFor();
+    assert.match(await answer.innerText(), /42/);
+    const result = page.locator('.turbo-message[data-role=assistant]').last().locator('p').first();
+    await page.waitForFunction(() => {
+      const pane = document.querySelector('.turbo-scroll').getBoundingClientRect();
+      const text = [...document.querySelectorAll('.turbo-message[data-role=assistant]')].at(-1)?.querySelector('p')?.getBoundingClientRect();
+      return text && text.top >= pane.top && text.top + 20 <= pane.bottom;
+    });
+    assert.match(await result.innerText(), /42/);
+    assert.ok((await scroll.boundingBox()).height >= 66);
+    assert.ok((await input.boundingBox()).y + (await input.boundingBox()).height <= height);
+    assert.equal(await setup.getAttribute('aria-expanded'), 'false');
+    assert.equal(await models.isVisible(), false);
+    await setup.click();
+    assert.equal(await setup.getAttribute('aria-expanded'), 'true');
+    await models.focus();
+    await page.keyboard.press('Escape');
+    assert.equal(await setup.getAttribute('aria-expanded'), 'false');
+    assert.ok(await setup.evaluate(node => node === document.activeElement));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await models.waitFor();
+  assert.equal(await setup.isVisible(), false);
+  const copy = page.locator('.or-answer-actions [data-reply=copy]').last();
+  assert.ok((await copy.boundingBox()).height >= 32, 'standalone actions need their shared touch styles before the dashboard opens');
 });
