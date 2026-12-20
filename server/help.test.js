@@ -22,6 +22,8 @@ test('help answers explain real Orbit features on this device without a model', 
   assert.match(answer.text, /Review my due questions/);
   assert.match(answer.text, /255 to hex/);
   assert.match(answer.text, /Export chat/);
+  assert.match(answer.text, /Clear chat\*\* removes the conversation after you confirm/);
+  assert.match(answer.text, /New chat\*\* starts a fresh thread/);
   assert.match(answer.text, /stay in this browser/);
   assert.deepEqual(followUps(answer), []);
   assert.equal(helpAnswer('Tell me about Mars'), null);

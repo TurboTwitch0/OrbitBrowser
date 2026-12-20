@@ -30,7 +30,7 @@ export function helpAnswer(text) {
     '- **Plan and organize.** “Plan my Study space in 25 minutes”, “Show my remaining tasks”, “Save that to Notes” or “Save that plan to Canvas”.',
     '- **Get instant answers.** Try “20% off $85”, “100 USD to EUR”, “255 to hex”, “atomic number of gold”, “days until July 4” or “3 pm in Tokyo to Chicago”.',
     '- **Use local AI.** Load the on-device model for general questions with no hosted key. Hosted AI needs the site owner’s access code.',
-    '- **Manage chats.** **Export chat** downloads Markdown. **Clear chat** or **New chat** removes the conversation after you confirm.',
+    '- **Manage chats.** **Export chat** downloads Markdown. In Ask Turbo AI, **Clear chat** removes the conversation after you confirm. In the standalone Turbo AI chat, **New chat** starts a fresh thread, and the delete button on a history row removes an old thread after you confirm.',
     '',
     'Notes, highlights, quiz progress and chats stay in this browser unless a feature says otherwise.',
   ].join('\n');
