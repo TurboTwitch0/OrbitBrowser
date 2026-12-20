@@ -116,14 +116,22 @@ export async function getTurboOfflineStatus() {
   return status;
 }
 
-/** Delete the saved Standard model files from this browser. */
-export async function removeTurboAiModel() {
+// A single model can span several caches. Attempt each deletion and check
+// for remaining files before reporting success, even if one delete succeeded.
+export async function removeModelCaches(names) {
   if (!globalThis.caches) return false;
-  let removed = false;
-  for (const name of TURBO_AI_MODEL_CACHES) {
-    try { if (await caches.delete(name)) removed = true; } catch { /* Try the remaining caches. */ }
+  const results = await Promise.allSettled(names.map(async name => caches.delete(name)));
+  const failure = new TurboAIError('storage', 'Could not remove all model files. Check browser storage and try again.');
+  if (results.some(result => result.status === 'rejected')) throw failure;
+  const remaining = new Set(await caches.keys());
+  for (const name of names) {
+    if (remaining.has(name) && (await (await caches.open(name)).keys()).length) throw failure;
   }
-  return removed;
+  return results.some(result => result.value === true);
+}
+
+export function removeTurboAiModel() {
+  return removeModelCaches(TURBO_AI_MODEL_CACHES);
 }
 
 async function keepOfflineWorker() {

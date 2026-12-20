@@ -10,6 +10,7 @@
     "test": "node --test server/*.test.js",
     "test:browser": "node --test test/browser.test.js",
     "test:offline": "npm run build && node scripts/verify-offline.mjs",
+    "test:model": "npm run build && node scripts/verify-model.mjs",
     "test:live": "node scripts/smoke-live.mjs",
     "test:semantic": "npm run build && node scripts/verify-meaning.mjs"
   },

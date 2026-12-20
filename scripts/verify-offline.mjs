@@ -16,7 +16,11 @@ try {
   });
   const page = await context.newPage();
   const errors = [];
+  const posts = [];
   page.on('pageerror', error => errors.push(error.message));
+  context.on('request', request => {
+    if (request.method() === 'POST') posts.push(new URL(request.url()).pathname);
+  });
   const enter = async (selector, text) => {
     await page.locator(selector).fill(text);
     await page.locator(selector).press('Enter');
@@ -51,8 +55,91 @@ try {
   await page.goto(origin + '/orbitbrowser/#turbo-ai');
   await enter('#turbo-input', 'What is 9 × 8?');
   assert.match(await page.locator('.turbo-message[data-role=assistant]:not([aria-busy=true])').first().innerText(), /\b72\b/);
-  assert.deepEqual(errors, []);
   console.log('Verified offline reload, saved Reader, dashboard and standalone chat.');
+
+  // Partial files are removable even when no GPU is available. A rejected
+  // deletion must leave a retry path in the dashboard and standalone chat.
+  const button = name => page.getByRole('button', { name, exact: true });
+  for (const target of ['lite', 'standard', 'dashboard']) {
+    const dashboard = target === 'dashboard';
+    const key = target === 'standard' ? 'webllm/model' : 'orbit-turbo-lite-model-v1';
+    await page.evaluate(async key => {
+      await (await caches.open(key)).put('/test-file', new Response('sample'));
+      if (key === 'webllm/model') await (await caches.open('webllm/config')).put('/test-config', new Response('config'));
+    }, key);
+    await page.goto(origin + (dashboard ? '/#orbit-dashboard' : '/orbitbrowser/#turbo-ai'));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    if (dashboard) await button('Off').click();
+    else await page.locator('#turbo-model-select').selectOption(target === 'standard' ? 'gpu' : 'lite');
+    const message = page.locator(dashboard ? '.orbit-agent-notice' : '#turbo-model-status');
+    await button('Remove download').waitFor();
+    await page.evaluate(key => {
+      const remove = CacheStorage.prototype.delete;
+      CacheStorage.prototype.delete = function (name) {
+        if (name === key) return Promise.reject(new DOMException('Blocked', 'SecurityError'));
+        return remove.call(this, name);
+      };
+      window.restoreRemoval = () => { CacheStorage.prototype.delete = remove; };
+    }, key);
+    await button('Remove download').click();
+    await button('Confirm remove').click();
+    await message.filter({ hasText: /could not.*remove/i }).waitFor({ timeout: 6000 });
+    assert.ok(await page.evaluate(key => caches.has(key), key));
+    await page.evaluate(() => window.restoreRemoval());
+    await button('Remove download').click();
+    await button('Confirm remove').click();
+    await message.filter({ hasText: /downloaded model removed/i }).waitFor();
+    assert.equal(await page.evaluate(key => caches.has(key), key), false);
+    await button('Remove download').waitFor({ state: 'hidden' });
+  }
+  await waitForOfflineShell(page);
+  console.log('Verified failed model removal, retry and preservation of the offline app.');
+
+  // OCR assets are bundled separately and fetched from this preview on demand.
+  await context.setOffline(false);
+  await page.goto(origin + '/orbitbrowser/#turbo-ai');
+  await page.locator('#turbo-screen').click();
+  const png = await page.evaluate(() => {
+    const sample = document.createElement('canvas');
+    sample.width = 1000;
+    sample.height = 300;
+    const pen = sample.getContext('2d');
+    pen.fillStyle = 'white';
+    pen.fillRect(0, 0, sample.width, sample.height);
+    pen.fillStyle = 'black';
+    pen.font = '52px sans-serif';
+    pen.fillText('Project Lantern', 48, 104);
+    pen.fillText('Meeting at noon on Friday', 48, 185);
+    return sample.toDataURL().split(',')[1];
+  });
+  await page.locator('#turbo-screen-file').setInputFiles({
+    name: 'sample.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64'),
+  });
+  await page.locator('#turbo-screen-text').waitFor({ timeout: 48000 });
+  assert.match(await page.locator('#turbo-screen-text').inputValue(), /Project Lantern/i);
+  await page.locator('#turbo-screen-use').click();
+  await page.locator('#turbo-input').fill('Review Project Lantern');
+  await page.locator('#turbo-private-end').click();
+  await page.locator('#turbo-computer').click();
+  await page.locator('#turbo-computer-file').setInputFiles({
+    name: 'private.txt', mimeType: 'text/plain', buffer: Buffer.from('Project Lantern\nBring the financial report.'),
+  });
+  const previewText = page.locator('#turbo-computer-document');
+  await previewText.waitFor();
+  await previewText.evaluate(el => el.setSelectionRange(0, 'Project Lantern'.length));
+  await page.locator('#turbo-computer-select').click();
+  const passage = page.locator('#turbo-computer-passage');
+  assert.equal(await passage.inputValue(), 'Project Lantern');
+  await page.locator('#turbo-computer-use').click();
+  await page.locator('#turbo-input').fill('Summarize the financial report');
+  await page.locator('#turbo-private-end').click();
+  await page.locator('#turbo-computer').click();
+  assert.equal(await passage.inputValue(), '');
+  assert.equal(await previewText.inputValue(), '');
+  assert.doesNotMatch(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])), /Lantern|financial report/i);
+  assert.deepEqual(posts, []);
+  assert.deepEqual(errors, []);
+  console.log('Verified screenshot OCR, file selection and private draft cleanup.');
 } finally {
   await browser?.close();
   await server.close();

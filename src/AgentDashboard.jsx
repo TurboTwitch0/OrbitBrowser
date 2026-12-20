@@ -337,7 +337,15 @@ export function AgentDashboard({
     model.current?.unload();
     model.current = null;
     setModelStatus('idle');
-    const removed = await removeTurboLiteModel();
+    let removed;
+    try {
+      removed = await removeTurboLiteModel();
+    } catch {
+      setModelPartial(true);
+      setModelCached(false);
+      setNotice('Could not remove all model files. Check browser storage and try again.');
+      return;
+    }
     const status = await getTurboLiteOfflineStatus().catch(() => ({ ready: false, modelPartial: false }));
     setModelCached(Boolean(status.ready));
     setModelPartial(Boolean(status.modelPartial));

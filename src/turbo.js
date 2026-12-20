@@ -1126,7 +1126,9 @@ export function mountTurbo(root, {
         if (disposed || modelRun !== run) return;
         modelRun = undefined;
         removingModel = false;
-        modelText = 'The saved model could not be removed. Check browser storage.';
+        modelStatus = 'error';
+        offlineState = { ...offlineState, ready: false, modelCached: false, modelPartial: true };
+        modelText = 'Could not remove all model files. Check browser storage and try again.';
         renderModel();
         return;
       }
