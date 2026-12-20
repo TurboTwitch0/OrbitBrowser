@@ -12,7 +12,7 @@ import { mountAmbient } from './ambient.js';
 import { registerTurboOffline } from './turbo-ai.js';
 import { read, save, objectFromStorage, parseWebAddress, publicAddress } from './state.js';
 import { clearStudyProgress } from './study-progress.js';
-import { mountOrbitApp } from './App.jsx';
+import { mountOrbitApp } from './workspace-shell.js';
 import { bindSearchField, searchBox } from './search-field.js';
 import { rememberSearch } from './intent.js';
 import { isAnswer, loadAnswerNotes, noteEditor, notesForBackup, planTasks, saveAnswerNotes } from './notes.js';

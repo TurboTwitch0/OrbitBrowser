@@ -9,6 +9,7 @@
     "preview": "vite preview --host 0.0.0.0 --port 3000 --strictPort",
     "test": "node --test server/*.test.js",
     "test:browser": "node --test test/browser.test.js",
+    "test:offline": "npm run build && node scripts/verify-offline.mjs",
     "test:live": "node scripts/smoke-live.mjs",
     "test:semantic": "npm run build && node scripts/verify-meaning.mjs"
   },

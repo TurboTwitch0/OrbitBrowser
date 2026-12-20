@@ -1,3 +1,4 @@
+#orbit-panels { display: contents; }
 .orbit-split {
   --orbit-dock-size: 46%;
   --orbit-divider-size: 10px;

@@ -535,6 +535,8 @@ test('the start page loads the AI chunk only after the visitor shows interest', 
   const ai = () => requested.filter(url => /AgentDashboard/.test(url));
   await page.waitForTimeout(2500);
   assert.deepEqual(ai(), [], 'an untouched start page must not download the AI chunk');
+  assert.deepEqual(requested.filter(url => /\/(?:App|RemoteView)\.jsx|\/react-dom[_./]/.test(url)), [],
+    'the source pane and React renderer should not block a fresh start page');
   await page.locator('#open-turbo-ai').hover();
   await page.waitForTimeout(800);
   assert.equal(ai().length >= 1, true, 'a hover on Ask Turbo AI must start the download');
@@ -2769,4 +2771,50 @@ test('a late saved-reading match opens the exact passage offline even over an ex
   await find();
   assert.equal(await page.locator('.orbit-source-tab').count(), 1);
   assert.equal(calls.length, 1);
+});
+
+test('a failed panel download leaves the workspace and open editor usable', async t => {
+  const { page, button } = await launch(t);
+  await button('New note').click();
+  await page.locator('#note-title').fill('Before going offline');
+  await button('Create note').click();
+  const editor = page.getByRole('textbox', { name: 'Note text' });
+  await editor.fill('Keep my text');
+  await page.route('**/App.jsx*', route => route.abort('failed'));
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('orbit:show-dashboard')));
+  await page.locator('.toast-message').filter({ hasText: /Could not load the browser tools/ }).waitFor();
+  assert.equal(await editor.inputValue(), 'Keep my text');
+  assert.ok(await editor.isVisible());
+  assert.equal(new URL(page.url()).hash, '');
+  await editor.fill('I can still write');
+  await page.locator('[data-note-tags]').click();
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.answer-notes.v1'))[0].text), 'I can still write');
+});
+
+test('a failed AI download has a working way back to the workspace', async t => {
+  const { page, button } = await launch(t);
+  await page.route('**/AgentDashboard.jsx*', route => route.abort('failed'));
+  await page.locator('#open-turbo-ai').click();
+  await page.getByRole('alert').filter({ hasText: /Turbo AI couldn’t load/ }).waitFor();
+  await button('Back to workspace').click();
+  await page.locator('#command-input').fill('12 + 5');
+  await page.locator('#command-input-suggestions').getByText('17', { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).hash, '');
+});
+
+test('a delayed browser tools download cannot reopen the dashboard after Back', async t => {
+  const { page } = await launch(t);
+  let resume;
+  const hold = new Promise(resolve => { resume = resolve; });
+  await page.route('**/App.jsx*', async route => { await hold; await route.continue(); });
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('orbit:ask-dashboard', { detail: 'What is 3 + 4?' })));
+  await page.waitForURL(/#orbit-dashboard/);
+  await page.goBack();
+  await page.locator('#command-input').waitFor();
+  const loaded = page.waitForResponse('**/App.jsx*');
+  resume();
+  await loaded;
+  await page.locator('.orbit-divider').waitFor({ state: 'attached' });
+  assert.ok(await page.locator('#command-input').isVisible());
+  assert.equal(await page.locator('.orbit-agent-turn').count(), 0);
 });
