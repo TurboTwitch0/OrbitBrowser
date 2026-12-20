@@ -11,6 +11,7 @@ import { getAudioState, subscribeAudio, toggleAudio } from './audio.js';
 import { mountAmbient } from './ambient.js';
 import { registerTurboOffline } from './turbo-ai.js';
 import { read, save, objectFromStorage, parseWebAddress, publicAddress } from './state.js';
+import { hasCredentialLink, hasCredentials, privacyNotice } from './private-input.js';
 import { clearStudyProgress } from './study-progress.js';
 import { mountOrbitApp } from './workspace-shell.js';
 import { bindSearchField, searchBox } from './search-field.js';
@@ -1109,46 +1110,72 @@ function openLinkEditor(link = null, prefill = '') {
   linkEditId = link?.id;
   dialog.querySelector('#link-dialog-title').textContent = link ? 'Edit saved link' : 'Add a saved link';
   dialog.querySelector('#link-url').value = link?.url ?? prefill;
-  dialog.querySelector('#link-url').removeAttribute('aria-invalid');
+  for (const field of dialog.querySelectorAll('[aria-invalid]')) field.removeAttribute('aria-invalid');
   dialog.querySelector('#link-title').value = link?.title ?? '';
   dialog.querySelector('#link-folder').value = link?.folder ?? '';
   dialog.querySelector('#link-error').hidden = true;
   openDialog('#link-dialog', link || prefill ? '#link-title' : '#link-url');
 }
 
+// Merge one change into the latest collection. The current window can keep
+// showing its own open tabs without writing those stale copies back to disk.
+function changeBookmark(previous, next) {
+  const failed = 'Could not save link changes. Check site storage and try again.';
+  let stored;
+  try {
+    const raw = localStorage.getItem('orbit.links');
+    stored = raw === null ? [] : JSON.parse(raw);
+  } catch { return failed; }
+  if (!Array.isArray(stored)) return failed;
+  if (previous) {
+    const original = stored.find(item => item?.id === previous.id);
+    if (!original || original.title !== previous.title || original.url !== previous.url ||
+        original.spaceId !== previous.spaceId || normalizeFolder(original.folder) !== normalizeFolder(previous.folder)) {
+      return 'Another tab changed or removed this link. Reload Orbit to see the latest bookmarks.';
+    }
+  }
+  if (next && stored.some(item => item?.spaceId === next.spaceId && item.url === next.url && item.id !== previous?.id)) {
+    return 'This address is already saved in this space.';
+  }
+  const change = items => !previous ? [...items, next]
+    : next ? items.map(item => item?.id === previous.id ? next : item)
+      : items.filter(item => item?.id !== previous.id);
+  if (!save('orbit.links', change(stored))) return failed;
+  links = change(links);
+  return null;
+}
+
 function finishLink(form) {
   const fields = new FormData(form);
+  function showError(message, field) {
+    const error = form.querySelector('#link-error');
+    error.textContent = message;
+    error.hidden = false;
+    if (field) {
+      const input = form.elements.namedItem(field);
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
+    }
+  }
+  if (hasCredentialLink(fields.get('url'))) return showError(privacyNotice, 'url');
+  for (const field of ['title', 'folder']) {
+    if (hasCredentials(fields.get(field))) return showError(privacyNotice, field);
+  }
   const url = publicAddress(fields.get('url'));
-  if (!url) {
-    const error = form.querySelector('#link-error');
-    error.textContent = 'Enter a public HTTPS website address.';
-    error.hidden = false;
-    const input = form.querySelector('#link-url');
-    input.setAttribute('aria-invalid', 'true');
-    input.focus();
-    return;
-  }
+  if (!url) return showError('Enter a public HTTPS website address.', 'url');
   const existing = links.find(link => link.id === linkEditId);
-  const duplicate = links.find(link => link.spaceId === current().spaceId && link.url === url.href && link.id !== existing?.id);
-  if (duplicate) {
-    const error = form.querySelector('#link-error');
-    error.textContent = 'This address is already saved in this space.';
-    error.hidden = false;
-    form.querySelector('#link-url').focus();
-    return;
-  }
   const folder = normalizeFolder(fields.get('folder'));
   const link = {
     id: existing?.id ?? `link-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`,
     spaceId: current().spaceId, title: fields.get('title').trim() || url.hostname, url: url.href,
     ...(folder ? { folder } : {}),
   };
-  links = existing ? links.map(item => item.id === link.id ? link : item) : [...links, link];
-  const persisted = save('orbit.links', links);
+  const error = changeBookmark(existing, link);
+  if (error) return showError(error);
   closeDialog(form.closest('dialog'));
   tabFilter = '';
   selectTab(link.spaceId, link.id);
-  showToast(persisted ? (existing ? 'Link updated' : 'Link saved') : 'Link stored for this session only.', persisted ? 'success' : 'error');
+  showToast(existing ? 'Link updated' : 'Link saved', 'success');
 }
 
 function removeLink(form) {
@@ -1166,8 +1193,10 @@ function removeSavedTab(tab) {
     const result = saveAnswerNotes([], [notes[index]]);
     if (!result.ok) { showToast(result.error, 'error'); return; }
     notes.splice(index, 1);
-  } else links = links.filter(link => link.id !== tab.id);
-  const persisted = isNote || save('orbit.links', links);
+  } else {
+    const error = changeBookmark(tab, null);
+    if (error) { showToast(error, 'error'); return; }
+  }
   const fallback = currentSpace().tabs[0].id;
   for (let index = visits.length - 1; index >= 0; index--) {
     if (visits[index].tabId !== tab.id) continue;
@@ -1182,7 +1211,7 @@ function removeSavedTab(tab) {
   }
   selectTab(tab.spaceId, fallback);
   const label = tab.category === 'canvas-card' ? 'Card' : tab.category === 'answer-tab' ? 'Tab' : isNote ? 'Note' : 'Link';
-  showToast(label + (persisted ? ' removed' : ' removed for this session only.'), persisted ? 'success' : 'error');
+  showToast(label + ' removed', 'success');
 }
 
 function toggleCanvas() {
@@ -1283,7 +1312,7 @@ app.addEventListener('change', event => {
 
 app.addEventListener('input', event => {
   if (event.target.id === 'tab-filter') updateTabFilter(event.target.value);
-  else if (event.target.id === 'link-url') {
+  else if (event.target.matches('#link-url, #link-title, #link-folder')) {
     event.target.removeAttribute('aria-invalid');
     app.querySelector('#link-error').hidden = true;
   }

@@ -3109,3 +3109,60 @@ test('short screens show the reply above the composer and let users expand model
   const copy = page.locator('.or-answer-actions [data-reply=copy]').last();
   assert.ok((await copy.boundingBox()).height >= 32, 'standalone actions need their shared touch styles before the dashboard opens');
 });
+
+test('bookmarks reject token links, preserve other windows and keep edits visible on failure', async t => {
+  const { page, button } = await launch(t);
+  const other = await page.context().newPage();
+  other.setDefaultTimeout(6000);
+  await other.goto(origin);
+  await other.locator('.shell').waitFor();
+  const names = () => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.links') || '[]').map(row => row.title));
+  const add = async (target, title, url) => {
+    await target.locator('#add-link').click();
+    await target.locator('#link-url').fill(url);
+    await target.locator('#link-title').fill(title);
+    await target.locator('#link-form button[type=submit]').click();
+  };
+  await add(page, 'Private URL', 'example.com/?access%5Ftoken=ExampleDummy');
+  await page.locator('#link-error').filter({ hasText: /remove passwords, tokens/ }).waitFor();
+  assert.doesNotMatch(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])), /ExampleDummy/);
+  await page.locator('#link-url').fill('https://example.org/garden');
+  await page.locator('#link-title').fill('Garden');
+  await button('Save link').click();
+  await add(other, 'Reading list', 'https://example.org/library');
+  assert.deepEqual(await names(), ['Garden', 'Reading list']);
+  await page.reload();
+  await page.locator('#command-input').fill('is:bookmark reading list');
+  await page.getByRole('option', { name: /Reading list/ }).first().click();
+  await page.locator('#edit-link').click();
+  await other.locator('#edit-link').click();
+  await page.locator('#link-title').fill('Library');
+  await button('Save link').click();
+  await other.locator('#link-title').fill('Discarded version');
+  await other.locator('#link-form button[type=submit]').click();
+  await other.locator('#link-error').filter({ hasText: /Another tab changed/ }).waitFor();
+  assert.equal(await other.locator('#link-title').inputValue(), 'Discarded version');
+  await other.keyboard.press('Escape');
+  await other.locator('#remove-link').click();
+  await other.locator('#confirm-remove-link').click();
+  await other.getByText(/Another tab changed/, { exact: false }).filter({ visible: true }).waitFor();
+  assert.deepEqual(await names(), ['Garden', 'Library']);
+  await page.evaluate(() => {
+    const put = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'orbit.links') throw new DOMException('Full', 'QuotaExceededError');
+      return put.call(this, key, value);
+    };
+    window.allowBookmarks = () => { Storage.prototype.setItem = put; };
+  });
+  await add(page, 'Map', 'example.org/map');
+  await page.locator('#link-error').filter({ hasText: /Check site storage/ }).waitFor();
+  assert.equal(await page.locator('#link-title').inputValue(), 'Map');
+  assert.deepEqual(await names(), ['Garden', 'Library']);
+  await page.evaluate(() => window.allowBookmarks());
+  await button('Save link').click();
+  assert.deepEqual(await names(), ['Garden', 'Library', 'Map']);
+  await page.locator('#remove-link').click();
+  await page.locator('#confirm-remove-link').click();
+  assert.deepEqual(await names(), ['Garden', 'Library']);
+});

@@ -5,10 +5,21 @@ const inlineSecret = /\b(?:bearer\s+\S{8,}|(?:sk-|gh[pousr]_|github_pat_|xox[bap
 const payment = /(?:^|\D)(?:\d[ \u00a0\u202f-]?){12,18}\d(?!\d)/;
 const memoryPrefix = /^(?:please\s+)?(?:remember|keep in mind|(?:add|save) to memory|forget|remove from memory|delete (?:from |the )?memory)\b/i;
 
+const secretParameter = /[?&#;](?:(?:access|auth|id|refresh|session|reset|oauth)?[_-]?token|pass(?:word|wd|code)|(?:api|access)[_-]?key|(?:client[_-]?)?secret|(?:credit[_-]?)?card[_-]?number|cvv|cvc|x-(?:amz|goog)-signature)\s*=\s*[^&#;\s]/i;
+
+// Parse recognized credential fields even in a fragment or an encoded key.
+// Ordinary query strings and public numeric document IDs are still URLs.
+export function hasCredentialLink(value) {
+  if (typeof value !== 'string') return false;
+  const text = value.includes('%')
+    ? value.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16))) : value;
+  return inlineSecret.test(text) || secretParameter.test(text);
+}
+
 export function hasCredentials(value) {
   if (typeof value !== 'string') return false;
   const text = value.normalize('NFKC');
-  return assignment.test(text) || inlineSecret.test(text) || payment.test(text);
+  return assignment.test(text) || hasCredentialLink(text) || payment.test(text);
 }
 
 export function isMemoryInput(value) {

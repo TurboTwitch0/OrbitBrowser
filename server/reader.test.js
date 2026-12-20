@@ -154,3 +154,22 @@ test('Reader identifies clipped pages even when their downloads fit within the n
   assert.equal((await read('a'.repeat(24_000), 'text/plain')).truncated, false);
   assert.equal((await read('a'.repeat(24_001), 'text/plain')).truncated, true);
 });
+
+test('private URL parameters stay out of Reader, redirects, tab histories and saved sources', async () => {
+  for (const path of [
+    '?access_token=example', '?a=1&api%5Fkey=example', '#id_token=example',
+    '#/done?refresh%5ftoken=example', '?client_secret=example', '?x-amz-signature=example',
+  ]) {
+    const address = origin + path;
+    assert.equal(publicAddress(address), null, path);
+    assert.equal(addressIntent(address).invalid, true);
+    assert.equal(addSourceTabs({ tabs: [], visible: false }, [address], 'home').state.tabs.length, 0);
+  }
+  assert.ok(publicAddress(origin + '?q=token+storage&document=1234567890123456#examples'));
+  let hits = 0;
+  await assert.rejects(readPublicPage(origin, {
+    resolve: async () => [allowed],
+    open: async () => { hits++; return response({ location: '/article?access_token=example' }, '', 302); },
+  }), { status: 400 });
+  assert.equal(hits, 1);
+});
