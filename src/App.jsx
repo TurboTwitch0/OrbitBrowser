@@ -29,6 +29,7 @@ export function App({ workspace, bridge }) {
   const writeTimer = useRef(null);
   const [retained, keepFrame] = useState(false);
   const [passage, setPassage] = useState(null);
+  const [readerRequest, setReaderRequest] = useState(0);
   const [resuming, setResuming] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [stacked, setStacked] = useState(() => matchMedia('(max-width: 740px)').matches);
@@ -93,10 +94,20 @@ export function App({ workspace, bridge }) {
 
   function openSource(value) {
     if (!sourceEntry(value)) return false;
+    const active = dockRef.current.tabs.find(tab => tab.id === dockRef.current.activeId);
+    const previous = currentSource(active);
     if (!openMany([value])) return false;
     const { activeId, tabs } = dockRef.current;
     const entry = currentSource(tabs.find(tab => tab.id === activeId));
-    if (value.quote && entry) setPassage({ id: activeId, quote: value.quote, url: entry.url });
+    // An explicit request for a saved reading must replace even a live page
+    // at the very same URL. Leave ordinary tab switches and forms alone.
+    const samePassageView = value.quote && !value.saved && activeId === active?.id &&
+      previous?.url === entry?.url && previous?.view?.mode === 'reader';
+    if (value.view?.mode === 'reader' && !samePassageView) {
+      pages.current.delete(activeId);
+      setReaderRequest(count => count + 1);
+    }
+    setPassage(value.quote && entry ? { id: activeId, quote: value.quote, url: entry.url } : null);
     return true;
   }
 
@@ -372,7 +383,7 @@ export function App({ workspace, bridge }) {
     <div className="orbit-divider" role="separator" aria-label="Resize browser pane" aria-orientation={stacked ? 'horizontal' : 'vertical'} aria-controls="orbit-remote-view" aria-valuemin={28} aria-valuemax={66} aria-valuenow={Math.round(dock.expanded ? 66 : dock.width)} tabIndex={dock.visible ? 0 : -1} aria-hidden={!dock.visible}
       onKeyDown={dividerKey} onPointerDown={event => { if (event.button !== 0) return; pointer.current = event.pointerId; event.currentTarget.setPointerCapture(event.pointerId); setDragging(true); }} onPointerMove={moveDivider} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} />
     <div className="orbit-split-remote" aria-hidden={!dock.visible} inert={!dock.visible}>
-      {(dock.visible || retained && dock.tabs.length > 0) && <RemoteView dock={dock} onSelect={selectSource} restorePage={restorePage}
+      {(dock.visible || retained && dock.tabs.length > 0) && <RemoteView dock={dock} readerRequest={readerRequest} onSelect={selectSource} restorePage={restorePage}
         passage={passage} onLocated={() => setPassage(null)}
         onAskPage={selection => {
           const current = snapshot().page;

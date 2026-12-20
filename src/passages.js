@@ -217,12 +217,17 @@ export function rankPassages(documents, question, { limit = 4, seen = [], overvi
 export function textMatch(text, filter) {
   if (!text || filter.length < 3 || filter.length > 120) return;
   const sample = text.slice(0, 48000).replace(/\s+/g, ' ').trim();
-  const normalized = fold(sample);
+  return matchNormalizedText(sample, fold(sample), filter);
+}
+
+// Offline readings reuse the folded form of each paragraph for every keypress.
+export function matchNormalizedText(sample, normalized, filter, terms) {
+  if (!sample || filter.length < 3 || filter.length > 120) return;
   let index = normalized.indexOf(filter);
   let match = filter;
   const exact = index !== -1;
   if (!exact) {
-    const tokens = words(filter).filter(token => token.length > 2 && !stop.has(token));
+    const tokens = terms ?? matchTerms(filter);
     if (tokens.length < 2 || tokens.length > 6) return;
     index = normalized.indexOf(tokens[0]);
     if (index === -1) return;
@@ -257,4 +262,8 @@ export function textMatch(text, filter) {
     snippet: (start ? '…' : '') + sample.slice(start, stopAt).trim() + (stopAt < sample.length ? '…' : ''),
     exact,
   };
+}
+
+export function matchTerms(filter) {
+  return words(filter).filter(token => token.length > 2 && !stop.has(token));
 }

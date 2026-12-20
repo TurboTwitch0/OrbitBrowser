@@ -2742,3 +2742,31 @@ test('two Orbit tabs keep independent notes and a stale edit cannot replace a ne
   await page.locator('#notes-backup-status').filter({ hasText: /No new notes/ }).waitFor();
   assert.equal((await stored()).length, 3);
 });
+
+test('a late saved-reading match opens the exact passage offline even over an existing web tab', async t => {
+  const { page, calls, button } = await launch(t);
+  await page.evaluate(() => {
+    const paragraphs = Array.from({ length: 78 }, (_, i) => i === 72
+      ? 'In the café a sapphire telescope stood by the window.'
+      : 'Section ' + i + '. ' + 'A story about the night sky. '.repeat(32));
+    localStorage.setItem('orbit.saved-readings.v1', JSON.stringify([{
+      url: 'https://example.com/saved', title: 'Night sky', paragraphs, savedAt: Date.now(),
+    }]));
+  });
+  const find = async () => {
+    await page.locator('#command-input').fill('cafe a sapphire telescope');
+    await page.locator('#command-input-suggestions').getByRole('option', { name: /Night sky.*Saved reading/ }).click();
+    await page.waitForFunction(() => document.querySelector('.orbit-remote-reader')?.scrollTop > 100 &&
+      CSS.highlights.get('orbit-reader-hit')?.values().next().value.toString() === 'café a sapphire telescope');
+    assert.match(await page.locator('.orbit-remote-reader').innerText(), /sapphire telescope/);
+  };
+  await find();
+  assert.equal(calls.length, 0);
+  await button('Web page').click();
+  await button('Open in Reader View').waitFor();
+  assert.equal(calls.length, 1);
+  await page.context().setOffline(true);
+  await find();
+  assert.equal(await page.locator('.orbit-source-tab').count(), 1);
+  assert.equal(calls.length, 1);
+});

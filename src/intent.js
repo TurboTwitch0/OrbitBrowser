@@ -3,7 +3,7 @@ import { hasCredentials, isPrivatePrompt, privacyNotice } from './private-input.
 import { objectFromStorage } from './state.js';
 import { fold, matchScore } from './match.js';
 import { workspaceRequest } from './workspace-answers.js';
-import { textMatch } from './passages.js';
+import { matchNormalizedText, matchTerms, textMatch } from './passages.js';
 import { fixSpelling, relatedSearches, workspaceCorrection } from './query-fix.js';
 import { loadReadings } from './readings.js';
 import { addressIntent, read, save } from './state.js';
@@ -134,12 +134,31 @@ export async function relatedTabs({ scope, filter }, spaces, rank, signal) {
   });
 }
 
-// Search the offline Reader copies the user saved in this browser.
+// Match within individual paragraphs so every returned quote has a place
+// Reader can highlight, even past the general page search character limit.
+const readingIndex = new WeakMap();
+function readingHit(reading, filter) {
+  let index = readingIndex.get(reading);
+  if (!index) {
+    index = reading.paragraphs.map(text => /[^\x00-\x7f]/.test(text) ? fold(text) : text.toLowerCase());
+    readingIndex.set(reading, index);
+  }
+  const exact = index.findIndex(text => text.includes(filter));
+  if (exact >= 0) return matchNormalizedText(reading.paragraphs[exact], index[exact], filter);
+  if (!filter.includes(' ')) return;
+  const terms = matchTerms(filter);
+  if (terms.length < 2 || terms.length > 6) return;
+  for (let i = 0; i < index.length; i++) {
+    const hit = matchNormalizedText(reading.paragraphs[i], index[i], filter, terms);
+    if (hit) return hit;
+  }
+}
+
 function readingMatches(filter) {
-  if (!filter || filter.length < 3) return [];
+  if (!filter || filter.length < 3 || filter.length > 120) return [];
   return loadReadings().flatMap(reading => {
     const titleScore = matchScore(reading.title, filter);
-    const hit = titleScore ? null : textMatch(reading.paragraphs.slice(0, 30).join('\n'), filter);
+    const hit = titleScore ? null : readingHit(reading, filter);
     if (!titleScore && !hit) return [];
     let host = '';
     try { host = new URL(reading.url).hostname.replace(/^www\./, ''); } catch { return []; }

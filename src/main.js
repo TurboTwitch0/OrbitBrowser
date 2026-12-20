@@ -483,7 +483,7 @@ function todayInsight(space) {
   const savedHighlights = loadHighlights();
   const highlightsPanel = savedHighlights.length ? '<section class="today-panel" aria-labelledby="today-highlights-title">' +
     '<h3 id="today-highlights-title">Reader highlights <span>' + savedHighlights.length + '</span></h3><ul class="today-highlight-list">' +
-    savedHighlights.slice(0, 4).map(item => '<li><button type="button" data-reading-url="' + escape(item.url) + '" data-reading-title="' + escape(item.title) + '">' +
+    savedHighlights.slice(0, 4).map(item => '<li><button type="button" data-reading-url="' + escape(item.url) + '" data-reading-title="' + escape(item.title) + '" data-reading-quote="' + escape(item.quote) + '">' +
       '<span><strong>' + escape(item.quote) + '</strong><small>' + escape(item.title) + ' · ' + escape(new URL(item.url).hostname) +
       (item.note ? ' · Note: ' + escape(item.note.slice(0, 120)) : '') + '</small></span></button></li>').join('') +
     '</ul></section>' : '';
@@ -918,7 +918,7 @@ function chooseIntent(choice, query) {
   }
   if (choice.type === 'save') return openLinkEditor(null, choice.url);
   if (choice.type === 'reading') {
-    if (orbitWorkspace.open({ url: choice.url, title: choice.title, view: { mode: 'reader', scrollTop: 0 } })) return;
+    if (orbitWorkspace.open({ url: choice.url, title: choice.title, quote: choice.quote, saved: true, view: { mode: 'reader', scrollTop: 0 } })) return;
     showToast('This saved reading could not open in Orbit.', 'error');
     return false;
   }
@@ -1230,7 +1230,8 @@ app.addEventListener('click', async event => {
     return;
   }
   if (control.hasAttribute('data-reading-url')) {
-    orbitWorkspace.open({ url: control.dataset.readingUrl, title: control.dataset.readingTitle, view: { mode: 'reader', scrollTop: 0 } });
+    orbitWorkspace.open({ url: control.dataset.readingUrl, title: control.dataset.readingTitle, quote: control.dataset.readingQuote,
+      view: { mode: 'reader', scrollTop: 0 } });
     return;
   }
   const { space, tab, tabSpace, action } = control.dataset;
