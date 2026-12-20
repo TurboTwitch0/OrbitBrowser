@@ -528,6 +528,15 @@ function dashboard(space) {
   </div>`;
 }
 
+function deviceDataHtml(persisted) {
+  return `<p class="dialog-copy">${escape(deviceSummary(persisted))}</p>
+        ${persisted.rows.length > 1 ? '<input type="search" id="device-data-filter" class="device-data-filter" placeholder="Find an item" aria-label="Find a saved item" maxlength="40">' : ''}
+        <ul>${persisted.rows.map(row => `<li><span>${escape(row.label)}</span><em>${row.text}</em></li>`).join('')}</ul>
+        <p id="device-data-none" class="dialog-copy" role="status" hidden>No saved item matches that word.</p>
+        <p id="device-storage-total" class="dialog-copy" hidden></p>
+        <p class="dialog-copy">Orbit keeps no passwords, payment card numbers or access tokens.</p>`;
+}
+
 function dialogs() {
   const persisted = deviceData();
   return `<dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
@@ -549,12 +558,7 @@ function dialogs() {
       <div class="settings-backup"><span>Notes backup</span><div><button type="button" class="utility-button" id="export-notes">Export notes</button><button type="button" class="utility-button" id="import-notes">Import notes</button></div><input id="import-notes-file" type="file" accept=".json,application/json" hidden aria-label="Import notes file"><p id="notes-backup-status" class="dialog-copy" role="status"></p></div>
       <div class="settings-backup"><span>Study progress</span><div><button type="button" class="utility-button" id="clear-study-progress">Reset study progress</button></div><p id="study-progress-status" class="dialog-copy" role="status"></p></div>
       <details class="settings-device" id="device-data"><summary>Saved in this browser</summary>
-        <p class="dialog-copy">${escape(deviceSummary(persisted))}</p>
-        ${persisted.rows.length > 1 ? '<input type="search" id="device-data-filter" class="device-data-filter" placeholder="Find an item" aria-label="Find a saved item" maxlength="40">' : ''}
-        <ul>${persisted.rows.map(row => `<li><span>${escape(row.label)}</span><em>${row.text}</em></li>`).join('')}</ul>
-        <p id="device-data-none" class="dialog-copy" role="status" hidden>No saved item matches that word.</p>
-        <p id="device-storage-total" class="dialog-copy" hidden></p>
-        <p class="dialog-copy">Orbit keeps no passwords, payment card numbers or access tokens.</p>
+        ${deviceDataHtml(persisted)}
       </details>
       <button type="submit" class="primary-button">Save settings</button>
     </form>
@@ -776,13 +780,36 @@ function searchDestination(query) {
   return base + encodeURIComponent(query);
 }
 
+// The dialog stays in the page between visits. Refill it from saved settings and
+// fresh storage sizes on every open, so cancelled edits and old sizes disappear.
+function syncSettingsForm() {
+  const form = app.querySelector('#settings-form');
+  if (!form) return;
+  form.querySelector('#settings-name').value = settings.name;
+  for (const key of ['engine', 'accent', 'mood', 'motion', 'contrast']) {
+    const field = form.querySelector('#settings-' + key);
+    if (field) field.value = settings[key];
+  }
+  const notesStatus = form.querySelector('#notes-backup-status');
+  if (notesStatus) notesStatus.textContent = '';
+  disarmReset(form);
+  const panel = form.querySelector('#device-data');
+  if (!panel) return;
+  const open = panel.open;
+  panel.innerHTML = '<summary>Saved in this browser</summary>' + deviceDataHtml(deviceData());
+  panel.open = open;
+}
+
 function openDialog(id, focusSelector) {
   const dialog = app.querySelector(id);
   if (app.querySelector('dialog[open]')) return false;
   restoreFocus = document.activeElement;
   dialog.showModal();
   if (focusSelector) dialog.querySelector(focusSelector)?.focus();
-  if (id === '#settings-dialog') void fillDeviceStorage();
+  if (id === '#settings-dialog') {
+    syncSettingsForm();
+    void fillDeviceStorage();
+  }
   return true;
 }
 

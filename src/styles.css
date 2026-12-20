@@ -451,7 +451,7 @@ dialog::backdrop { background: #07080bb5; backdrop-filter: blur(5px); }
 /* Orbit Today insight panels */
 .today-insight { margin-top: 22px; display: flex; flex-direction: column; gap: 14px; }
 .today-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
-.today-panel { padding: 14px 16px; border-radius: 16px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.09); }
+.today-panel { padding: 14px 16px; border-radius: 16px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.09); min-width: 0; }
 .today-panel h3 { margin: 0 0 8px; display: flex; align-items: center; gap: 8px; font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: rgba(255,235,215,.72); font-weight: 600; }
 .today-panel h3 span { padding: 1px 7px; border-radius: 999px; background: rgba(255,138,61,.16); color: #ffd4ad; font-size: .7rem; }
 .today-task-list, .today-note-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -468,7 +468,7 @@ dialog::backdrop { background: #07080bb5; backdrop-filter: blur(5px); }
 .today-asks button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.04); color: rgba(255,245,235,.9); font: inherit; font-size: .83rem; cursor: pointer; transition: border-color .18s ease, background .18s ease, transform .18s ease; }
 .today-asks button:hover { border-color: rgba(255,138,61,.55); background: rgba(255,138,61,.09); transform: translateY(-1px); }
 .today-asks button svg { opacity: .65; }
-@media (max-width: 640px) { .today-panels { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .today-panels { grid-template-columns: minmax(0, 1fr); } }
 
 /* Study progress panel on Orbit Today */
 .today-study-stats { display: flex; gap: 18px; margin: 2px 0 10px; }
@@ -548,4 +548,4 @@ dialog::backdrop { background: #07080bb5; backdrop-filter: blur(5px); }
 .today-upcoming-date { flex: 0 0 56px; padding-top: 1px; font-size: .68rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #ffb88a; }
 .today-upcoming-list button > span:last-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .today-upcoming-list strong { font-size: .86rem; font-weight: 550; line-height: 1.35; }
-.today-upcoming-list small { font-size: .73rem; color: rgba(255,235,215,.55); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.today-upcoming-list small { font-size: .73rem; color: rgba(255,235,215,.55); overflow-wrap: anywhere; }

@@ -1523,6 +1523,7 @@ test('new notes use templates, Markdown preview, folders and tags that persist a
   await button('Preview').click();
   const preview = page.locator('.orbit-note-preview');
   await preview.waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Note text' }).isVisible(), false, 'Preview must hide the editor');
   assert.match(await preview.innerText(), /Water moves across a membrane/);
   assert.equal(await preview.locator('strong').innerText(), 'membrane');
   assert.equal(await preview.locator('h3').innerText(), 'Big idea');
@@ -2394,6 +2395,89 @@ test('Study tab shows a real weekly report and Ask Turbo AI reads saved notes', 
   assert.match(noteText, /Mitochondria release energy from glucose in the cell\./);
   assert.doesNotMatch(noteText, /A catalyst lowers/);
   assert.deepEqual(calls, []);
+});
+
+test('Study Today panels fit a phone with a long plan title and detail', async t => {
+  const { page } = await launch(t);
+  await page.evaluate(() => {
+    const now = new Date();
+    const key = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+    localStorage.setItem('orbit.pages', JSON.stringify({ planDays: {
+      [key]: { title: 'A very long plan title for the day that should wrap cleanly', subject: 'Biology and chemistry revision',
+        start: '09:00', end: '10:00', note: 'Bring the full textbook and review notes for every chapter', done: false },
+    } }));
+  });
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await page.locator('[data-space="study"]').click();
+  await page.locator('.dashboard[data-today-space="study"]').waitFor();
+  await page.locator('.today-upcoming-list').waitFor();
+  assert.match(await page.locator('.today-upcoming-list').innerText(), /A very long plan title/);
+  for (const [width, height] of [[390, 844], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(150);
+    const fit = await page.evaluate(() => {
+      const workspace = document.querySelector('#workspace');
+      const panels = [...document.querySelectorAll('.today-panel')];
+      const right = workspace.getBoundingClientRect().right;
+      return {
+        workspaceOverflow: workspace.scrollWidth - workspace.clientWidth,
+        pageOverflow: document.documentElement.scrollWidth - innerWidth,
+        outside: panels.filter(panel => panel.getBoundingClientRect().right > right + 1).length,
+        minWidth: Math.min(...panels.map(panel => Math.round(panel.getBoundingClientRect().width))),
+      };
+    });
+    assert.equal(fit.workspaceOverflow <= 0, true, width + 'px workspace overflows: ' + JSON.stringify(fit));
+    assert.equal(fit.pageOverflow <= 0, true, width + 'px page overflows: ' + JSON.stringify(fit));
+    assert.equal(fit.outside, 0, width + 'px panels leave the workspace: ' + JSON.stringify(fit));
+    assert.equal(fit.minWidth >= width - 90, true, width + 'px panels collapsed: ' + JSON.stringify(fit));
+  }
+});
+
+test('Settings refreshes storage sizes and drops cancelled edits', async t => {
+  const { page } = await launch(t);
+  await page.locator('#settings-toggle').click();
+  await page.locator('#settings-name').fill('Not saved');
+  await page.locator('#settings-accent').selectOption('ocean');
+  await page.locator('#settings-mood').selectOption('calm');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#settings-dialog[open]').count(), 0);
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.settings')), null, 'Cancel must not save settings');
+  await page.locator('#settings-toggle').click();
+  assert.equal(await page.locator('#settings-name').inputValue(), '');
+  assert.equal(await page.locator('#settings-accent').inputValue(), 'ember');
+  assert.equal(await page.locator('#settings-mood').inputValue(), 'space');
+  await page.keyboard.press('Escape');
+
+  const note = { id: 'note-11111111-1111-1111-1111-111111111111', spaceId: 'home', category: 'answer-note', title: 'Big note',
+    text: 'word '.repeat(1200), folder: '', tags: [], createdAt: 1, updatedAt: 2, origin: 'user' };
+  await page.evaluate(value => localStorage.setItem('orbit.answer-notes.v1', JSON.stringify([value])), note);
+  await page.locator('#settings-toggle').click();
+  const panel = page.locator('#device-data');
+  await panel.locator('summary').click();
+  const row = panel.locator('li', { hasText: 'Notes and saved answers' });
+  await row.waitFor();
+  assert.match(await row.innerText(), /KB/);
+  assert.match(await panel.locator('p').first().innerText(), /Orbit keeps [\d.]+ KB of saved items/);
+});
+
+test('Reader Save offline reports when browser storage is full', async t => {
+  const { page, enter, button } = await launch(t);
+  await enter('#command-input', 'example.com');
+  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-reader').waitFor();
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'orbit.saved-readings.v1') throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      return original.call(this, key, value);
+    };
+  });
+  await button('Save offline').click();
+  await page.locator('.orbit-reader-highlight-status').getByText('This browser could not save the page offline. Storage may be full.').waitFor();
+  assert.equal(await page.locator('.orbit-save-offline').getAttribute('aria-pressed'), 'false');
+  assert.equal(await button('Save offline').count(), 1, 'the button must not claim the page is saved');
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.saved-readings.v1')), null);
 });
 
 test('screen sharing explains when the site policy blocks capture', async t => {

@@ -298,13 +298,22 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
 
   function toggleOffline() {
     if (offline) {
-      removeReading(url);
+      if (!removeReading(url)) {
+        setHighlightStatus('This browser could not remove the saved offline copy. Storage may be full.');
+        return;
+      }
       setOffline(false);
+      setHighlightStatus('Offline copy removed.');
       return;
     }
     const paragraphs = hasText ? page.paragraphs : excerpt ? [excerpt] : [];
     const result = saveReading({ url, title, paragraphs, truncated: page?.truncated === true });
-    if (result.ok) setOffline(true);
+    if (!result.ok) {
+      setHighlightStatus(result.error || 'This browser could not save the page offline.');
+      return;
+    }
+    setOffline(true);
+    setHighlightStatus('Saved offline on this device.');
   }
   return <>
     <div className="orbit-remote-mode-row" role="group" aria-label="Source view">
