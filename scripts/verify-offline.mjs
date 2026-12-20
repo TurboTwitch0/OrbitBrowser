@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { waitForOfflineShell } from './browser-checks.mjs';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, strictPort: false }, logLevel: 'error' });
 let browser;
@@ -24,13 +25,7 @@ try {
   await page.goto(origin);
   await page.locator('.shell').waitFor();
   // Wait for an actual committed cache, including every deferred chunk.
-  await page.evaluate(async () => {
-    const deadline = Date.now() + 25000;
-    while (!await caches.match('/.orbit-shell-current')) {
-      if (Date.now() > deadline) throw new Error('The offline shell did not finish installing.');
-      await new Promise(requestAnimationFrame);
-    }
-  });
+  await waitForOfflineShell(page);
   const assets = await page.evaluate(() => performance.getEntriesByType('resource')
     .map(entry => new URL(entry.name).pathname).filter(name => name.startsWith('/assets/') && name.endsWith('.js')));
   assert.ok(assets.some(name => name.startsWith('/assets/index-')));

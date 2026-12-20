@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { AGENT_MENU } from '../src/intent.js';
+import { waitForBrowserCheck } from '../scripts/browser-checks.mjs';
 
 let browser;
 let server;
@@ -234,7 +235,7 @@ test('blocked sites stay in the tab and support retry, Reader, external open, su
   assert.match(await page.locator('.or-kind-digest').innerText(), /the atmosphere/);
   assert.equal(calls.length, 2);
   await button('Copy').click();
-  await page.waitForFunction(async () => (await navigator.clipboard.readText()).includes('the atmosphere'));
+  await waitForBrowserCheck(page, async () => (await navigator.clipboard.readText()).includes('the atmosphere'), 'the summary on the clipboard');
   await button('Save to Notes').click();
   await button('View note').click();
   const editor = page.getByRole('textbox', { name: 'Note text' });
@@ -847,7 +848,7 @@ test('clean fields keep their geometry, show first-row previews, and stay local 
   const hero = page.locator('#hero-search-input');
   await hero.fill('python for loop');
   await button('Copy instant answer').click();
-  await page.waitForFunction(async () => (await navigator.clipboard.readText()).includes('range(5)'));
+  await waitForBrowserCheck(page, async () => (await navigator.clipboard.readText()).includes('range(5)'), 'the code snippet on the clipboard');
   await hero.fill('12 kg in g');
   await hero.press('Enter');
   await page.locator('.or-formatted').waitFor();
