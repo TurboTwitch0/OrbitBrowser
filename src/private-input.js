@@ -7,19 +7,26 @@ const memoryPrefix = /^(?:please\s+)?(?:remember|keep in mind|(?:add|save) to me
 
 const secretParameter = /[?&#;](?:(?:access|auth|id|refresh|session|reset|oauth)?[_-]?token|pass(?:word|wd|code)|(?:api|access)[_-]?key|(?:client[_-]?)?secret|(?:credit[_-]?)?card[_-]?number|cvv|cvc|x-(?:amz|goog)-signature)\s*=\s*[^&#;\s]/i;
 
+// A long unbroken number in a labeled URL path or query often identifies a
+// document. Only exempt that part, never the rest of the query or fragment.
+const publicIdentifier = /(?:\/(?:status|posts?|articles?|videos?|documents?|isbn)\/|[?&#;](?:id|document|post|article|video|isbn|timestamp)=)\d{13,19}(?=[/?&#;]|$)/gi;
+const linkInput = /^(?:(?:open|visit|go to)\s+)?(?:https?:\/\/|\/\/)?(?:[^\s./?#@]{1,63}\.)+[^\s./?#@]{1,63}[/?#]\S+$/i;
+
 // Parse recognized credential fields even in a fragment or an encoded key.
-// Ordinary query strings and public numeric document IDs are still URLs.
 export function hasCredentialLink(value) {
   if (typeof value !== 'string') return false;
   const text = value.includes('%')
     ? value.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16))) : value;
-  return inlineSecret.test(text) || secretParameter.test(text);
+  if (inlineSecret.test(text) || secretParameter.test(text)) return true;
+  const numbers = text.includes('+') && /[?#]/.test(text) ? text.replaceAll('+', ' ') : text;
+  if (!payment.test(numbers)) return false;
+  return !linkInput.test(value) || payment.test(numbers.replace(publicIdentifier, '/'));
 }
 
 export function hasCredentials(value) {
   if (typeof value !== 'string') return false;
   const text = value.normalize('NFKC');
-  return assignment.test(text) || hasCredentialLink(text) || payment.test(text);
+  return assignment.test(text) || hasCredentialLink(text);
 }
 
 export function isMemoryInput(value) {

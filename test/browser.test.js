@@ -148,6 +148,23 @@ test('both search bars group results, switch spaces and tabs, and reject unsafe 
   assert.match(await current.innerText(), /Ask Turbo AI/);
 });
 
+test('both search inputs allow public book and post identifiers and reject private URL fields', async t => {
+  const { page, calls, enter } = await launch(t);
+  for (const selector of ['#hero-search-input', '#command-input']) {
+    const input = page.locator(selector);
+    const menu = page.locator(selector + '-suggestions');
+    for (const url of ['openlibrary.org/isbn/9780140328721', 'https://example.org/news/status/1782891234567891234']) {
+      await input.fill(url);
+      await menu.getByRole('option', { name: /Open in Orbit/ }).waitFor();
+      await enter(selector, url + '?card=4111%201111%201111%201111');
+      await menu.getByRole('alert').filter({ hasText: /privacy/i }).waitFor();
+      await input.press('Escape');
+    }
+  }
+  assert.deepEqual(calls, []);
+  assert.doesNotMatch(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])), /4111(?:%20| )?1111/);
+});
+
 test('typed and clicked mentions route private workspace lookups and follow-ups without HTTP', async t => {
   const { page, calls, button } = await launch(t);
   const input = page.locator('#hero-search-input');

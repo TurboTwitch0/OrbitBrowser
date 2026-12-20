@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { addMemory, updateMemory, importMemories, memoryCommandAnswer, listMemories, searchMemories } from '../src/memory.js';
 import { threadTranscript, chatTranscript } from '../src/chat-export.js';
 import { pastExchanges } from '../src/recall.js';
-import { rememberSearch, recentSearches } from '../src/intent.js';
+import { rememberSearch, recentSearches, suggestions } from '../src/intent.js';
+import { publicAddress } from '../src/state.js';
 
 function useStorage(t) {
   const store = new Map();
@@ -14,6 +15,29 @@ function useStorage(t) {
   t.after(() => { delete globalThis.localStorage; });
   return store;
 }
+
+test('public document IDs work in the address bar without exposing grouped numbers or payment fields', t => {
+  useStorage(t);
+  for (const url of [
+    'https://openlibrary.org/isbn/9780140328721', 'https://example.org/news/status/1782891234567891234',
+    'https://example.org/library?document=1234567890123456#examples',
+  ]) {
+    for (const command of [url, 'open ' + url, url.slice(8)]) {
+      const result = suggestions(command, [], []);
+      assert.equal(result.groups[0]?.items[0]?.url, url, command);
+    }
+  }
+  for (const value of [
+    '4111-1111-1111-1111', '4111111111111111', 'my card is 4111 1111 1111 1111',
+    'https://example.org/pay?card=4111111111111111', 'https://example.org/#cc_number=4111+1111+1111+1111',
+    'https://example.org/pay?number=4111%201111%201111%201111',
+    'https://example.org/status/1782891234567891234?access_token=ExampleDummy',
+    'https://example.org/isbn/9780140328721?card=4111-1111-1111-1111',
+  ]) {
+    assert.match(suggestions(value, [], []).error, /privacy/i, value);
+    assert.equal(publicAddress(value), null);
+  }
+});
 
 test('memory protects grouped payment data on add, edit, import and restore', t => {
   const store = useStorage(t);
