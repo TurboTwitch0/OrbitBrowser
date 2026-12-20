@@ -588,6 +588,22 @@ test('the Clear chat bar takes focus, closes on Escape and disarms when the pane
   assert.equal(await page.locator('.orbit-agent-turn').count(), 1);
 });
 
+test('Settings lists what Orbit keeps in this browser', async t => {
+  const { page } = await launch(t, '/');
+  await page.locator('#settings-toggle').click();
+  await page.locator('#settings-name').fill('Ada');
+  await page.locator('#settings-form .primary-button').click();
+  await page.locator('#settings-toggle').click();
+  const panel = page.locator('#device-data');
+  await panel.waitFor();
+  await panel.locator('summary').click();
+  const text = await panel.innerText();
+  assert.match(text, /Orbit keeps [\d.]+ (B|KB|MB) in this browser/);
+  assert.match(text, /Settings/);
+  assert.match(text, /no passwords/);
+  assert.equal(await panel.locator('li').count() >= 1, true, 'a saved setting must be listed');
+});
+
 test('Back closes the dashboard instead of leaving Orbit', async t => {
   const { page } = await launch(t, '/');
   await page.locator('#open-turbo-ai').click();

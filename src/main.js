@@ -26,6 +26,7 @@ import { NOTE_TEMPLATES, exportNotesJson, importNotesJson, normalizeFolder, pars
 import { loadReadings } from './readings.js';
 import { loadHighlights } from './highlights.js';
 import { ACCENTS, AMBIENT_MOODS, CONTRASTS, applyAccent, applyContrast, normalizeAccent, normalizeContrast, normalizeMood } from './themes.js';
+import { deviceData, deviceSummary } from './device-data.js';
 
 const escape = (value = '') => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -528,6 +529,7 @@ function dashboard(space) {
 }
 
 function dialogs() {
+  const persisted = deviceData();
   return `<dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
     <form id="settings-form">
       <div class="settings-heading"><h2 id="settings-title">Workspace settings</h2><button type="button" class="icon-button" data-action="close-dialog" aria-label="Close settings">${icon('close')}</button></div>
@@ -546,6 +548,11 @@ function dialogs() {
       </ul></details>
       <div class="settings-backup"><span>Notes backup</span><div><button type="button" class="utility-button" id="export-notes">Export notes</button><button type="button" class="utility-button" id="import-notes">Import notes</button></div><input id="import-notes-file" type="file" accept=".json,application/json" hidden aria-label="Import notes file"><p id="notes-backup-status" class="dialog-copy" role="status"></p></div>
       <div class="settings-backup"><span>Study progress</span><div><button type="button" class="utility-button" id="clear-study-progress">Reset study progress</button></div><p id="study-progress-status" class="dialog-copy" role="status"></p></div>
+      <details class="settings-device" id="device-data"><summary>Saved in this browser</summary>
+        <p class="dialog-copy">${escape(deviceSummary(persisted))}</p>
+        <ul>${persisted.rows.map(row => `<li><span>${escape(row.label)}</span><em>${row.text}</em></li>`).join('')}</ul>
+        <p class="dialog-copy">Orbit keeps no passwords, payment card numbers or access tokens.</p>
+      </details>
       <button type="submit" class="primary-button">Save settings</button>
     </form>
   </dialog>
