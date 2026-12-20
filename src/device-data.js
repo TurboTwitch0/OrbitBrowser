@@ -24,6 +24,8 @@ const KINDS = [
   ['orbit.ecb.v1', 'Currency rates cache'],
   ['orbit.source-browser.v1', 'Source pane state'],
   ['orbit.workspace-positions.v1', 'Panel positions'],
+  ['orbit-canvas-positions-v1', 'Canvas card positions'],
+  ['orbit-canvas-view-v1', 'Canvas view'],
 ];
 
 export function deviceSize(bytes) {
@@ -34,7 +36,7 @@ export function deviceSize(bytes) {
 }
 
 function readableKey(key) {
-  const words = key.replace(/^orbit\./, '').replace(/\.[a-z0-9]+$/i, '')
+  const words = key.replace(/^orbit[.-]/, '').replace(/\.[a-z0-9]+$/i, '')
     .replace(/[._-]+/g, ' ').trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
 }
@@ -49,7 +51,7 @@ export function deviceData() {
   const rows = [];
   let total = 0;
   for (const key of keys) {
-    if (!key || (!known.has(key) && !key.startsWith('orbit.'))) continue;
+    if (!key || (!known.has(key) && !/^orbit[.-]/.test(key))) continue;
     let size = 0;
     try {
       const value = localStorage.getItem(key);

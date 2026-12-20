@@ -6,6 +6,15 @@ import { publicAddress, addressIntent } from '../src/state.js';
 import { addSourceTabs, closeSourceTab, currentSource, navigateSource, reopenClosedSourceTab, restoreDock } from '../src/browser-tabs.js';
 
 const origin = 'https://www.mozilla.org/';
+
+test('an offline reading opens in Reader even when its tab was in Web view', () => {
+  const dock = addSourceTabs({ tabs: [], visible: false }, [origin], 'study').state;
+  const web = { ...dock, tabs: dock.tabs.map(tab => ({ ...tab, entries: tab.entries.map(entry => ({ ...entry, view: { mode: 'web', scrollTop: 0 } })) })) };
+  const opened = addSourceTabs(web, [{ url: origin, title: 'Leaf energy', view: { mode: 'reader', scrollTop: 0 } }], 'study');
+  assert.equal(opened.state.tabs.length, 1);
+  assert.deepEqual(currentSource(opened.state.tabs[0]).view, { mode: 'reader', scrollTop: 0 });
+  assert.equal(currentSource(opened.state.tabs[0]).title, 'Leaf energy');
+});
 const allowed = { address: '93.184.216.34', family: 4 };
 const response = (headers = {}, html = '', statusCode = 200) =>
   Object.assign(Readable.from([Buffer.from(html)]), { statusCode, headers: { 'content-type': 'text/html', ...headers } });

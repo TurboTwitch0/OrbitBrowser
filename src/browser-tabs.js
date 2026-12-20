@@ -74,6 +74,13 @@ export function addSourceTabs(dock, sources, spaceId) {
       }
       tab = { id: id(), spaceId, entries: [entry], index: 0, pinned: false };
       tabs.push(tab);
+    } else if (entry.view) {
+      // An offline reading must open in Reader, even when its tab was in Web view.
+      const index = tabs.indexOf(tab);
+      const entries = [...tab.entries];
+      entries[tab.index] = entry;
+      tab = { ...tab, entries };
+      tabs[index] = tab;
     }
     first ??= tab;
   }

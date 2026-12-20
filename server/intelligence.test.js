@@ -329,6 +329,14 @@ test('calendar answers count whole dates, even over leap years and changes of ti
   assert.equal(lookup('1 day ago today'), undefined);
 });
 
+test('date questions in the README return an instant answer through search', () => {
+  for (const query of ["what's today's date", 'what’s today’s date', 'what is today’s date', 'what is the date 5 days from today']) {
+    const answer = instantPreview(query).answer;
+    assert.equal(answer?.kind, 'calendar', query);
+    assert.ok(answer.value.length > 0, query);
+  }
+});
+
 test('world clocks account for offset changes, day crossings and skipped or ambiguous local times', () => {
   const now = new Date('2026-01-01T12:30:00Z');
   const convert = term => timeAnswer(term, now);

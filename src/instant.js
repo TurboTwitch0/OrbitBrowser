@@ -128,11 +128,13 @@ function percentage(text) {
 }
 
 export function instantPreview(input) {
-  const query = input.trim().replace(/\s+/g, ' ').toLowerCase();
+  const query = input.trim().replace(/\s+/g, ' ').toLowerCase().replace(/[‘’]/g, "'");
   if (query.length < 2 || query.length > 256 || /[\r\n]/.test(input)) return {};
   const term = query.replace(/^(?:what(?:'s| is)|how much is)\s+/, '').replace(/[?？]$/, '').trim();
+  const plain = query.replace(/[?？]+$/, '').trim();
   const parse = value => timeAnswer(value) || percentage(value) || math(value) || snippetFor(value) || extraInstant(value);
-  let answer = parse(term);
+  // Date and clock questions need their leading words, such as “what's today's date”.
+  let answer = timeAnswer(plain) || parse(term);
   if (!answer) {
     // Retry with common spelling fixes so "calcluate 3*7" still works locally.
     const fixed = fixSpelling(term);

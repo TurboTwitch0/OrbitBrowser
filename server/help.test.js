@@ -29,6 +29,15 @@ test('help answers explain real Orbit features on this device without a model', 
   assert.equal(helpAnswer('Tell me about Mars'), null);
 });
 
+test('standalone chat help points model-only tasks to Ask Turbo AI', () => {
+  const answer = helpAnswer('Show help', { standalone: true });
+  assert.match(answer.text, /Quizzes and exams from a topic work in Ask Turbo AI/);
+  assert.match(answer.text, /Saving an answer to Notes or Canvas works in Ask Turbo AI/);
+  assert.doesNotMatch(answer.text, /Quiz me on photosynthesis/);
+  assert.doesNotMatch(answer.text, /Save that plan to Canvas/);
+  assert.match(answer.text, /255 to hex/);
+});
+
 test('help answers are not sent to a model through instant preview', async () => {
   const { instantPreview } = await import('../src/instant.js');
   assert.equal(instantPreview('What can you do?').answer, undefined);

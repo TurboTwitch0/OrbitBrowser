@@ -881,7 +881,7 @@ function chooseIntent(choice, query) {
   }
   if (choice.type === 'save') return openLinkEditor(null, choice.url);
   if (choice.type === 'reading') {
-    if (orbitWorkspace.open({ url: choice.url, title: choice.title })) return;
+    if (orbitWorkspace.open({ url: choice.url, title: choice.title, view: { mode: 'reader', scrollTop: 0 } })) return;
     showToast('This saved reading could not open in Orbit.', 'error');
     return false;
   }
@@ -1057,7 +1057,9 @@ function resetStudyProgress() {
     if (status) status.textContent = 'This browser could not reset study progress.';
     return;
   }
-  if (status) status.textContent = 'Study progress was reset.';
+  closeDialog(app.querySelector('#settings-dialog'));
+  render();
+  showToast('Study progress was reset.');
 }
 
 function openCommand() {

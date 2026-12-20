@@ -268,6 +268,15 @@ export function bindSearchField(form, {
       close();
       return;
     }
+    if (event.key === 'Tab' && !event.shiftKey && !popup.hidden) {
+      // Clear all, delete and copy live in the popup, so Tab must reach them first.
+      const control = popup.querySelector('button:not([tabindex="-1"]):not([disabled])');
+      if (control) {
+        event.preventDefault();
+        control.focus();
+        return;
+      }
+    }
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       if (popup.hidden && !spaces) return;
       event.preventDefault();
@@ -300,6 +309,25 @@ export function bindSearchField(form, {
     render(value ? index : 0);
   }
   popup.addEventListener('mousedown', event => event.preventDefault(), options);
+  popup.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      focus();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const controls = [...popup.querySelectorAll('button:not([tabindex="-1"]):not([disabled])')];
+    if (!controls.length) return;
+    event.preventDefault();
+    const next = controls.indexOf(document.activeElement) + (event.shiftKey ? -1 : 1);
+    if (next >= 0 && next < controls.length) controls[next].focus();
+    else {
+      close();
+      focus();
+    }
+  }, options);
   popup.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button) return;

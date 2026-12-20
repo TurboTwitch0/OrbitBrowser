@@ -208,11 +208,18 @@ export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, ope
   }
 
   function applyHistory(state) {
+    const focused = world.contains(document.activeElement)
+      ? document.activeElement.closest('[data-canvas-card]')?.dataset.canvasCard : undefined;
     positions = state.positions;
     viewSettings = state.viewSettings;
     writeStorage(STORAGE_KEY, positions);
     writeStorage(VIEW_STORAGE_KEY, viewSettings);
     render();
+    if (focused) {
+      // Rebuilding the cards must not drop keyboard focus after an undo or redo.
+      const card = [...markers.values()].find(marker => marker.button.dataset.canvasCard === focused);
+      card?.button.focus({ preventScroll: true });
+    }
   }
 
   function undo() {

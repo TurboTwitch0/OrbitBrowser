@@ -91,9 +91,19 @@ export function noteEditor(workspace, note, { onChange, onRemove, onOpen, onJump
     note.updatedAt = Date.now();
     if (typeof note.searchText === 'string') note.searchText = [note.title, note.text, ...(note.tags || []), note.folder || ''].filter(Boolean).join('\n');
   }
-  function saveChanges() {
-    touch();
+  let saveTimer = 0;
+  function flush() {
+    if (!saveTimer) return;
+    clearTimeout(saveTimer);
+    saveTimer = 0;
     status.textContent = onChange() ? 'Saved on this device' : 'Changes are only available for this session.';
+  }
+  function saveChanges(immediate = false) {
+    touch();
+    clearTimeout(saveTimer);
+    // Typing rewrites the whole notebook, so wait for a pause before saving.
+    saveTimer = setTimeout(flush, 350);
+    if (immediate) flush();
   }
   if (canvas && note.tasks?.length) {
     const summary = document.createElement('p');
@@ -114,7 +124,7 @@ export function noteEditor(workspace, note, { onChange, onRemove, onOpen, onJump
       checkbox.addEventListener('change', () => {
         task.done = checkbox.checked;
         updateCount();
-        saveChanges();
+        saveChanges(true);
       }, options);
       const jump = document.createElement('button');
       jump.type = 'button';
@@ -163,9 +173,11 @@ export function noteEditor(workspace, note, { onChange, onRemove, onOpen, onJump
       if (!preview.hidden) renderPreview();
       saveChanges();
     }, options);
+    editor.addEventListener('blur', flush, options);
     folder.addEventListener('input', () => { updateMeta(); saveChanges(); }, options);
+    folder.addEventListener('blur', flush, options);
     tags.addEventListener('input', () => { updateMeta(); saveChanges(); }, options);
-    tags.addEventListener('blur', () => { tags.value = formatTags(note.tags); }, options);
+    tags.addEventListener('blur', () => { tags.value = formatTags(note.tags); flush(); }, options);
     previewButton.addEventListener('click', () => {
       const show = preview.hidden;
       preview.hidden = !show;
@@ -198,5 +210,6 @@ export function noteEditor(workspace, note, { onChange, onRemove, onOpen, onJump
   const dialog = panel.querySelector('dialog');
   panel.querySelector('[data-remove-note]').addEventListener('click', () => dialog.showModal(), options);
   dialog.addEventListener('close', () => { if (dialog.returnValue === 'remove') onRemove(); }, options);
-  return () => listeners.abort();
+  window.addEventListener('pagehide', flush, options);
+  return () => { flush(); listeners.abort(); };
 }

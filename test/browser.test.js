@@ -164,6 +164,22 @@ test('recent searches persist, support individual deletion, and clear from both 
   assert.equal(await page.evaluate(() => localStorage.getItem('orbit.recent-searches.v1')), '[]');
 });
 
+test('recent search actions are reachable from the keyboard', async t => {
+  const { page } = await launch(t, '/', { init: () => {
+    localStorage.setItem('orbit.recent-searches.v1', JSON.stringify([{ query: 'Photosynthesis', workflow: 'auto' }]));
+  } });
+  const input = page.locator('#command-input');
+  await input.click();
+  const popup = page.locator('#command-input-suggestions');
+  await popup.getByRole('button', { name: 'Clear all' }).waitFor();
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Clear all');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => !document.querySelector('#command-input-suggestions [data-clear-recent]'));
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'command-input');
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.recent-searches.v1')), '[]');
+});
+
 test('blocked sites stay in the tab and support retry, Reader, external open, summary, copy and saved notes', async t => {
   const { page, calls, enter, button } = await launch(t, '/', { permissions: ['clipboard-read', 'clipboard-write'] });
   await enter('#hero-search-input', 'example.com');
@@ -613,6 +629,7 @@ test('Settings lists what Orbit keeps in this browser and filters the list', asy
   const { page } = await launch(t, '/', { init: () => {
     localStorage.setItem('orbit.study-progress.v1', JSON.stringify({ seen: ['cells'] }));
     localStorage.setItem('orbit.ecb.v1', JSON.stringify({ rates: {}, when: '2026-12-19' }));
+    localStorage.setItem('orbit-canvas-view-v1', JSON.stringify({ scope: 'all' }));
   } });
   await page.evaluate(async () => {
     const cache = await caches.open('orbit-test-cache');
@@ -644,6 +661,9 @@ test('Settings lists what Orbit keeps in this browser and filters the list', asy
   await filter.fill('currency');
   assert.equal(await panel.locator('li:visible').count(), 1);
   assert.match(await panel.locator('li:visible').innerText(), /Currency rates cache/);
+  await filter.fill('canvas');
+  assert.equal(await panel.locator('li:visible').count(), 1);
+  assert.match(await panel.locator('li:visible').innerText(), /Canvas view/);
   await filter.fill('zzzz');
   assert.equal(await panel.locator('li:visible').count(), 0);
   assert.match(await panel.locator('#device-data-none').innerText(), /No saved item matches/);
@@ -1126,6 +1146,17 @@ test('Canvas controls fit on a phone and keyboard moves can be undone', async t 
   assert.equal(await undo.isDisabled(), false);
   await undo.click();
   assert.equal(await position(), before);
+  const cardId = await page.locator('[data-canvas-card]').first().getAttribute('data-canvas-card');
+  await page.locator('[data-canvas-card]').first().focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  assert.notEqual(await position(), before);
+  await page.keyboard.press('Control+z');
+  assert.equal(await position(), before);
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset?.canvasCard), cardId);
+  await page.keyboard.press('Alt+ArrowRight');
+  assert.notEqual(await position(), before);
+  await undo.click();
+  assert.equal(await position(), before);
 });
 
 test('journal title and contents are searchable without sending private metadata to a provider', async t => {
@@ -1471,6 +1502,12 @@ test('new notes use templates, Markdown preview, folders and tags that persist a
   assert.equal(stored.length, 1);
   assert.deepEqual(stored[0].tags, ['revision', 'cells']);
   assert.equal(stored[0].folder, 'Biology');
+  await editor.fill('Water moves across a membrane. Revised.');
+  await page.locator('[data-note-folder]').click();
+  await page.locator('.orbit-answer-note [role="status"]').getByText('Saved on this device').waitFor();
+  assert.match(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.answer-notes.v1'))[0].text), /Revised/);
+  await page.reload();
+  assert.match(await page.getByRole('textbox', { name: 'Note text' }).inputValue(), /Revised/);
   await page.locator('#command-input').fill('in:home is:note cells');
   const menu = page.locator('#command-input-suggestions');
   await menu.locator('[role=option]').first().waitFor();
@@ -1848,6 +1885,8 @@ test('search fixes common typos and finds saved offline readings', async t => {
   await reading.click();
   await page.locator('.orbit-source-tab').waitFor();
   await page.waitForFunction(() => /Leaf energy|Example/.test(document.querySelector('.orbit-source-tab')?.textContent || ''));
+  await page.locator('.orbit-remote-reader').waitFor();
+  assert.match(await page.locator('.orbit-remote-reader').innerText(), /Photosynthesis converts light energy/);
 });
 
 test('AI recalls saved chats across both chats and remembers preferences without a model', async t => {
@@ -1959,9 +1998,12 @@ test('settings can reset saved study progress after confirmation', async t => {
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.study-progress.v1')).attempts), 2);
   assert.equal(await reset.innerText(), 'Confirm reset');
   assert.match(await page.locator('#study-progress-status').innerText(), /Notes, highlights and chats stay/);
+  await page.locator('.today-progress-panel').waitFor();
   await reset.click();
   assert.equal(nativeDialogs, 0, 'the reset must not use a browser confirm');
-  await page.locator('#study-progress-status').getByText('Study progress was reset.').waitFor();
+  await page.waitForFunction(() => document.querySelector('.toast-message')?.textContent === 'Study progress was reset.');
+  assert.equal(await page.locator('#settings-dialog[open]').count(), 0);
+  assert.equal(await page.locator('.today-progress-panel').count(), 0, 'the Today page must drop the cleared progress');
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.study-progress.v1')));
   assert.equal(stored.attempts, 0);
   assert.deepEqual(stored.subjects, {});

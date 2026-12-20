@@ -1257,7 +1257,7 @@ export function mountTurbo(root, {
     const mode = needsModel(currentAgent) ? provider() : LOCAL;
     const calculation = currentAgent === 'general' && mode === LOCAL && !activeThread?.private ? answerTurboCalculation(text) : null;
     const instant = !calculation && currentAgent === 'general' && !activeThread?.private ? instantText(instantPreview(text).answer) : '';
-    const help = currentAgent === 'general' && !activeThread?.private ? helpAnswer(text) ?? highlightRecallAnswer(text) ?? noteQuizChatAnswer(text) ?? highlightQuizChatAnswer(text) : null;
+    const help = currentAgent === 'general' && !activeThread?.private ? helpAnswer(text, { standalone: true }) ?? highlightRecallAnswer(text) ?? noteQuizChatAnswer(text) ?? highlightQuizChatAnswer(text) : null;
     const localAssistant = help ?? (currentAgent === 'general' && mode === LOCAL && !activeThread?.private && calculation === null
       ? memoryCommandAnswer(text) ?? recallAnswer(text) ?? reviewChatAnswer(text) ?? explainMistakeChatAnswer(text) ??
         noteSearchAnswer(text) ?? studyReportAnswer(text) ?? studyCoachAnswer(text) : null);
