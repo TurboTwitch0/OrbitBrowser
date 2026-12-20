@@ -140,6 +140,46 @@ try {
   assert.deepEqual(posts, []);
   assert.deepEqual(errors, []);
   console.log('Verified screenshot OCR, file selection and private draft cleanup.');
+
+  // A new, disposable profile on the loopback preview keeps quota pressure
+  // separate from the offline and model-cache checks. Never fill user storage.
+  const notes = await browser.newPage({ serviceWorkers: 'block' });
+  notes.on('pageerror', error => errors.push(error.message));
+  await notes.goto(origin);
+  assert.equal(new URL(notes.url()).origin, origin);
+  await notes.getByRole('button', { name: 'New note', exact: true }).click();
+  await notes.locator('#note-title').fill('Quota check');
+  await notes.locator('#note-body').fill('Last saved version');
+  await notes.getByRole('button', { name: 'Create note', exact: true }).click();
+  const body = notes.getByRole('textbox', { name: 'Note text' });
+  await body.waitFor();
+  await notes.evaluate(() => {
+    for (const size of [128 * 1024, 4096]) {
+      const block = 'x'.repeat(size);
+      try {
+        for (let i = 0; i < 80; i++) localStorage.setItem('quota-test-' + size + '-' + i, block);
+        throw new Error('The test reached its storage safety limit.');
+      } catch (error) {
+        if (error.name !== 'QuotaExceededError') throw error;
+      }
+    }
+  });
+  const savedBody = () => notes.evaluate(() => JSON.parse(localStorage.getItem('orbit.answer-notes.v1'))[0].text);
+  const status = notes.locator('.orbit-answer-note [role=status]');
+  await body.fill('Edit '.repeat(2000));
+  await body.blur();
+  await status.filter({ hasText: 'only available for this session' }).waitFor();
+  assert.equal(await savedBody(), 'Last saved version');
+  await notes.evaluate(() => {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('quota-test-')) localStorage.removeItem(key);
+  });
+  await body.fill('Saved after making space');
+  await body.blur();
+  await status.filter({ hasText: 'Saved on this device' }).waitFor();
+  assert.equal(await savedBody(), 'Saved after making space');
+  assert.deepEqual(errors, []);
+  await notes.close();
+  console.log('Verified note safety and recovery at the actual localStorage quota.');
 } finally {
   await browser?.close();
   await server.close();
