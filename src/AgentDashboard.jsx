@@ -624,7 +624,7 @@ export function AgentDashboard({
           <button type="button" onClick={exportChat} disabled={Boolean(request)}>Export chat</button>
           <button type="button" onClick={clearChat} disabled={Boolean(request)}>Clear chat</button>
         </>}
-        {hasSession && <button type="button" onClick={onReopen}>Resume browser</button>}
+        {hasSession && <button type="button" data-resume-browser onClick={onReopen}>Resume browser</button>}
         <button type="button" onClick={() => { anchor.current = position(); onWorkspace(); }}>Workspaces</button>
       </div>
     </header>

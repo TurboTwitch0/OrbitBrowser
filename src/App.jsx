@@ -9,6 +9,10 @@ import { getReaderPage } from './online.js';
 // The AI dashboard is not needed for the first screen. Keep it in its own
 // chunk until an explicit request or a search needs it.
 const AgentDashboard = lazy(() => import('./AgentDashboard.jsx').then(module => ({ default: module.AgentDashboard })));
+// Two toolbars, an input and a readable transcript cannot fit in half a
+// landscape phone screen. Keep both sessions and show one at a time.
+const singlePaneQuery = '(max-width: 740px) and (max-height: 600px)';
+const chatRoutes = new Set(['#turbo-ai', '#turboagents', '#turbo-search', '#orbit-dashboard']);
 
 class DashboardBoundary extends React.Component {
   state = { failed: false };
@@ -47,19 +51,28 @@ export function App({ workspace, bridge, split, legacy }) {
   const [resuming, setResuming] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [stacked, setStacked] = useState(() => matchMedia('(max-width: 740px)').matches);
+  const [singlePane, setSinglePane] = useState(() => matchMedia(singlePaneQuery).matches);
   const outer = useRef(split);
   const dashboardFailed = useRef(false);
   useLayoutEffect(() => {
     legacy.hidden = dashboard;
+    split.dataset.single = String(singlePane);
+    const primary = split.querySelector('.orbit-split-primary');
+    primary.inert = singlePane && dock.visible;
     split.dataset.dock = String(dock.visible);
     split.dataset.left = String(dock.left);
     split.dataset.dragging = String(dragging);
     split.dataset.resuming = String(resuming);
     split.style.setProperty('--orbit-dock-size', (dock.expanded ? 66 : dock.width) + '%');
-  }, [dashboard, dock.visible, dock.left, dock.expanded, dock.width, dragging, resuming, split, legacy]);
+  }, [dashboard, dock.visible, dock.left, dock.expanded, dock.width, dragging, resuming, split, legacy, singlePane]);
   const pointer = useRef(null);
   const dashboardRef = useRef(null);
   const hasSession = Boolean(dock.tabs.length && !dock.visible);
+  useLayoutEffect(() => {
+    if (singlePane && dock.visible && !split.querySelector('.orbit-split-remote').contains(document.activeElement)) {
+      split.querySelector('.orbit-remote-return')?.focus({ preventScroll: true });
+    }
+  }, [singlePane, dock.visible, split]);
 
   // A history entry keeps its view in memory until the dock is saved or copied.
   function withViews(state) {
@@ -89,6 +102,16 @@ export function App({ workspace, bridge, split, legacy }) {
     dockRef.current = next;
     renderDock(next);
   }, []);
+
+  const pauseBrowser = useCallback(() => {
+    if (!dockRef.current.visible) return;
+    // Resume only the source here. Restoring an older workspace checkpoint
+    // would overwrite the chat the user just selected.
+    checkpoint.current = null;
+    save(RESUME_STORAGE, null);
+    keepFrame(Boolean(split.querySelector('.orbit-remote-frame[data-loaded=true]')));
+    setDock(current => ({ ...current, visible: false }));
+  }, [setDock, split]);
 
   function sources() {
     const current = dockRef.current;
@@ -205,6 +228,7 @@ export function App({ workspace, bridge, split, legacy }) {
   }
 
   function showDashboard(workflow) {
+    if (singlePane) pauseBrowser();
     // Keep the dashboard in the history, so Back closes it instead of leaving Orbit.
     if (location.hash.toLowerCase() !== '#orbit-dashboard') history.pushState(null, '', location.pathname + location.search + '#orbit-dashboard');
     setDashboard(true);
@@ -303,10 +327,25 @@ export function App({ workspace, bridge, split, legacy }) {
     return () => breakpoint.removeEventListener('change', update);
   }, []);
   useLayoutEffect(() => {
-    const onHash = () => setDashboard(location.hash.toLowerCase() === '#orbit-dashboard');
+    const compact = matchMedia(singlePaneQuery);
+    const onResize = () => {
+      // A virtual keyboard may shrink a split view mid-sentence.
+      if (compact.matches && split.querySelector('.orbit-split-primary').contains(document.activeElement)) pauseBrowser();
+      setSinglePane(compact.matches);
+    };
+    const onHash = () => {
+      const hash = location.hash.toLowerCase();
+      if (compact.matches && chatRoutes.has(hash)) pauseBrowser();
+      setDashboard(hash === '#orbit-dashboard');
+    };
+    if (compact.matches && chatRoutes.has(location.hash.toLowerCase())) pauseBrowser();
+    compact.addEventListener('change', onResize);
     window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, []);
+    return () => {
+      compact.removeEventListener('change', onResize);
+      window.removeEventListener('hashchange', onHash);
+    };
+  }, [pauseBrowser, split, setDashboard]);
 
   function resize(width) {
     setDock(current => ({ ...current, width: Math.max(28, Math.min(66, width)), expanded: false }));
@@ -342,6 +381,14 @@ export function App({ workspace, bridge, split, legacy }) {
   }
 
   function close() {
+    if (singlePane) {
+      pauseBrowser();
+      requestAnimationFrame(() => {
+        const resume = split.querySelector(dashboard ? '#orbit-dashboard [data-resume-browser]' : '.orbit-return-source');
+        resume?.focus({ preventScroll: true });
+      });
+      return;
+    }
     const place = { activeId: dockRef.current.activeId, dashboard, workspace: workspace.capture(),
       conversation: dashboard ? dashboardRef.current?.position() : undefined };
     checkpoint.current = place;
@@ -384,20 +431,14 @@ export function App({ workspace, bridge, split, legacy }) {
       <div className="orbit-divider" role="separator" aria-label="Resize browser pane" aria-orientation={stacked ? 'horizontal' : 'vertical'} aria-controls="orbit-remote-view" aria-valuemin={28} aria-valuemax={66} aria-valuenow={Math.round(dock.expanded ? 66 : dock.width)} tabIndex={dock.visible ? 0 : -1} aria-hidden={!dock.visible}
         onKeyDown={dividerKey} onPointerDown={event => { if (event.button !== 0) return; pointer.current = event.pointerId; event.currentTarget.setPointerCapture(event.pointerId); setDragging(true); }} onPointerMove={moveDivider} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} />
       <div className="orbit-split-remote" aria-hidden={!dock.visible} inert={!dock.visible}>
-        {(dock.visible || retained && dock.tabs.length > 0) && <RemoteView dock={dock} readerRequest={readerRequest} onSelect={selectSource} restorePage={restorePage}
+        {(dock.visible || retained && dock.tabs.length > 0) && <RemoteView dock={dock} singlePane={singlePane} readerRequest={readerRequest} onSelect={selectSource} restorePage={restorePage}
           passage={passage} onLocated={() => setPassage(null)}
           onAskPage={selection => {
             const current = snapshot().page;
             if (!current) return;
             showDashboard('auto');
             callDashboard('attachPage', current, selection);
-            if (stacked) {
-              // Keep the tab and its scroll position. Give the question and
-              // keyboard the whole phone screen until the user resumes reading.
-              checkpoint.current = null;
-              save(RESUME_STORAGE, null);
-              setDock(state => ({ ...state, visible: false }));
-            }
+            if (stacked) pauseBrowser();
           }}
           onRemove={id => {
             pages.current.delete(id);

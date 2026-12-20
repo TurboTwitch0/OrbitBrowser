@@ -249,6 +249,27 @@
   .orbit-agent-welcome { padding-top: 8px; }
   .orbit-agent-form textarea { font-size: 16px; }
 }
+.orbit-split[data-single="true"] { transition: none; }
+.orbit-split[data-single="true"][data-dock="true"] {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.orbit-split[data-single="true"][data-dock="true"] .orbit-split-primary {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.orbit-split[data-single="true"][data-dock="true"] .orbit-split-remote { grid-area: 1 / 1; }
+.orbit-split[data-single="true"] .orbit-divider { display: none; }
+.orbit-split[data-single="true"] .orbit-return-source,
+.orbit-split-primary:has(.turbo-scroll) .orbit-return-source {
+  inset: auto auto 0 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  height: 25px;
+  padding: 0 12px;
+  font-size: 11px;
+  color: var(--accent, #ffab86);
+  background: #221d2c;
+}
 @media (prefers-reduced-motion: reduce) {
   .orbit-split, .orbit-agent-examples button { transition: none; }
 }

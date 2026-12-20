@@ -1375,6 +1375,16 @@ app.addEventListener('submit', event => {
 
 document.addEventListener('keydown', event => {
   if (event.defaultPrevented || event.isComposing) return;
+  if (app.closest('[inert]')) {
+    // On short phones the source address is the only visible address bar.
+    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      const address = document.querySelector('.orbit-remote-address input');
+      address?.focus();
+      address?.select();
+    }
+    return;
+  }
   if (app.hidden) {
     if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'k') {
       event.preventDefault();

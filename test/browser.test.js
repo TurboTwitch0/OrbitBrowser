@@ -2805,6 +2805,78 @@ test('a late saved-reading match opens the exact passage offline even over an ex
   assert.equal(calls.length, 1);
 });
 
+test('short phones can switch between a saved passage and chat without hiding the answer or losing a draft', async t => {
+  const { page, button, calls, enter } = await launch(t, '/', { viewport: { width: 568, height: 320 }, hasTouch: true });
+  await page.evaluate(() => {
+    const paragraphs = Array.from({ length: 78 }, (_, i) => i === 73
+      ? 'Sapphire telescope by the apple trees.' : 'Chapter ' + i + '. ' + 'The garden guide. '.repeat(29));
+    localStorage.setItem('orbit.saved-readings.v1', JSON.stringify([{
+      url: 'https://example.org/guide', title: 'Garden guide', paragraphs,
+    }]));
+  });
+  await page.locator('#command-input').fill('sapphire telescope');
+  await page.getByRole('option', { name: /Garden guide.*Saved reading/ }).click();
+  const reader = page.locator('.orbit-remote-reader');
+  await page.waitForFunction(() => document.querySelector('.orbit-remote-reader')?.scrollTop > 100);
+  const offset = await reader.evaluate(el => el.scrollTop);
+  const article = await reader.boundingBox();
+  assert.ok(article.height > 140);
+  const progress = await page.getByRole('progressbar', { name: 'Reading progress' }).boundingBox();
+  assert.ok(Math.abs(progress.y - article.y) <= 1, 'progress must stay at the edge instead of crossing text');
+  assert.equal(await page.locator('.orbit-split-primary').evaluate(el => el.inert), true);
+  await page.keyboard.press('Control+k');
+  assert.ok(await page.getByRole('textbox', { name: 'Source address' }).evaluate(el => el === document.activeElement));
+  await page.goto(origin + '/#turbo-ai');
+  await enter('#turbo-input', 'What is 21 × 2?');
+  const answer = page.locator('.turbo-message[data-role=assistant] p').first();
+  await answer.filter({ hasText: '42' }).waitFor();
+  await page.waitForFunction(() => {
+    const pane = document.querySelector('.turbo-scroll')?.getBoundingClientRect();
+    const text = document.querySelector('.turbo-message[data-role=assistant] p')?.getBoundingClientRect();
+    return text && pane && text.y >= pane.y && text.bottom <= pane.bottom + 1;
+  });
+  const draft = page.locator('#turbo-input');
+  await draft.fill('My unsent question');
+  const resume = button('Resume browser');
+  assert.ok((await resume.boundingBox()).y >= (await draft.boundingBox()).y + (await draft.boundingBox()).height);
+  await resume.click();
+  await page.waitForFunction(top => Math.abs((document.querySelector('.orbit-remote-reader')?.scrollTop ?? 0) - top) < 2, offset);
+  await button('Back to workspace').click();
+  await page.waitForFunction(() => document.activeElement?.classList.contains('orbit-return-source'));
+  assert.equal(await draft.inputValue(), 'My unsent question');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await resume.click();
+  await button('Swap panes').waitFor();
+  await draft.focus();
+  await page.setViewportSize({ width: 390, height: 370 });
+  await resume.waitFor();
+  assert.equal(await draft.inputValue(), 'My unsent question');
+  assert.ok(await draft.evaluate(el => el === document.activeElement));
+  assert.equal(calls.length, 0);
+});
+
+test('compact Reader can hand a blocked page to the dashboard and return to the same source', async t => {
+  const { page, button, enter, calls } = await launch(t, '/', { viewport: { width: 320, height: 568 }, hasTouch: true });
+  await enter('#hero-search-input', 'example.com');
+  const back = button('Back to workspace');
+  await back.waitFor();
+  const header = page.locator('.orbit-remote-header');
+  assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await button('Summarize with Turbo AI').click();
+  await page.locator('.or-kind-digest').waitFor();
+  assert.match(await page.locator('.or-kind-digest').innerText(), /the atmosphere/);
+  await button('Resume browser').click();
+  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-reader').waitFor();
+  const beforeResume = calls.length;
+  await back.click();
+  await page.waitForFunction(() => document.activeElement?.hasAttribute('data-resume-browser'));
+  assert.ok(await page.locator('.or-kind-digest').isVisible());
+  await button('Resume browser').click();
+  await page.locator('.orbit-remote-reader').waitFor();
+  assert.equal(calls.length, beforeResume, 'resuming Reader should reuse the loaded page');
+});
+
 test('a failed panel download leaves the workspace and open editor usable', async t => {
   const { page, button } = await launch(t);
   await button('New note').click();

@@ -442,7 +442,7 @@ function SourceTabs({ tabs, activeId, onSelect, onRemove, onDuplicate, onPin }) 
 
 export function RemoteView({
   dock, onSelect, onRemove, onNavigate, onBack, onForward, onSwap, onExpand, onClose, onSummarize, onPage, restorePage,
-  passage, onLocated, onAskPage, onDuplicate, onPin, readerRequest
+  passage, onLocated, onAskPage, onDuplicate, onPin, readerRequest, singlePane
 }) {
   const tab = dock.tabs.find(tab => tab.id === dock.activeId);
   const entry = currentSource(tab);
@@ -461,9 +461,13 @@ export function RemoteView({
     <header className="orbit-remote-header">
       <span className="orbit-remote-name"><Icon name="globe" /> Source browser</span>
       <div className="orbit-remote-layout" role="group" aria-label="Browser pane layout">
-        <Control label="Swap panes" onClick={onSwap}><span className="orbit-remote-swap" aria-hidden="true">⇆</span></Control>
-        <Control label={dock.expanded ? 'Restore split view' : 'Expand browser'} iconName={dock.expanded ? 'canvas' : 'diagonal'} onClick={onExpand} />
-        <Control label="Close browser" iconName="close" onClick={onClose} />
+        {singlePane ? <button className="orbit-remote-return" type="button" onClick={onClose}>
+          <Icon name="left" /> Back to workspace
+        </button> : <>
+          <Control label="Swap panes" onClick={onSwap}><span className="orbit-remote-swap" aria-hidden="true">⇆</span></Control>
+          <Control label={dock.expanded ? 'Restore split view' : 'Expand browser'} iconName={dock.expanded ? 'canvas' : 'diagonal'} onClick={onExpand} />
+          <Control label="Close browser" iconName="close" onClick={onClose} />
+        </>}
       </div>
     </header>
     <SourceTabs tabs={dock.tabs} activeId={dock.activeId} onSelect={onSelect} onRemove={onRemove} onDuplicate={onDuplicate} onPin={onPin} />
