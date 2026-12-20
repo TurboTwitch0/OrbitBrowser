@@ -65,6 +65,26 @@ test('study week uses saved daily answers and compares with the week before', t 
   assert.ok(followUps(answer).length <= 3);
 });
 
+test('weekly subject results come only from the report window', t => {
+  useStorage(t);
+  clearStudyProgress();
+  const lastMonth = new Date(2026, 10, 12, 12, 0, 0);
+  for (let index = 0; index < 5; index += 1) {
+    recordAttempt({ subject: 'Biology', question: 'Fill in the blank · Cells need ____.', answer: 'glucose', correct: true, now: lastMonth });
+  }
+  recordAttempt({ subject: 'Chemistry', question: 'Fill in the blank · A catalyst lowers ____ energy.', answer: 'activation', correct: false, now });
+  const week = studyWeek(now);
+  assert.equal(week.attempts, 1);
+  assert.equal(week.best.subject, 'Chemistry');
+  assert.equal(week.best.attempts, 1);
+  assert.equal(week.best.accuracy, 0);
+  assert.equal(week.focus.subject, 'Chemistry');
+  assert.equal(studyWeek(now, { range: 'last' }).best, null);
+  const answer = studyReportAnswer('How was my study week?', { now });
+  assert.match(answer.text, /Strongest subject: Chemistry/);
+  assert.doesNotMatch(answer.text, /Biology/);
+});
+
 test('study report is honest when a week has no saved answers', t => {
   useStorage(t);
   clearStudyProgress();

@@ -73,11 +73,22 @@ function sanitize(raw) {
         ...(cleanSource(item.source) ? { source: cleanSource(item.source) } : {}),
       };
     }
+    // Per-subject daily totals keep weekly reports inside the report window.
+    const bucketDaily = {};
+    const storedDaily = bucket.daily && typeof bucket.daily === 'object' ? bucket.daily : {};
+    for (const [day, row] of Object.entries(storedDaily).slice(0, 400)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !row || typeof row !== 'object') continue;
+      const attempts = Number.isFinite(row.attempts) && row.attempts > 0 ? Math.min(Math.floor(row.attempts), 1e6) : 0;
+      if (!attempts) continue;
+      const correct = Number.isFinite(row.correct) ? Math.min(Math.max(Math.floor(row.correct), 0), attempts) : 0;
+      bucketDaily[day] = { attempts, correct };
+    }
     state.subjects[key] = {
       subject: clean(bucket.subject, 120) || key,
       attempts: Number.isFinite(bucket.attempts) && bucket.attempts > 0 ? Math.min(Math.floor(bucket.attempts), 1e8) : 0,
       correct: Number.isFinite(bucket.correct) && bucket.correct > 0 ? Math.min(Math.floor(bucket.correct), 1e8) : 0,
       updated: Number.isFinite(bucket.updated) ? bucket.updated : 0,
+      daily: bucketDaily,
       questions,
     };
   }
@@ -123,7 +134,7 @@ export function recordAttempt({ subject, question, answer, correct, sourceId, so
   if (!q || !a) return null;
   const state = structuredClone(loadStudyProgress());
   const key = subjectKey(subject);
-  const bucket = state.subjects[key] || { subject: clean(subject, 120) || 'General', attempts: 0, correct: 0, updated: 0, questions: {} };
+  const bucket = state.subjects[key] || { subject: clean(subject, 120) || 'General', attempts: 0, correct: 0, updated: 0, daily: {}, questions: {} };
   const id = hash(q);
   const previous = bucket.questions[id] || { question: q, answer: a, attempts: 0, correct: 0, wrong: 0, interval: 0, streak: 0, due: 0, lastSeen: 0 };
   const time = (now instanceof Date ? now : new Date(now)).getTime();
@@ -140,10 +151,14 @@ export function recordAttempt({ subject, question, answer, correct, sourceId, so
   bucket.attempts += 1;
   if (passed) bucket.correct += 1;
   bucket.updated = time;
+  const keyDay = dayKey(now);
+  const bucketDaily = bucket.daily && typeof bucket.daily === 'object' ? bucket.daily : {};
+  const subjectDay = bucketDaily[keyDay] || { attempts: 0, correct: 0 };
+  bucketDaily[keyDay] = { attempts: subjectDay.attempts + 1, correct: subjectDay.correct + (passed ? 1 : 0) };
+  bucket.daily = Object.fromEntries(Object.keys(bucketDaily).sort().slice(-400).map(day => [day, bucketDaily[day]]));
   state.subjects[key] = bucket;
   state.attempts += 1;
   if (passed) state.correct += 1;
-  const keyDay = dayKey(now);
   if (!state.days.includes(keyDay)) state.days = [...state.days, keyDay].sort().slice(-400);
   const day = state.daily[keyDay] || { attempts: 0, correct: 0 };
   state.daily[keyDay] = { attempts: day.attempts + 1, correct: day.correct + (passed ? 1 : 0) };
@@ -158,9 +173,15 @@ export function subjectProgress(subject) {
   return state.subjects[subjectKey(subject)] || { subject: clean(subject, 120) || 'General', attempts: 0, correct: 0, updated: 0, questions: {} };
 }
 
+// A question is currently missed only while its latest attempt is wrong.
+// A later correct answer sets streak above zero and clears the weak status.
+export function isWeakItem(item) {
+  return Boolean(item) && item.attempts > 0 && (item.streak || 0) === 0;
+}
+
 export function weakFromBucket(bucket, limit = 6) {
   if (!bucket?.questions) return [];
-  return Object.values(bucket.questions).filter(item => item.wrong > 0)
+  return Object.values(bucket.questions).filter(isWeakItem)
     .sort((a, b) => b.wrong - a.wrong || b.attempts - a.attempts || b.lastSeen - a.lastSeen).slice(0, limit);
 }
 
@@ -186,7 +207,7 @@ export function prioritizeCards(cards, subject, now = new Date()) {
   if (!bucket.attempts) return [...cards];
   return cards.map((card, index) => {
     const item = bucket.questions[hash(card.question)];
-    const score = item ? (item.due <= time ? 3 : 0) + (item.wrong > 0 ? 2 : 0) + Math.max(0, 1 - (time - item.lastSeen) / (30 * DAY)) : 0;
+    const score = item ? (item.due <= time ? 3 : 0) + (isWeakItem(item) ? 2 : 0) + Math.max(0, 1 - (time - item.lastSeen) / (30 * DAY)) : 0;
     return { card, index, score };
   }).sort((a, b) => b.score - a.score || a.index - b.index).map(row => row.card);
 }
@@ -214,7 +235,7 @@ export function studySummary(now = new Date()) {
     let weak = 0;
     let due = 0;
     for (const item of Object.values(bucket.questions)) {
-      if (item.wrong > 0) weak += 1;
+      if (isWeakItem(item)) weak += 1;
       if (item.attempts > 0 && item.due <= time) due += 1;
     }
     weakCandidates.push(...weakFromBucket(bucket, 6));

@@ -572,6 +572,7 @@ export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, ope
     const direction = directions[event.key];
     if (direction && marker && event.altKey && !search) {
       event.preventDefault();
+      recordHistory();
       setMarkerPosition(marker, marker.x + direction[0] * 16, marker.y + direction[1] * 16);
       persist(marker);
     } else if (direction && event.target === viewport) {

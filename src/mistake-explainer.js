@@ -1,4 +1,4 @@
-import { loadStudyProgress } from './study-progress.js';
+import { isWeakItem, loadStudyProgress } from './study-progress.js';
 import { loadAnswerNotes } from './notes.js';
 import { fold } from './match.js';
 import { toQuestion } from './review-session.js';
@@ -111,7 +111,7 @@ function emptyAnswer(topic) {
 export function explainMistake(text, { limit = 3 } = {}) {
   const request = mistakeRequest(text);
   if (!request) return null;
-  const rows = missedRows().filter(row => row.wrong > 0);
+  const rows = missedRows().filter(isWeakItem);
   if (!request.topic && !rows.length) return emptyAnswer('');
   const chosen = rows.filter(row => matchesTopic(row, request.topic));
   if (!chosen.length) return emptyAnswer(request.topic);

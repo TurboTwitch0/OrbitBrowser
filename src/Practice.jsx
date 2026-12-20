@@ -40,6 +40,7 @@ export function Practice({ cards, subject = 'General', onRead, onExit, startMult
   }
   const [progress, setProgress] = useState(() => roundProgress(round));
   const input = useRef(null);
+  const choiceList = useRef(null);
   const choiceActions = useRef(null);
   const card = round[index];
   const choiceMode = Boolean(card && multiple && card.choices?.length >= 3);
@@ -57,22 +58,31 @@ export function Practice({ cards, subject = 'General', onRead, onExit, startMult
       sourceId: card.sourceId, source: card.source, target: card.target });
     setProgress(roundProgress(round));
   }
+  function focusFirst(nextIndex) {
+    if (multiple && round[nextIndex]?.choices?.length >= 3) choiceList.current?.querySelector('button')?.focus({ preventScroll: true });
+    else input.current?.focus({ preventScroll: true });
+  }
   function advance() {
     setChecked(null);
     setAnswer('');
     setHint(false);
-    if (index + 1 < round.length) requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
-    setIndex(i => i + 1);
+    const nextIndex = index + 1;
+    if (nextIndex < round.length) requestAnimationFrame(() => focusFirst(nextIndex));
+    setIndex(nextIndex);
   }
   function restart() {
     setReviewing(Boolean(missed.length));
-    setRound(multipleChoice(missed.length ? missed : cards));
+    const next = multipleChoice(missed.length ? missed : cards);
+    setRound(next);
     setIndex(0);
     setMissed([]);
     setChecked(null);
     setAnswer('');
     setHint(false);
-    requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => {
+      if (multiple && next[0]?.choices?.length >= 3) choiceList.current?.querySelector('button')?.focus({ preventScroll: true });
+      else input.current?.focus({ preventScroll: true });
+    });
   }
   const savedLine = progress.attempts > 0
     ? 'Saved on this device · ' + Math.round(100 * progress.correct / progress.attempts) + '% correct across ' + progress.attempts + (progress.attempts === 1 ? ' answer' : ' answers')
@@ -109,7 +119,7 @@ export function Practice({ cards, subject = 'General', onRead, onExit, startMult
     <progress aria-label="Quiz progress" max={round.length} value={index + Number(checked !== null)} />
     <p className="or-drill-question" aria-live="polite">{card.before}
       <strong>{checked === null ? '____' : card.missing}</strong>{card.after}</p>
-    {useChoices ? <div className="or-drill-choices" role="group" aria-label="Answer choices">
+    {useChoices ? <div className="or-drill-choices" role="group" aria-label="Answer choices" ref={choiceList}>
       {card.choices.map(option => <button type="button" key={option} disabled={checked !== null}
         data-choice={option} data-picked={checked !== null && normalize(answer) === normalize(option) ? 'true' : undefined}
         data-correct={checked !== null ? String(normalize(option) === normalize(card.missing)) : undefined}

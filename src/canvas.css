@@ -1,5 +1,6 @@
 .atlas {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100%;
   min-height: 430px;
@@ -18,6 +19,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 17px clamp(15px, 3vw, 32px);
   border-bottom: 1px solid #ffffff16;
@@ -30,7 +32,7 @@
 .atlas-heading { display: flex; align-items: baseline; gap: 14px; }
 .atlas-heading h2 { margin: 0; font-size: 24px; font-weight: 620; letter-spacing: -.065em; }
 .atlas-heading span { color: #a7a9bd; font-size: 12px; white-space: nowrap; }
-.atlas-toolbar-actions, .atlas-control-actions { display: flex; align-items: center; gap: 8px; }
+.atlas-toolbar-actions, .atlas-control-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 
 .atlas-search {
   display: flex;
@@ -241,7 +243,7 @@
 .atlas-empty p { margin: 6px 0 16px; color: #b4b3c7; font-size: 12px; }
 .atlas-empty button { padding: 8px 13px; color: #f8ddcf; background: #432d38; font-size: 12px; }
 
-.atlas-controls { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 9px clamp(15px, 3vw, 32px); border-top: 1px solid #ffffff17; background: linear-gradient(100deg, #1c1c2c, #222034); z-index: 1; }
+.atlas-controls { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 9px clamp(15px, 3vw, 32px); border-top: 1px solid #ffffff17; background: linear-gradient(100deg, #1c1c2c, #222034); z-index: 1; }
 .atlas-control-copy { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 10px; }
 .atlas-controls p { margin: 0; color: #a7a7bb; font-size: 11px; }
 .atlas-controls p[data-atlas-notice] { color: #a4e3d1; }
@@ -266,10 +268,13 @@
 
 @media (max-width: 415px) {
   .atlas-toolbar { gap: 8px; padding-block: 10px; }
-  .atlas-toolbar-actions { flex-direction: column; align-items: flex-end; gap: 5px; }
+  .atlas-toolbar-actions { flex: 1 1 150px; flex-direction: column; align-items: flex-end; gap: 5px; }
   .atlas-search { width: 100%; }
   .atlas-search input { padding-block: 7px; }
   .atlas-reset span { display: none; }
+  .atlas-controls { padding-block: 8px; }
+  .atlas-control-copy, .atlas-control-actions { flex: 1 1 100%; }
+  .atlas-control-actions { justify-content: flex-start; }
 }
 
 @media (prefers-reduced-motion: reduce) {

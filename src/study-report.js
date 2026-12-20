@@ -1,4 +1,4 @@
-import { loadStudyProgress, reviewForecast, studySummary } from './study-progress.js';
+import { isWeakItem, loadStudyProgress, reviewForecast, studySummary } from './study-progress.js';
 
 // Weekly study report built only from saved local quiz results. It compares
 // this week with the week before. It never invents activity.
@@ -39,6 +39,29 @@ function weekWindow(daily, now, endOffset) {
   return { days, attempts, correct, accuracy: accuracyOf(attempts, correct), activeDays: days.filter(day => day.attempts > 0).length };
 }
 
+// Only the days inside the requested window count toward a subject's totals.
+function subjectWindow(state, windowResult) {
+  const keys = new Set(windowResult.days.map(day => day.key));
+  const rows = [];
+  for (const bucket of Object.values(state.subjects)) {
+    const daily = bucket.daily && typeof bucket.daily === 'object' ? bucket.daily : {};
+    let attempts = 0;
+    let correct = 0;
+    for (const key of keys) {
+      const row = daily[key];
+      if (!row || typeof row !== 'object') continue;
+      const count = Number.isFinite(row.attempts) && row.attempts > 0 ? Math.floor(row.attempts) : 0;
+      if (!count) continue;
+      attempts += count;
+      correct += Number.isFinite(row.correct) ? Math.min(Math.max(Math.floor(row.correct), 0), count) : 0;
+    }
+    if (!attempts) continue;
+    rows.push({ subject: bucket.subject, attempts, correct, accuracy: accuracyOf(attempts, correct),
+      weak: Object.values(bucket.questions || {}).filter(isWeakItem).length });
+  }
+  return rows;
+}
+
 /** Real numbers for this week and the week before, from saved quiz answers. */
 export function studyWeek(now = new Date(), { range = 'week' } = {}) {
   const date = now instanceof Date ? now : new Date(now);
@@ -48,7 +71,7 @@ export function studyWeek(now = new Date(), { range = 'week' } = {}) {
   const current = weekWindow(daily, date, endOffset);
   const previous = weekWindow(daily, date, endOffset + 7);
   const summary = studySummary(date);
-  const subjects = summary.subjects.filter(row => row.attempts > 0);
+  const subjects = subjectWindow(state, current);
   const byAccuracy = [...subjects].sort((a, b) => b.accuracy - a.accuracy || b.attempts - a.attempts || a.subject.localeCompare(b.subject));
   const best = byAccuracy[0] || null;
   const focus = [...subjects].sort((a, b) => a.accuracy - b.accuracy || b.attempts - a.attempts || a.subject.localeCompare(b.subject))[0] || null;

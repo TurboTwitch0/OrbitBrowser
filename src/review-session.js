@@ -1,5 +1,6 @@
-import { loadStudyProgress } from './study-progress.js';
+import { isWeakItem, loadStudyProgress } from './study-progress.js';
 import { publicAddress } from './state.js';
+import { fold } from './match.js';
 
 // Start a quiz directly from saved quiz progress. This makes the study coach's
 // review plan actionable without another network search.
@@ -9,6 +10,7 @@ const DUE = /\b(?:due|scheduled|upcoming)\b/i;
 const MISSED = /\b(?:missed|wrong|incorrect|weak|tricky|hard)\b/i;
 const QUIZ_WORD = /\b(?:questions?|cards?|quiz|exam|test|practice)\b/i;
 const MULTIPLE = /\b(?:multiple[- ]choice|mcq|exam|practice test|mock test)\b/i;
+const SUBJECT = /^(?:please\s+)?(?:practice|review|retry|quiz me on)\s+(?:my\s+|the\s+)?(.{2,60}?)\s+(?:saved\s+)?(?:questions?|cards?|quiz)[?.!]*$/i;
 
 export function parseReviewRequest(text) {
   if (typeof text !== 'string' || text.length > 160) return null;
@@ -17,6 +19,8 @@ export function parseReviewRequest(text) {
   const multiple = MULTIPLE.test(value);
   if (DUE.test(value)) return { kind: 'due', multiple };
   if (MISSED.test(value)) return { kind: 'missed', multiple };
+  const subject = SUBJECT.exec(value);
+  if (subject) return { kind: 'subject', subject: subject[1].trim(), multiple };
   return null;
 }
 
@@ -61,22 +65,40 @@ function emptyAnswer(kind) {
   };
 }
 
+function emptySubjectAnswer(subject) {
+  return {
+    kind: 'local', label: 'Study', agent: 'study', private: true, sources: [],
+    heading: 'No saved questions for ' + subject,
+    text: 'No practice questions for “' + subject + '” are saved on this device yet. Ask “Quiz me on ' + subject + '” to start a new quiz.',
+  };
+}
+
 export function reviewSession(text, { now = new Date(), limit = 12 } = {}) {
   const request = parseReviewRequest(text);
   if (!request) return null;
   const time = (now instanceof Date ? now : new Date(now)).getTime();
   const rows = savedRows();
-  const chosen = request.kind === 'due'
-    ? rows.filter(item => item.attempts > 0 && item.due <= time)
-      .sort((a, b) => a.due - b.due || b.wrong - a.wrong || a.lastSeen - b.lastSeen)
-    : rows.filter(item => item.wrong > 0)
+  let chosen;
+  if (request.kind === 'subject') {
+    const wanted = fold(String(request.subject || ''));
+    chosen = rows.filter(item => {
+      const name = fold(String(item.subject || ''));
+      return name === wanted || name.includes(wanted) || wanted.includes(name);
+    }).sort((a, b) => Number(b.due <= time) - Number(a.due <= time) || Number(isWeakItem(b)) - Number(isWeakItem(a)) ||
+      b.wrong - a.wrong || b.lastSeen - a.lastSeen);
+  } else if (request.kind === 'due') {
+    chosen = rows.filter(item => item.attempts > 0 && item.due <= time)
+      .sort((a, b) => a.due - b.due || b.wrong - a.wrong || a.lastSeen - b.lastSeen);
+  } else {
+    chosen = rows.filter(isWeakItem)
       .sort((a, b) => b.wrong - a.wrong || b.lastSeen - a.lastSeen);
+  }
   const questions = chosen.slice(0, limit).map(toQuestion).filter(Boolean);
-  if (!questions.length) return emptyAnswer(request.kind);
+  if (!questions.length) return request.kind === 'subject' ? emptySubjectAnswer(request.subject) : emptyAnswer(request.kind);
   const subjects = [...new Set(questions.map(question => question.subject).filter(Boolean))];
-  const subject = subjects.length === 1 ? subjects[0] : request.kind === 'due' ? 'Due review' : 'Missed questions';
+  const subject = subjects.length === 1 ? subjects[0] : request.kind === 'due' ? 'Due review' : request.kind === 'subject' ? request.subject : 'Missed questions';
   const sources = uniqueSources(questions);
-  const label = request.kind === 'due' ? 'due for review' : 'missed earlier';
+  const label = request.kind === 'due' ? 'due for review' : request.kind === 'subject' ? 'to practice' : 'missed earlier';
   return {
     kind: 'study', agent: 'study', label: 'Study', private: true, quiet: true,
     heading: 'Review session', sources, review: { kind: request.kind, count: questions.length },

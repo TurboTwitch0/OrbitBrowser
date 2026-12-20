@@ -403,7 +403,7 @@ function studyHubPanels(overview, savedReadings, savedHighlights, savedNotes = [
       '<div class="today-subject-foot"><span>' + row.accuracy + '%</span>' +
       (row.due ? '<em class="today-subject-tag is-due">' + row.due + ' due</em>' : '') +
       (row.weak ? '<em class="today-subject-tag is-weak">' + row.weak + ' missed</em>' : '') +
-      '<button type="button" class="today-subject-practice" data-ask="' + escape('Quiz me on ' + row.subject) + '" data-ask-workflow="study" aria-label="' +
+      '<button type="button" class="today-subject-practice" data-ask="' + escape('Practice my ' + row.subject + ' questions') + '" data-ask-workflow="study" aria-label="' +
       escape('Practice ' + row.subject) + '">Practice' + icon('right', 11) + '</button></div></li>').join('') + '</ul>'
       : '<p class="today-weak-empty">No quiz results yet. Ask “Quiz me on …” in Ask Turbo AI to start your first subject.</p>') + '</section>';
   const reviewRow = (when, count, subjectNames, kind, question) => '<li class="today-review-row' + (kind ? ' is-' + kind : '') + '">' +
@@ -453,7 +453,7 @@ function todayInsight(space) {
   const notePanel = overview.notes.length ? '<section class="today-panel" aria-labelledby="today-notes-title">' +
     '<h3 id="today-notes-title">Recent notes</h3><ul class="today-note-list">' +
     overview.notes.map(note => '<li><button type="button" data-tab="' + escape(note.id) + '" data-tab-space="' + escape(note.spaceId) + '">' +
-      icon('note', 15) + '<span><strong>' + escape(note.title) + '</strong><small>' + escape(note.category === 'canvas-card' ? 'Canvas item' : 'Saved note') + '</small></span></button></li>').join('') +
+      icon('note', 15) + '<span><strong>' + escape(note.title) + '</strong><small>' + escape(note.category === 'canvas-card' ? 'Canvas item' : note.category === 'answer-tab' ? 'Turbo AI answer' : 'Saved note') + '</small></span></button></li>').join('') +
     '</ul></section>' : '';
   const study = overview.study ? '<section class="today-panel today-progress-panel" aria-labelledby="today-study-title">' +
     '<h3 id="today-study-title">Study progress</h3><div class="today-study-stats">' +

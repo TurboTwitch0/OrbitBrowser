@@ -1073,6 +1073,61 @@ test('a paused Canvas restores its filter, scope and active space through a relo
   assert.match(await page.locator('.statusbar').innerText(), /Study space/);
 });
 
+test('a subject Practice button starts a saved quiz without a network lookup', async t => {
+  const { page, calls } = await launch(t);
+  await page.evaluate(() => {
+    const now = new Date();
+    const key = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+    const time = now.getTime();
+    localStorage.setItem('orbit.study-progress.v1', JSON.stringify({
+      version: 1, attempts: 1, correct: 1, days: [key], daily: { [key]: { attempts: 1, correct: 1 } },
+      subjects: { biology: { subject: 'Biology', attempts: 1, correct: 1, updated: time, daily: { [key]: { attempts: 1, correct: 1 } },
+        questions: { q1: { question: 'Fill in the blank · Cells need ____ to make energy.', answer: 'glucose', attempts: 1, correct: 1, wrong: 0,
+          interval: 1, streak: 1, due: time + 86400000, lastSeen: time } } } },
+    }));
+  });
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  await page.locator('[data-space="study"]').click();
+  await page.locator('.dashboard[data-today-space="study"]').waitFor();
+  await page.locator('.today-subject-practice[aria-label="Practice Biology"]').click();
+  const turn = page.locator('.orbit-agent-turn').last();
+  await turn.locator('.or-drill').waitFor();
+  assert.match(await turn.locator('.or-drill-question').innerText(), /Cells need ____ to make energy/);
+  assert.deepEqual(calls, []);
+});
+
+test('Canvas controls fit on a phone and keyboard moves can be undone', async t => {
+  const { page, button } = await launch(t, '/', { viewport: { width: 390, height: 700 } });
+  await button('Canvas').click();
+  await page.locator('.atlas').waitFor();
+  await page.locator('[data-canvas-card]').first().waitFor();
+  const fits = () => page.evaluate(() => {
+    const width = window.innerWidth;
+    const outside = [...document.querySelectorAll('.atlas-toolbar button, .atlas-controls button, .atlas-zoom output')]
+      .filter(el => { const box = el.getBoundingClientRect(); return box.width > 0 && (box.right > width + 0.5 || box.left < -0.5); })
+      .map(el => el.dataset.canvasZoom || el.dataset.canvasFilter || el.getAttribute('aria-label') || el.textContent.trim());
+    const atlas = document.querySelector('.atlas');
+    const workspace = document.querySelector('#workspace');
+    return { outside, atlas: atlas.scrollWidth - atlas.clientWidth, workspace: workspace.scrollWidth - workspace.clientWidth };
+  });
+  assert.deepEqual(await fits(), { outside: [], atlas: 0, workspace: 0 });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.waitForFunction(() => window.innerWidth === 320);
+  assert.deepEqual(await fits(), { outside: [], atlas: 0, workspace: 0 });
+
+  const card = page.locator('[data-canvas-card]').first();
+  await card.focus();
+  const position = () => page.locator('[data-canvas-card]').first().evaluate(el => el.style.left + ',' + el.style.top);
+  const before = await position();
+  await page.keyboard.press('Alt+ArrowRight');
+  assert.notEqual(await position(), before);
+  const undo = page.locator('[data-canvas-undo]');
+  assert.equal(await undo.isDisabled(), false);
+  await undo.click();
+  assert.equal(await position(), before);
+});
+
 test('journal title and contents are searchable without sending private metadata to a provider', async t => {
   const { page, enter, button, calls } = await launch(t);
   await enter('#hero-search-input', 'Little observations');
@@ -1860,6 +1915,12 @@ test('study notes offer a multiple-choice exam with real options and a typed fal
     assert.equal(await drill.locator('.or-drill-choices button[data-correct="true"]').count(), 1);
     assert.equal(await drill.locator('.or-drill-choices button[data-correct="true"]').isDisabled(), true);
     await drill.locator('.or-drill-actions button.or-primary').click();
+    if (!(await last.locator('.or-drill-complete').count())) {
+      await page.waitForFunction(() => {
+        const active = document.activeElement;
+        return active?.tagName === 'BUTTON' && Boolean(active.closest('.or-drill-choices'));
+      });
+    }
   }
   await last.locator('.or-drill-complete').waitFor();
   assert.match(await last.locator('.or-drill-complete h3').innerText(), /of \d+ correct/);
@@ -2217,9 +2278,9 @@ test('Study tab shows a real weekly report and Ask Turbo AI reads saved notes', 
     const time = now.getTime();
     localStorage.setItem('orbit.study-progress.v1', JSON.stringify({ version: 1, attempts: 2, correct: 1, days: [key],
       daily: { [key]: { attempts: 2, correct: 1 } },
-      subjects: { biology: { subject: 'Biology', attempts: 2, correct: 1, updated: time, questions: {
+      subjects: { biology: { subject: 'Biology', attempts: 2, correct: 1, updated: time, daily: { [key]: { attempts: 2, correct: 1 } }, questions: {
         'quiz-one': { question: 'Fill in the blank · Cells need ____ to make energy.', answer: 'glucose', attempts: 2, correct: 1, wrong: 1,
-          interval: 0, streak: 0, due: time + 86400000, lastSeen: time },
+          interval: 1, streak: 1, due: time + 86400000, lastSeen: time },
       } } } }));
     localStorage.setItem('orbit.answer-notes.v1', JSON.stringify([
       { id: 'note-11111111-1111-1111-1111-111111111111', spaceId: 'study', category: 'answer-note', title: 'Cell guide',
