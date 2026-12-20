@@ -129,6 +129,12 @@ export function AgentDashboard({
   // not be a live region: streamed chunks would be read one at a time.
   const [announce, setAnnounce] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
+  // Auto browse can ask for the on-device model, so the model row must show then too.
+  const [needsModel, setNeedsModel] = useState(false);
+  const cancelClear = useRef(null);
+  useEffect(() => {
+    if (confirmClear) cancelClear.current?.focus({ preventScroll: true });
+  }, [confirmClear]);
   const spoken = useRef(saved.turns.at(-1)?.id || '');
   useEffect(() => {
     const last = turns.at(-1);
@@ -141,6 +147,8 @@ export function AgentDashboard({
     if (!active) {
       pending.current?.abort();
       field.current?.close();
+      setConfirmClear(false);
+      setNeedsModel(false);
       return;
     }
     const context = snapshot();
@@ -307,6 +315,7 @@ export function AgentDashboard({
     setRequest(null);
     setPartial(null);
     setNotice('');
+    setNeedsModel(false);
     if (fromComposer) setDraft('');
     field.current?.close();
     // A saved reading place would hide this new answer below the fold.
@@ -374,6 +383,7 @@ export function AgentDashboard({
     else if (!previous && !draft && !pageScope) setWorkflow(requested);
     setPartial(null);
     setNotice('');
+    setNeedsModel(false);
     if (fromComposer) setDraft('');
     field.current?.close();
     const activity = [];
@@ -427,6 +437,8 @@ export function AgentDashboard({
     } catch (error) {
       if (!signal.aborted) {
         setNotice(error.name === 'TimeoutError' ? 'The request timed out. Try again.' : error.message || 'The agent could not finish. Try again.');
+        // Point at the loader the answer asks for, even in Auto browse.
+        if (/on-device model/.test(error.message || '')) setNeedsModel(true);
         setDraft(text => text || question);
       }
     } finally {
@@ -457,6 +469,7 @@ export function AgentDashboard({
     if (next === 'off') meaning.cancel();
     setBrowse(next);
     setNotice('');
+    setNeedsModel(false);
   }
   function exportChat() {
     const text = chatTranscript(turns);
@@ -562,14 +575,20 @@ export function AgentDashboard({
       </div>
     </div>
     <div className="orbit-agent-footer">
-      {confirmClear && <div className="orbit-agent-confirm" role="group" aria-label="Confirm clear chat">
+      {confirmClear && <div className="orbit-agent-confirm" role="group" aria-label="Confirm clear chat"
+        onKeyDown={event => {
+          if (event.key !== 'Escape') return;
+          event.stopPropagation();
+          setConfirmClear(false);
+          input.current?.focus({ preventScroll: true });
+        }}>
         <span>Clear this chat? Saved notes and Canvas cards stay.</span>
         <button type="button" onClick={deleteChat}>Clear chat</button>
-        <button type="button" onClick={() => { setConfirmClear(false); input.current?.focus({ preventScroll: true }); }}>Cancel</button>
+        <button ref={cancelClear} type="button" onClick={() => { setConfirmClear(false); input.current?.focus({ preventScroll: true }); }}>Cancel</button>
       </div>}
       <p id="orbit-agent-announcement" className="orbit-visually-hidden" role="status" aria-live="polite" aria-atomic="true">{announce}</p>
       {notice && <p className="orbit-agent-notice" role="status">{notice}</p>}
-      {browse === 'off' && <div className="orbit-agent-model">
+      {(browse === 'off' || needsModel) && <div className="orbit-agent-model">
         <span>{modelStatus === 'ready' ? 'On-device AI is ready' : modelStatus === 'loading' ? progress || 'Loading on-device AI…' : 'On-device model · ' + TURBO_LITE_MODEL_DOWNLOAD_MB + ' MB on first use'}</span>
         {modelStatus === 'idle' && <button type="button" onClick={() => { void loadLocal().catch(error => { if (error.name !== 'AbortError') setNotice(error.message); }); }}>{modelCached ? 'Load saved model' : 'Load local model'}</button>}
         {modelStatus === 'loading' && <button type="button" onClick={() => loading.current?.abort()}>Cancel loading</button>}

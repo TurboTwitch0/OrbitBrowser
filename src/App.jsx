@@ -170,7 +170,8 @@ export function App({ workspace, bridge }) {
   }
 
   function showDashboard(workflow) {
-    if (location.hash.toLowerCase() !== '#orbit-dashboard') history.replaceState(null, '', location.pathname + location.search + '#orbit-dashboard');
+    // Keep the dashboard in the history, so Back closes it instead of leaving Orbit.
+    if (location.hash.toLowerCase() !== '#orbit-dashboard') history.pushState(null, '', location.pathname + location.search + '#orbit-dashboard');
     setDashboard(true);
     callDashboard('focus', workflow);
   }

@@ -1299,7 +1299,9 @@ window.addEventListener('hashchange', () => {
   if (hash === '#orbit-dashboard') return orbitWorkspace.show('ask');
   if (hash === '#turbo-ai' || hash === '#turbo-search' || hash === '#turboagents') {
     turboEntryAgent = hash === '#turbo-search' ? 'search' : hash === '#turbo-ai' ? 'general' : undefined;
-    selectTab('home', 'turboagents');
+    // Do not remount a chat that is already open; a remount would drop the thread.
+    const here = current();
+    if (here.spaceId !== 'home' || here.tabId !== 'turboagents') selectTab('home', 'turboagents');
   }
 });
 if (import.meta.env.PROD) {

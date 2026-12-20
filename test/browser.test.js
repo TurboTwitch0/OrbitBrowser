@@ -33,13 +33,15 @@ const references = ['Photosynthesis', 'Chlorophyll', 'Light reaction'].map((titl
 }));
 
 async function launch(t, path = '/', options = {}) {
-  const { init, ...contextOptions } = options;
+  const { init, requests, ...contextOptions } = options;
   const context = await browser.newContext({
     viewport: { width: 1366, height: 860 }, reducedMotion: 'reduce', serviceWorkers: 'block', ...contextOptions,
   });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  // Attach before the first navigation, so a chunk loaded on the first paint counts.
+  if (requests) page.on('request', request => requests.push(request.url()));
   t.after(async () => {
     await context.close();
     assert.deepEqual(errors, []);
@@ -464,14 +466,14 @@ test('Turbo AI announces a finished reply and its chat is a keyboard region', as
 });
 
 test('the start page loads the AI chunk only after the visitor shows interest', async t => {
-  const { page } = await launch(t, '/');
   const requested = [];
-  page.on('request', request => { if (/AgentDashboard/.test(request.url())) requested.push(request.url()); });
+  const { page } = await launch(t, '/', { requests: requested });
+  const ai = () => requested.filter(url => /AgentDashboard/.test(url));
   await page.waitForTimeout(2500);
-  assert.deepEqual(requested, [], 'an untouched start page must not download the AI chunk');
+  assert.deepEqual(ai(), [], 'an untouched start page must not download the AI chunk');
   await page.locator('#open-turbo-ai').hover();
   await page.waitForTimeout(800);
-  assert.equal(requested.length >= 1, true, 'a hover on Ask Turbo AI must start the download');
+  assert.equal(ai().length >= 1, true, 'a hover on Ask Turbo AI must start the download');
 });
 
 test('a hash link opens its page after the page is already open', async t => {
@@ -561,6 +563,47 @@ test('Clear chat asks in the pane and Cancel keeps the conversation', async t =>
   await header.click();
   await page.locator('.orbit-agent-confirm').getByRole('button', { name: 'Clear chat' }).click();
   await page.waitForFunction(() => document.querySelectorAll('.orbit-agent-turn').length === 0);
+});
+
+test('the Clear chat bar takes focus, closes on Escape and disarms when the pane closes', async t => {
+  const { page, enter } = await launch(t, '/#orbit-dashboard');
+  await enter('#orbit-dashboard-query', 'What can you do?');
+  await page.locator('.orbit-agent-turn').first().waitFor();
+  const header = page.locator('.orbit-agent-header').getByRole('button', { name: 'Clear chat' });
+  await header.click();
+  const confirm = page.locator('.orbit-agent-confirm');
+  await confirm.waitFor();
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Cancel');
+  await page.keyboard.press('Escape');
+  await confirm.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.orbit-agent-turn').count(), 1, 'Escape must keep the turn');
+  // Open the bar again, leave the pane, then come back: it must not wait armed.
+  await header.click();
+  await confirm.waitFor();
+  await page.evaluate(() => { location.hash = '#turbo-ai'; });
+  await page.locator('.turbo-main').waitFor();
+  await page.evaluate(() => { location.hash = '#orbit-dashboard'; });
+  await page.locator('#orbit-dashboard-query').waitFor();
+  assert.equal(await page.locator('.orbit-agent-confirm').count(), 0, 'an armed bar must not come back');
+  assert.equal(await page.locator('.orbit-agent-turn').count(), 1);
+});
+
+test('Back closes the dashboard instead of leaving Orbit', async t => {
+  const { page } = await launch(t, '/');
+  await page.locator('#open-turbo-ai').click();
+  await page.locator('#orbit-dashboard-query').waitFor();
+  await page.goBack();
+  await page.waitForFunction(() => document.querySelector('.orbit-agent-shell')?.hidden === true);
+  assert.match(page.url(), /\/$/);
+});
+
+test('a question that needs the on-device model offers the loader in Auto browse', async t => {
+  const { page, enter } = await launch(t, '/#orbit-dashboard');
+  await page.route('**/api/**', route => route.fulfill({ status: 503, json: { error: 'offline' } }));
+  await enter('#orbit-dashboard-query', 'What is the capital of my country?');
+  await page.locator('.orbit-agent-notice').waitFor();
+  assert.match(await page.locator('.orbit-agent-notice').innerText(), /on-device model/);
+  await page.locator('.orbit-agent-model').getByRole('button', { name: /Load (local|saved) model/ }).waitFor();
 });
 
 test('the memory dialog keeps the keyboard inside it and gives focus back', async t => {
