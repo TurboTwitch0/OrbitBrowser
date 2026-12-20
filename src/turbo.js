@@ -16,6 +16,7 @@ import { workspaceRequest } from './workspace-answers.js';
 import { copyAnswer } from './copy-answer.js';
 import { buildLocalContext, searchFollowupQuery } from './turbo-context.js';
 import { memoryCommandAnswer, assistantMemoryPrompt } from './memory.js';
+import { hasCredentials, isPrivatePrompt, privacyNotice, retainedMessages } from './private-input.js';
 import { recallAnswer } from './recall.js';
 import { studyCoachAnswer } from './study-coach.js';
 import { helpAnswer } from './help.js';
@@ -57,13 +58,16 @@ const modelOptions = {
 function readDrafts() {
   try {
     const value = JSON.parse(sessionStorage.getItem(DRAFTS));
-    return value && typeof value === 'object' && !Array.isArray(value) ? new Map(Object.entries(value).filter(([, text]) => typeof text === 'string')) : new Map();
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return new Map();
+    const drafts = new Map(Object.entries(value).filter(([, text]) => typeof text === 'string' && !isPrivatePrompt(text)));
+    if (drafts.size !== Object.keys(value).length) saveDrafts(drafts);
+    return drafts;
   } catch { return new Map(); }
 }
 
 function saveDrafts(drafts) {
   try {
-    const recent = [...drafts.entries()].slice(-MAX_THREADS * 2);
+    const recent = [...drafts.entries()].filter(([, text]) => !isPrivatePrompt(text)).slice(-MAX_THREADS * 2);
     if (recent.length) sessionStorage.setItem(DRAFTS, JSON.stringify(Object.fromEntries(recent)));
     else sessionStorage.removeItem(DRAFTS);
   } catch { /* Drafts remain until this workspace is closed. */ }
@@ -192,14 +196,15 @@ function renderReferencePassage(question, searchQuery, references) {
 function restoreChats() {
   const value = read(STORAGE, null);
   const list = Array.isArray(value?.threads) ? value.threads : [];
-  const threads = list.filter(thread => typeof thread?.id === 'string' && Object.hasOwn(AGENTS, thread.agent) && Array.isArray(thread.messages))
+  const threads = list.filter(thread => typeof thread?.id === 'string' && !thread.private && Object.hasOwn(AGENTS, thread.agent) && Array.isArray(thread.messages))
     .slice(0, MAX_THREADS).map(thread => ({
       id: thread.id, agent: thread.agent,
       provider: typeof thread.provider === 'string' && hostedIds.test(thread.provider) ? thread.provider : LOCAL,
       created: Number.isFinite(thread.created) ? thread.created : Date.now(),
       updated: Number.isFinite(thread.updated) ? thread.updated : Date.now(),
-      messages: thread.messages.filter(message => ['user', 'assistant'].includes(message?.role) && typeof message.text === 'string').slice(-MAX_MESSAGES).map(message => ({
+      messages: retainedMessages(thread.messages).slice(-MAX_MESSAGES).map(message => ({
         role: message.role, text: message.text.slice(0, 7000), directory: message.directory === true,
+        ...(Number.isFinite(message.when) ? { when: message.when } : {}),
         apps: Array.isArray(message.apps) ? message.apps.filter(id => catalogById.has(id)).slice(0, 8) : [],
         ...(thread.agent === SEARCH && message.role === 'assistant' ? {
           references: safeReferences(message.references),
@@ -439,7 +444,8 @@ export function mountTurbo(root, {
   const agent = () => thread()?.agent ?? state.agent;
   const provider = () => thread()?.provider ?? state.provider;
   const providerName = id => providerLabels.get(id) || 'Online AI';
-  const threadTitle = item => item.messages.find(message => message.role === 'user')?.text.replace(/\s+/g, ' ').slice(0, 68) || 'New chat';
+  const threadTitle = item => item.messages.find(message => message.role === 'user' && !message.local)?.text.replace(/\s+/g, ' ').slice(0, 68)
+    || (item.messages.length ? 'This visit only' : 'New chat');
   let storageFailed = false;
 
   const draftKey = () => thread()?.private ? `private:${state.active}`
@@ -478,10 +484,10 @@ export function mountTurbo(root, {
 
   function persist() {
     if (thread()?.private) return;
-    // Answers made on this device inside an online chat are not saved to disk,
-    // so recall cannot read them and the provider never receives them later.
+    // Private turns stay ephemeral in both on-device and hosted chats.
     const stored = { ...state, threads: state.threads.flatMap(item => {
-      if (item.private || item.provider === LOCAL || !item.messages.some(message => message.local)) return [item];
+      if (item.private) return [];
+      if (!item.messages.some(message => message.local)) return [item];
       const messages = item.messages.filter(message => !message.local);
       return messages.length ? [{ ...item, messages }] : [];
     }) };
@@ -524,7 +530,7 @@ export function mountTurbo(root, {
       <article class="turbo-message" data-role="${message.role}">
         <span class="turbo-message-icon" aria-hidden="true">${message.role === 'assistant' ? '✦' : 'Y'}</span>
         <div class="turbo-message-content"><strong>${message.role === 'assistant' ? escape(AGENTS[active.agent].label) : 'You'}</strong>
-        ${active.agent === SEARCH && message.role === 'assistant' ? renderSearchReply(message, transcript[index - 1])
+        ${active.agent === SEARCH && message.role === 'assistant' && !message.local ? renderSearchReply(message, transcript[index - 1])
           : message.role === 'assistant' ? renderMarkdown(message.text) : `<p>${escape(message.text)}</p>`}
         ${message.role === 'user' && !active.private && active.agent !== ACTIONS && !message.local ? `<button type="button" class="turbo-edit-message" data-edit-message="${index}" title="Edit this prompt in a new branch">Edit prompt</button>` : ''}
         ${message.apps?.length ? `<div class="turbo-result-apps">${message.apps.map(id => catalogById.get(id)).filter(Boolean).map(appCard).join('')}</div>` : ''}
@@ -565,7 +571,7 @@ export function mountTurbo(root, {
     if (!source || source.private || pending || index < 0) return;
     const branched = {
       id: uuid(), agent: source.agent, provider: source.provider, created: Date.now(), updated: Date.now(),
-      messages: source.messages.slice(0, index + 1).map(message => ({ ...message })),
+      messages: source.messages.slice(0, index + 1).filter(message => !message.local).map(message => ({ ...message })),
     };
     state.threads = [branched, ...state.threads.filter(item => item.id !== branched.id)].slice(0, MAX_THREADS);
     state.active = branched.id;
@@ -585,7 +591,7 @@ export function mountTurbo(root, {
     if (!source || source.private || pending || message?.role !== 'user') return;
     const branched = {
       id: uuid(), agent: source.agent, provider: source.provider, created: Date.now(), updated: Date.now(),
-      messages: source.messages.slice(0, index).map(item => ({ ...item })),
+      messages: source.messages.slice(0, index).filter(item => !item.local).map(item => ({ ...item })),
     };
     state.threads = [branched, ...state.threads.filter(item => item.id !== branched.id)].slice(0, MAX_THREADS);
     state.active = branched.id;
@@ -740,7 +746,7 @@ export function mountTurbo(root, {
     const active = thread();
     const exportButton = query('#turbo-export');
     const exportable = Boolean(active && !active.private && active.messages.some(message =>
-      (message?.role === 'user' || message?.role === 'assistant') && typeof message?.text === 'string' && message.text.trim()));
+      !message.local && (message?.role === 'user' || message?.role === 'assistant') && typeof message?.text === 'string' && message.text.trim()));
     exportButton.hidden = !exportable;
     exportButton.disabled = Boolean(pending);
   }
@@ -793,9 +799,10 @@ export function mountTurbo(root, {
   }
 
   function saveMessage(item, ...messages) {
-    item.messages.push(...messages);
+    const now = Date.now();
+    item.messages.push(...messages.map(message => ({ when: now, ...message })));
     if (item.messages.length > MAX_MESSAGES) item.messages.splice(0, item.messages.length - MAX_MESSAGES);
-    item.updated = Date.now();
+    item.updated = now;
     if (item.private) return;
     state.threads = [item, ...state.threads.filter(candidate => candidate.id !== item.id)].slice(0, MAX_THREADS);
     persist();
@@ -1234,7 +1241,9 @@ export function mountTurbo(root, {
     }
     const text = input.value.trim();
     if (!text) return;
-    const route = mentions.agent || (workspaceRequest(text) ? 'tabs' : null);
+    if (hasCredentials(text)) { notify(privacyNotice, 'error'); return; }
+    const privatePrompt = isPrivatePrompt(text);
+    const route = privatePrompt ? null : mentions.agent || (workspaceRequest(text) ? 'tabs' : null);
     if (route && canMention() && navigation.ask) {
       rememberDraft('');
       input.value = '';
@@ -1242,7 +1251,7 @@ export function mountTurbo(root, {
       navigation.ask(text, route);
       return;
     }
-    const tool = agent() === ACTIONS ? null : detectTurboToolCommand(text);
+    const tool = privatePrompt || agent() === ACTIONS ? null : detectTurboToolCommand(text);
     if (tool) {
       if (displayTool(tool.id, tool.input, true)) {
         rememberDraft('');
@@ -1256,7 +1265,7 @@ export function mountTurbo(root, {
     }
     const currentAgent = agent();
     const activeThread = thread();
-    if (currentAgent === ACTIONS) {
+    if (currentAgent === ACTIONS && !privatePrompt) {
       const plan = planTurboComputerAction(text);
       if (plan) return proposeComputerAction(plan);
       clearComputerAction();
@@ -1274,13 +1283,16 @@ export function mountTurbo(root, {
     }
     const mode = needsModel(currentAgent) ? provider() : LOCAL;
     // Deterministic answers stay on this device, even when the chat's reply mode is online.
-    const calculation = currentAgent === 'general' && !activeThread?.private ? answerTurboCalculation(text) : null;
-    const instant = !calculation && currentAgent === 'general' && !activeThread?.private ? instantText(instantPreview(text).answer) : '';
-    const help = currentAgent === 'general' && !activeThread?.private ? helpAnswer(text, { standalone: true }) ?? highlightRecallAnswer(text) ?? noteQuizChatAnswer(text) ?? highlightQuizChatAnswer(text) : null;
-    const localAssistant = help ?? (currentAgent === 'general' && !activeThread?.private && calculation === null
-      ? memoryCommandAnswer(text) ?? recallAnswer(text) ?? reviewChatAnswer(text) ?? explainMistakeChatAnswer(text) ??
+    const general = currentAgent === 'general' && !activeThread?.private;
+    const command = !activeThread?.private && privatePrompt ? memoryCommandAnswer(text) ?? recallAnswer(text) : null;
+    if (privatePrompt && !command && !activeThread?.private) { notify('Add a word or phrase to your memory command.', 'error'); return; }
+    const calculation = !command && general ? answerTurboCalculation(text) : null;
+    const instant = !command && !calculation && general ? instantText(instantPreview(text).answer) : '';
+    const localAssistant = command ?? (general && calculation === null
+      ? helpAnswer(text, { standalone: true }) ?? highlightRecallAnswer(text) ?? noteQuizChatAnswer(text) ?? highlightQuizChatAnswer(text) ??
+        reviewChatAnswer(text) ?? explainMistakeChatAnswer(text) ??
         noteSearchAnswer(text) ?? studyReportAnswer(text) ?? studyCoachAnswer(text) : null);
-    if (currentAgent === SEARCH && !navigator.onLine) {
+    if (currentAgent === SEARCH && !navigator.onLine && !localAssistant) {
       notify('Connect to the internet to search. Your question is still here.', 'error');
       return;
     }
@@ -1304,11 +1316,11 @@ export function mountTurbo(root, {
     const previousDraftKey = draftKey();
     state.active = item.id;
     draft = '';
-    // A local answer inside an online chat stays out of storage and provider context.
+    // Never retain private replies or send them as context for a later question.
     const localPair = answer => {
       const user = { role: 'user', text };
       const assistant = { role: 'assistant', text: answer };
-      return mode === LOCAL ? [user, assistant] : [{ ...user, local: true }, { ...assistant, local: true }];
+      return mode === LOCAL && !localAssistant?.private ? [user, assistant] : [{ ...user, local: true }, { ...assistant, local: true }];
     };
     if (calculation !== null) {
       rememberDraft('', previousDraftKey);
@@ -1398,7 +1410,7 @@ export function mountTurbo(root, {
   async function streamReply(item, text, previousDraftKey, { appendUser = true, fallbackAssistant = null } = {}) {
     const mode = item.provider;
     const directed = parseAnswerStyle(text).prompt;
-    const history = appendUser ? item.messages : item.messages.slice(0, -1);
+    const history = (appendUser ? item.messages : item.messages.slice(0, -1)).filter(message => !message.local);
     const request = { id: item.id, mode, prompt: appendUser ? text : '', text: '', controller: new AbortController() };
     pending = request;
     const signal = request.controller.signal;

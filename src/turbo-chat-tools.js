@@ -153,7 +153,7 @@ export function searchThreads(threads, query, titleOf = () => '') {
   const tokens = fold(String(query ?? '')).match(/[\p{L}\p{N}]+/gu) ?? [];
   if (!tokens.length) return list;
   return list.filter(thread => {
-    const haystack = fold(titleOf(thread) + ' ' + (thread.messages || []).map(message => message.text || '').join(' '));
+    const haystack = fold(titleOf(thread) + ' ' + (thread.messages || []).filter(message => !message.local).map(message => message.text || '').join(' '));
     return tokens.every(token => haystack.includes(token));
   });
 }

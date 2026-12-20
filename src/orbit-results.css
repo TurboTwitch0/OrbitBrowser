@@ -240,8 +240,11 @@
 /* Memory settings */
 .orbit-memory-open { appearance: none; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.13); color: inherit; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: .84rem; cursor: pointer; }
 .orbit-memory-open:hover { border-color: rgba(255,138,61,.55); color: #ffd4ad; }
-.orbit-memory-backdrop { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 18px; background: rgba(7,6,12,.72); backdrop-filter: blur(8px); }
-.orbit-memory { width: min(560px, 100%); max-height: min(78vh, 720px); display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: 18px; outline: none;
+.orbit-memory::backdrop { background: rgba(7,6,12,.72); backdrop-filter: blur(8px); }
+.orbit-memory[open] { display: flex; }
+.orbit-memory > * { flex: none; }
+.orbit-memory-body { flex: 1 1 auto; min-height: 0; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); overflow: auto; overscroll-behavior: contain; padding: 3px; margin: -3px; }
+.orbit-memory { width: min(560px, calc(100vw - 24px)); max-height: min(calc(100dvh - 24px), 720px); margin: auto; box-sizing: border-box; flex-direction: column; gap: 12px; padding: 18px; border-radius: 18px; outline: none;
   background: linear-gradient(180deg, rgba(32,26,46,.98), rgba(16,13,26,.98)); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 24px 70px rgba(0,0,0,.55); color: #f6efe8; }
 .orbit-memory header, .orbit-memory footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .orbit-memory header strong { display: block; font-size: 1.05rem; }
@@ -257,8 +260,8 @@
 .orbit-memory-note { margin: 0; font-size: .8rem; color: #ffd4ad; }
 .orbit-memory-confirm { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 9px 11px; border-radius: 11px; background: rgba(255,138,61,.12); border: 1px solid rgba(255,138,61,.34); }
 .orbit-memory-confirm p { margin: 0; font-size: .84rem; }
-.orbit-memory-confirm > div { display: flex; gap: 6px; }
-.orbit-memory-list { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
+.orbit-memory-confirm > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.orbit-memory-list { display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
 .orbit-memory-empty { margin: 4px 0; color: rgba(246,239,232,.55); font-size: .86rem; }
 .orbit-memory-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 9px 10px; border-radius: 11px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); }
 .orbit-memory-item p { margin: 0; font-size: .87rem; line-height: 1.45; overflow-wrap: anywhere; }
@@ -298,11 +301,17 @@
 .or-coordinator-body .or-coordinator-fail { color: #ffb3b3; }
 
 /* Keep the memory dialog inside narrow phone viewports. */
-.orbit-memory { width: min(560px, calc(100vw - 36px)); max-width: calc(100vw - 36px); box-sizing: border-box; }
-.orbit-memory-list { min-height: 0; }
+@media (max-height: 420px) {
+  .orbit-memory-body { overflow: visible; flex: none; }
+  .orbit-memory { overflow-y: auto; overscroll-behavior: contain; }
+}
 @media (max-width: 480px) {
-  .orbit-memory { padding: 14px; gap: 10px; max-height: min(82vh, 680px); }
-  .orbit-memory header, .orbit-memory footer { flex-wrap: wrap; }
+  .orbit-memory { padding: 14px; gap: 10px; }
+  .orbit-memory header button { flex-shrink: 0; }
+  .orbit-memory-item input { width: 100%; box-sizing: border-box; }
+  .orbit-memory button { min-height: 36px; }
+  .orbit-memory-add input, .orbit-memory-item input, .orbit-memory .orbit-memory-search { font-size: 16px; }
+  .orbit-memory footer { gap: 6px; }
   .orbit-memory-add { flex-wrap: wrap; }
   .orbit-memory-add input { flex: 1 1 100%; }
   .orbit-memory-add select { flex: 1 1 auto; min-width: 0; }

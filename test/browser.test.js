@@ -2601,3 +2601,92 @@ test('Stop restores the prompt in an online standalone reply and blocks stranded
   assert.equal(posts.length, 2);
   assert.deepEqual(posts[1].body.messages, [{ role: 'user', content: 'Second hosted question' }]);
 });
+
+test('private commands never become drafts, chat history, recalled text or exports', async t => {
+  const { page, enter, calls } = await launch(t, '/#turbo-ai');
+  const storedIn = marker => page.evaluate(value => [localStorage, sessionStorage].flatMap(storage =>
+    Object.keys(storage).filter(key => storage[key].includes(value))), marker);
+  const chat = page.locator('#turbo-input');
+  const assistant = page.locator('.turbo-message[data-role="assistant"]');
+  const blocked = 'Remember that my password is DemoInput677';
+  await chat.fill(blocked);
+  assert.deepEqual(await storedIn('DemoInput677'), []);
+  await chat.press('Enter');
+  await page.getByText(/For privacy, remove passwords/).first().waitFor();
+  assert.deepEqual(await storedIn('DemoInput677'), []);
+  const ask = async text => {
+    const count = await assistant.count();
+    await enter('#turbo-input', text);
+    await assistant.nth(count).waitFor();
+    return assistant.nth(count).innerText();
+  };
+  await ask('What is 12 × 7?');
+  await ask('What is 13 × 9?');
+  await ask('Remember that I am learning the oboe this month.');
+  assert.deepEqual(await storedIn('oboe'), ['orbit.memory.v1']);
+  assert.match(await ask('What do you remember?'), /oboe/);
+  assert.match(await ask('Forget about oboe'), /Removed 1 memory/);
+  assert.deepEqual(await storedIn('oboe'), []);
+  assert.match(await ask('What were we talking about?'), /13 × 9/);
+  assert.deepEqual(await storedIn('What were we talking about?'), []);
+  const download = page.waitForEvent('download');
+  await page.locator('#turbo-export').click();
+  const text = await readFile(await (await download).path(), 'utf8');
+  assert.doesNotMatch(text, /oboe|DemoInput677|What were we talking/);
+  assert.match(text, /13 × 9/);
+  await page.reload();
+  await assistant.nth(1).waitFor();
+  assert.equal(await assistant.count(), 2);
+
+  await page.goto(origin + '/#orbit-dashboard');
+  const field = page.locator('#orbit-dashboard-query');
+  await field.fill(blocked);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  assert.deepEqual(await storedIn('DemoInput677'), []);
+  await field.press('Enter');
+  await page.locator('.orbit-agent-notice').filter({ hasText: /For privacy/ }).waitFor();
+  assert.deepEqual(await storedIn('DemoInput677'), []);
+  assert.deepEqual(calls, []);
+});
+
+test('memory controls and errors remain reachable on a small phone with full storage', async t => {
+  const { page, button } = await launch(t, '/#orbit-dashboard', { viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
+  await page.locator('.orbit-memory-open').click();
+  const modal = page.getByRole('dialog', { name: 'Memory settings' });
+  const input = modal.getByLabel('New memory');
+  const status = modal.getByRole('status');
+  await input.fill('Example number 4111 1111 1111 1111');
+  await button('Add').click();
+  assert.match(await status.innerText(), /For privacy/);
+  for (const memory of ['I prefer short answers', 'I am learning chemistry', 'My project is a garden']) {
+    await input.fill(memory);
+    await modal.getByRole('button', { name: 'Add', exact: true }).click();
+  }
+  assert.equal(await modal.locator('article').count(), 3);
+  const toggle = modal.getByRole('checkbox');
+  await toggle.uncheck();
+  assert.equal(await toggle.isChecked(), false);
+  await toggle.check();
+  await page.evaluate(() => {
+    const put = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('orbit.memory')) throw new DOMException('Full', 'QuotaExceededError');
+      put.call(this, key, value);
+    };
+  });
+  await toggle.click();
+  assert.equal(await toggle.isChecked(), true);
+  assert.match(await status.innerText(), /Could not change/);
+  await modal.locator('article').last().getByRole('button', { name: 'Delete' }).tap();
+  assert.match(await status.innerText(), /Could not delete this memory/);
+  await button('Delete all').tap();
+  await button('Delete all memories').tap();
+  assert.match(await status.innerText(), /Could not delete all/);
+  assert.equal(await modal.locator('article').count(), 3);
+  await page.setViewportSize({ width: 568, height: 320 });
+  await modal.locator('article').last().getByRole('button', { name: 'Edit' }).tap();
+  await modal.getByLabel('Edit memory').fill('I prefer examples');
+  await modal.getByRole('button', { name: 'Save', exact: true }).tap();
+  assert.match(await status.innerText(), /could not update/);
+  assert.ok(await modal.evaluate(element => element.scrollWidth <= element.clientWidth));
+});
