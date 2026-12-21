@@ -13,6 +13,13 @@ import { rankPassages } from './passages.js';
 import { followUpAnswer } from './reasoning.js';
 import { solveMath } from './math-solver.js';
 import { writeAnswer } from './writer.js';
+import { normalizeQuestion, smallTalkAnswer } from './language.js';
+import { clarificationFor } from './clarify.js';
+import { currentInfo, freshnessAnswer, applyFreshness } from './freshness.js';
+import { solveAdvancedMath, looksLikeMath } from './math-reason.js';
+import { codeHelpAnswer } from './code-help.js';
+import { applyAnswerStyle, applyMemoryStyle, resolveFollowupQuestion, contextualFollowUp, styleRequest } from './answer-style.js';
+import { rememberedName, memoryAnswerStyle } from './memory.js';
 
 const localResult = (text, heading = 'Answer') => ({ kind: 'local', agent: 'general', label: 'Turbo AI', heading, text, sources: [] });
 const failure = (text, label) => ({ kind: 'unavailable', label, text, sources: [] });
@@ -80,10 +87,11 @@ export function factTopic(question) {
 
 async function measurementAnswer(fact, { signal, onStep, previous, label }) {
   let source = comparisonSource(fact.subject, previous);
+  let articles = previous || [];
   if (!source) {
     onStep('Finding the source article');
     try {
-      const articles = await streamSources(fact.subject, { signal, onStep });
+      articles = await streamSources(fact.subject, { signal, onStep });
       source = comparisonSource(fact.subject, articles);
     } catch { signal.throwIfAborted(); }
   }
@@ -99,12 +107,20 @@ async function measurementAnswer(fact, { signal, onStep, previous, label }) {
   // A measurement question asks for a single fact. Avoid appending a
   // runner-up about a different time period or a neighboring landmark.
   const points = rows.slice(0, 1).map(row => row.quote);
+  if (!points.length && /^when\b/i.test(fact.focus || '')) return;
+  if (!points.length) return failure('I couldn’t verify that measurement from this article. Open the source to check it directly.', label);
   const citation = points.length ? { ...source, excerpt: points.join(' '), expanded: false } : source;
+  const { findContradictions, contradictionNote } = await import('./verify.js');
+  const matching = (articles || []).filter(item => item?.excerpt && comparisonSource(fact.subject, [item]));
+  const conflicts = findContradictions(matching.length >= 2 ? matching : [source], fact.focus);
+  const caveat = !points.length ? 'I couldn’t verify that measurement from this article. Open the source to check it directly.' : contradictionNote(conflicts);
   onStep('Linking evidence');
-  return digest(label, source.title, points, [citation], {
+  const answer = digest(label, source.title, points, [citation], {
     agent: 'browser', query: source.title, citations: points.map(() => source.url),
-    ...(!points.length ? { caveat: 'I couldn’t verify that measurement from this article. Open the source to check it directly.' } : {}),
+    ...(caveat ? { caveat } : {}), ...(conflicts.length ? { contradictions: conflicts } : {}),
   });
+  if (conflicts.length) answer.contradictions = conflicts;
+  return answer;
 }
 
 async function fetchMarket(ticker, { signal }) {
@@ -116,7 +132,8 @@ async function fetchMarket(ticker, { signal }) {
 
 async function searchPublic(query, { signal, agent, onSources, onStep }) {
   const source = /\b(?:journal articles?|peer.reviewed|scientific papers?|research papers?|scholarly)\b/i.test(query) ? 'research'
-    : /\b(?:latest|today|recent|news|updates?)\b/i.test(query) && /\b(?:technology|tech|software|ai|internet|open source)\b/i.test(query) ? 'technology' : null;
+    : /\b(?:latest|today|recent|breaking|current|news|updates?)\b/i.test(query) && /\b(?:technology|tech|software|ai|internet|open source|world|politics|sports|business)\b/i.test(query)
+      || /\b(?:latest|today's|todays|breaking|recent)\s+(?:news|headlines?|updates?)\b/i.test(query) ? 'technology' : null;
   if (agent !== 'study' && source) {
     onStep(source === 'research' ? 'Searching Crossref' : 'Checking technology headlines');
     try {
@@ -156,7 +173,7 @@ function instantResult(answer) {
   const sourceTitle = answer.kind === 'currency' ? 'European Central Bank · Euro reference rates' :
     definition ? 'Wiktionary · ' + answer.value + ' · CC BY-SA 3.0' : answer.detail;
   const sources = answer.url ? [{ url: answer.url, title: sourceTitle, excerpt: answer.detail }] : [];
-  const value = definition ? answer.detail : answer.value + '\n' + answer.detail;
+  const value = definition ? `${answer.value}: ${answer.detail}` : answer.value + '\n' + answer.detail;
   return digest('Turbo AI', heading, [value], sources, {
     instant: answer.kind, reverse: answer.reverse, citations: [answer.url], quiet: true,
   });
@@ -214,6 +231,7 @@ async function summarize(question, { source, context, previous, browse, signal, 
   const points = keySentences(content);
   return digest('Summarize', title, points, sources, { private: true,
     citations: points.map(point => sources.find(entry => entry.excerpt?.includes(point))?.url || (item ? item.url : undefined)),
+    ...(previousRequest && last ? { caveat: 'This is a summary of the cited sources only.' } : {}),
   });
 }
 
@@ -236,7 +254,7 @@ async function codeAnswer(question, { signal, onStep, onSources, answerLocal, br
   return failure('No matching MDN documentation was found. Try a web API or JavaScript method name, or load the local model.', 'Code');
 }
 
-export async function runWorkflow(question, {
+async function runWorkflowCore(question, {
   workflow = 'auto', context, previous, source, browse = 'auto', signal,
   localReady, answerLocal, pageScope, semantic, onStep = () => {}, onPartial = () => {},
 }) {
@@ -370,4 +388,134 @@ export async function runWorkflow(question, {
     return { ...result, label: workflow === 'study' ? 'Study' : result.label };
   }
   return result;
+}
+
+// Public entry point. It adds language normalization, small talk, clarification,
+// honest freshness checks, contextual follow-ups, advanced math/offline code
+// tools, and response style on top of the core multi-agent workflow.
+export async function runWorkflow(question, options = {}) {
+  const { workflow = 'auto', context, previous, source, browse = 'auto', signal, pageScope,
+    onStep = () => {}, onPartial = () => {} } = options;
+  if (typeof signal?.throwIfAborted === 'function') signal.throwIfAborted();
+  const rawQuestion = typeof question === 'string' ? question : '';
+  const text = normalizeQuestion(rawQuestion);
+  const last = previous?.result;
+  const label = agentById(workflow)?.name || 'Turbo AI';
+  let freshInfo = currentInfo(text);
+
+  const finish = (result, info = freshInfo) => {
+    if (!result || typeof result !== 'object') return result;
+    let out = result;
+    if (info && out.kind !== 'unavailable' && !(out.kind === 'local' && out.fresh)) {
+      out = applyFreshness(out, info);
+    }
+    if (Array.isArray(out.sources) && out.sources.some(item => /^(?:research|technology):/.test(item?.id || ''))
+      && out.text === 'Relevant publications and articles') {
+      const lines = out.sources.slice(0, 5).map((item, index) => `[${index + 1}] ${item.title}${item.excerpt ? ' — ' + item.excerpt : ''}`);
+      out = { ...out, text: 'Relevant publications and articles\n\n' + lines.join('\n') };
+    }
+    const wanted = styleRequest(rawQuestion);
+    if (out.kind === 'study' && (wanted.simple || wanted.oneSentence || wanted.concise || wanted.bullets || wanted.count || wanted.steps || wanted.detailed)) {
+      const notes = out.study?.notes?.map(note => note.text).filter(Boolean) || [];
+      const points = notes.length ? notes : (out.points || []).slice();
+      out = { ...out, kind: 'digest', heading: out.study?.subject || out.heading || out.label,
+        points, sources: out.sources || [] };
+    }
+    out = applyMemoryStyle(out, memoryAnswerStyle());
+    out = applyAnswerStyle(out, rawQuestion);
+    return out;
+  };
+
+  if (!source && !pageScope) {
+    if (!text) return finish(clarificationFor('', { previous, pageScope, source }), null);
+    const social = smallTalkAnswer(text, { name: rememberedName() });
+    if (social) return finish(social, null);
+    const clarify = clarificationFor(text, { previous, pageScope: pageScope || context?.page, source });
+    if (clarify) return finish(clarify, null);
+    const offlineCode = codeHelpAnswer(text);
+    if (offlineCode) return finish(offlineCode, null);
+  }
+
+  // A repeated question gets a short reminder instead of the same long answer.
+  if (last && text && previous?.question && !source && !pageScope && last.kind !== 'unavailable' && typeof last.text === 'string') {
+    const strip = value => value.replace(/\s+again[?.!]*$/i, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (strip(text) === strip(normalizeQuestion(previous.question))) {
+      const point = (last.points?.[0] ? String(last.points[0]).replace(/\s*\[\d+\]\s*$/, '') :
+        last.text.split('\n').map(line => line.replace(/^[-*]\s*/, '').trim())
+          .find(line => line.length > 20 && !/^https?:|^\[\d+\]|^\p{L}+ · /u.test(line)) || '').trim();
+      const heading = last.heading || 'Answer';
+      if (point) {
+        return finish({ ...last, heading, repeat: true, points: [point],
+          text: `You asked this just now. Here is the short version:\n\n${heading}\n\n- ${point}` }, null);
+      }
+    }
+  }
+
+  if (!source && !pageScope && !['tabs', 'code', 'study', 'summarize'].includes(workflow)) {
+    const preview = instantPreview(text);
+    if (['clock', 'calendar', 'percent'].includes(preview.answer?.kind)) {
+      onStep(preview.answer.label + ' on this device');
+      return finish({ ...instantResult(preview.answer), private: browse === 'off' }, freshInfo);
+    }
+  }
+
+  // Style-only and contextual follow-ups reuse only what was already cited.
+  if (!source && !pageScope && last) {
+    const publicSources = !last.private || last.publicEvidence
+      ? (last.sources || []).filter(item => item?.excerpt) : [];
+    if (publicSources.length) {
+      const req = styleRequest(text);
+      const referential = /\b(?:that|this|it|those|these|answer|simpler|simplify|shorter|concise|sentence|bullet)\b/i.test(text)
+        || /^(?:in one|give me \d|use bullet|explain.*simply)/i.test(text);
+      if (referential && (req.simple || req.oneSentence || req.concise || req.bullets || req.count || req.steps)) {
+        const styled = applyAnswerStyle({ ...last, points: last.points?.length ? last.points : [last.heading].filter(Boolean),
+          sources: last.sources }, rawQuestion);
+        if (styled !== last) return finish(styled, null);
+      }
+    }
+    const follow = contextualFollowUp(text, previous);
+    if (follow) return finish(follow, null);
+  }
+
+  let resolved = text;
+  const legacyFollowup = /^(?:and\s+)?(?:how|what)\s+(?:tall|high|wide|long|old|deep|big|large|far|fast|heavy)\s+(?:is|was|are|were)\s+(?:it|that|this)\b/i.test(text)
+    || /^(?:and\s+)?(?:when|what year)\s+(?:was|were|is|did|has)\s+(?:it|that|this)\b/i.test(text);
+  const comparisonContext = Array.isArray(last?.pointTitles) && last.pointTitles.length >= 2;
+  const workspaceFollow = last && (last.kind === 'workspace' || last.agent === 'tabs' || Array.isArray(last.items) && !last.sources?.length);
+  const hasEvidence = Boolean(last?.sources?.length || last?.citations?.length || last?.references?.length);
+  const keepForCore = legacyFollowup
+    || /^compare\b/i.test(text)
+    || /^how (?:many|much) .{0,40}\b(?:does|do|did)\s+(?:it|that|this)\b/i.test(text)
+    || last?.references?.length && /\b(?:it|its|they|their|them)\b/i.test(text)
+      && /^(?:does|do|is|are|was|were|can|could|did|will|would|has|have)\b/i.test(text)
+    || comparisonContext && /^what about\b/i.test(text);
+  if (!source && !pageScope && last && hasEvidence && !workspaceFollow && !keepForCore) {
+    const rewritten = resolveFollowupQuestion(text, previous);
+    if (rewritten) {
+      resolved = normalizeQuestion(rewritten);
+      freshInfo = currentInfo(resolved) || freshInfo;
+    }
+  }
+
+  // Advanced and word-problem math is solved locally with visible steps.
+  if (!source && !pageScope && resolved && (workflow === 'math' || looksLikeMath(resolved))) {
+    const mathText = resolved
+      .replace(/^(?:(?:please|pls)\s+)?(?:(?:can|could)\s+you\s+)?(?:help\s+me\s+)?/i, '')
+      .replace(/^(?:i\s+(?:don'?t|do\s+not)\s+know\s+)?(?:how\s+(?:do\s+i|to|can\s+i)\s+)?(?=(?:solve|calculate|compute)\b)/i, '');
+    onStep('Working through the math steps');
+    const solved = solveAdvancedMath(mathText) || solveAdvancedMath(resolved) || solveMath(mathText) || solveMath(resolved);
+    if (solved) return finish({ ...localResult(solved.text, 'Math'), label: 'Math', private: true }, null);
+  }
+
+  if (freshInfo && ['weather', 'price', 'result'].includes(freshInfo.kind)) {
+    const fresh = freshnessAnswer(resolved);
+    if (fresh) return finish(fresh, null);
+  }
+
+  let result = await runWorkflowCore(resolved, options);
+  if (result?.kind === 'unavailable' && freshInfo && !['market', 'currency'].includes(freshInfo.kind)) {
+    const fresh = freshnessAnswer(resolved);
+    if (fresh) result = fresh;
+  }
+  return finish(result, freshInfo);
 }

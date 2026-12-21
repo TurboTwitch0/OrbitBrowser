@@ -39,8 +39,10 @@ const filler = [
   [/\bin the event that\b/gi, 'if'], [/\bfor the purpose of\b/gi, 'for'], [/\bin spite of the fact that\b/gi, 'although'],
   [/\bhas the ability to\b/gi, 'can'], [/\bis able to\b/gi, 'can'], [/\bmake a decision\b/gi, 'decide'],
   [/\bvery unique\b/gi, 'unique'], [/\bbasically\b/gi, ''], [/\bactually\b/gi, ''], [/\bjust\b/gi, ''],
-  [/\breally\b/gi, ''], [/\bvery\b/gi, ''], [/\bin my opinion,? i think that\b/gi, 'I think'],
-  [/\bi think that\b/gi, 'I think'], [/\bthere is a need for\b/gi, 'we need'], [/\bso that\b/gi, 'so'],
+  [/\breally\b/gi, ''], [/\bvery\b/gi, ''], [/\bin my (?:personal |humble )?opinion,?\s*/gi, ''], [/\bi believe that\b/gi, ''],
+  [/\bin my opinion,? i think that\b/gi, 'I think'], [/\bi think that\b/gi, 'I think'],
+  [/\bwe should consider the possibility of ([a-z]+)ing\b/gi, 'we could $1'], [/\bconsider the possibility of ([a-z]+)ing\b/gi, '$1'],
+  [/\bthere is a need for\b/gi, 'we need'], [/\bso that\b/gi, 'so'],
 ];
 
 const modes = [
@@ -70,6 +72,10 @@ function applyGrammar(input, changes) {
   text = text.replace(/\bits(?=\s+(?:a|an|the|not|going|gonna|been|very|so|too|really|just|about|much|more|less|only|also|still|already|time|the)\b)/gi, "it's")
     .replace(/\byour welcome\b/gi, "you're welcome").replace(/\bcould of\b/gi, 'could have')
     .replace(/\bwould of\b/gi, 'would have').replace(/\bshould of\b/gi, 'should have')
+    .replace(/\b(he|she|it)\s+go\b/gi, (_, subject) => subject + ' goes')
+    .replace(/\b(he|she|it)\s+have\b/gi, (_, subject) => subject + ' has')
+    .replace(/\b(he|she|it)\s+don['’]t\b/gi, (_, subject) => subject + " doesn't")
+    .replace(/\b(they|we|you)\s+was\b/gi, (_, subject) => subject + ' were')
     .replace(/\bdone good stuff\b/gi, 'did good work').replace(/\bdone good\b/gi, 'done well');
   if (text !== beforeFix) changes.push('Fixed common grammar slips');
   const spaced = text.replace(/[ \t]+([,.;:!?])/g, '$1').replace(/([,.;:!?])(?=[A-Za-z])/g, '$1 ')
@@ -169,6 +175,8 @@ export function writeAnswer(question, { context, previous, source } = {}) {
   const labels = { formal: 'a more formal tone', casual: 'a more conversational tone', concise: 'a shorter version', grammar: 'corrected grammar', polish: 'clearer wording' };
   const notes = improved.changes.length ? improved.changes.map(change => '- ' + change).join('\n')
     : '- The text already reads clearly.';
-  const output = `Revised text\n\n${improved.text}\n\nWhat changed (${labels[mode] || 'clearer wording'})\n\n${notes}`;
+  const output = mode === 'concise'
+    ? `Revised text\n\n${improved.text}\n\nWhat changed: ${improved.changes.slice(0, 2).join('; ') || 'already concise'}`
+    : `Revised text\n\n${improved.text}\n\nWhat changed (${labels[mode] || 'clearer wording'})\n\n${notes}`;
   return { text: output, revised: improved.text, changes: improved.changes, mode, empty: false };
 }

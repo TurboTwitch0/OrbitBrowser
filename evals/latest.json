@@ -1,0 +1,2504 @@
+{
+  "generated": "2026-12-21T01:15:35.139Z",
+  "summary": {
+    "total": 244,
+    "passed": 244,
+    "accuracy": 1,
+    "averageMs": 1.52,
+    "p95Ms": 4.23,
+    "usefulness": 0.852,
+    "categories": {
+      "instant": {
+        "total": 21,
+        "pass": 21
+      },
+      "math": {
+        "total": 26,
+        "pass": 26
+      },
+      "casual": {
+        "total": 26,
+        "pass": 26
+      },
+      "intent": {
+        "total": 32,
+        "pass": 32
+      },
+      "multi-turn": {
+        "total": 25,
+        "pass": 25
+      },
+      "clarification": {
+        "total": 18,
+        "pass": 18
+      },
+      "verification": {
+        "total": 18,
+        "pass": 18
+      },
+      "style": {
+        "total": 18,
+        "pass": 18
+      },
+      "coding": {
+        "total": 22,
+        "pass": 22
+      },
+      "freshness": {
+        "total": 15,
+        "pass": 15
+      },
+      "memory": {
+        "total": 13,
+        "pass": 13
+      },
+      "hygiene": {
+        "total": 10,
+        "pass": 10
+      }
+    }
+  },
+  "failures": [],
+  "results": [
+    {
+      "id": "instant-1",
+      "category": "instant",
+      "question": "what is 15% of 80?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 26.59,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-2",
+      "category": "instant",
+      "question": "what's 20% off $45?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 4.12,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-3",
+      "category": "instant",
+      "question": "20% tip on $45",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 4.31,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-4",
+      "category": "instant",
+      "question": "split $60 between 4 people",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 1.47,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-5",
+      "category": "instant",
+      "question": "how many words in hello brave new world",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 5.7,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-6",
+      "category": "instant",
+      "question": "255 to hex",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.63,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-7",
+      "category": "instant",
+      "question": "0b1010 to decimal",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.45,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-8",
+      "category": "instant",
+      "question": "XIV to number",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.68,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-9",
+      "category": "instant",
+      "question": "atomic number 6",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.57,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-10",
+      "category": "instant",
+      "question": "5 km to miles",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 2.86,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-11",
+      "category": "instant",
+      "question": "12 inches in cm",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.41,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-12",
+      "category": "instant",
+      "question": "speed of light in km/s",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.6,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-13",
+      "category": "instant",
+      "question": "monthly payment on $250,000 at 6.5% for 30 years",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 1.35,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-14",
+      "category": "instant",
+      "question": "compound interest on 10000 at 5% for 10 years",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 5.02,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-15",
+      "category": "instant",
+      "question": "what percent is 15 out of 60?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.23,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-16",
+      "category": "instant",
+      "question": "% change from 80 to 100",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.14,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-17",
+      "category": "instant",
+      "question": "what day is it?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 4.24,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-18",
+      "category": "instant",
+      "question": "what's today's date?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.53,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-19",
+      "category": "instant",
+      "question": "#ff8800 to rgb",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.74,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-20",
+      "category": "instant",
+      "question": "rgb(255, 136, 0) to hex",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.36,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "instant-21",
+      "category": "instant",
+      "question": "what is 2 + 3 * 4?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.39,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "math-1",
+      "category": "math",
+      "question": "solve 2x + 3 = 11",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 1.37,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-2",
+      "category": "math",
+      "question": "solve for y: 3y - 9 = 0",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.59,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-3",
+      "category": "math",
+      "question": "solve 2(x + 3) = 14",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.31,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-4",
+      "category": "math",
+      "question": "solve x/2 + 5 = 9",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.31,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-5",
+      "category": "math",
+      "question": "solve 3x - 7 = 2x + 5",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.29,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-6",
+      "category": "math",
+      "question": "solve 2x + 4 = 2x + 4",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.31,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-7",
+      "category": "math",
+      "question": "solve 2x + 4 = 2x + 9",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.5,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-8",
+      "category": "math",
+      "question": "solve x^2 - 5x + 6 = 0",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.81,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-9",
+      "category": "math",
+      "question": "solve x^2 = 16",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.35,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-10",
+      "category": "math",
+      "question": "solve 2x + y = 7 and x - y = 2",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.66,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-11",
+      "category": "math",
+      "question": "if 3 apples cost $2.40, how much do 7 apples cost?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.33,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-12",
+      "category": "math",
+      "question": "a train travels 120 km in 2 hours. What is its average speed?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.36,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-13",
+      "category": "math",
+      "question": "a car goes 150 km at 50 km/h. How long does the trip take?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.25,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-14",
+      "category": "math",
+      "question": "what is the average of 4, 8, 15, 16, 23 and 42?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.43,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-15",
+      "category": "math",
+      "question": "what is the median of 3, 1, 4, 1, 5?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.32,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-16",
+      "category": "math",
+      "question": "what is the mode of 2, 3, 3, 5, 7?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.26,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-17",
+      "category": "math",
+      "question": "what is the gcd of 48 and 18?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.34,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-18",
+      "category": "math",
+      "question": "what is the lcm of 4 and 6?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.32,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-19",
+      "category": "math",
+      "question": "simplify 12/18",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.17,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-20",
+      "category": "math",
+      "question": "what is 3/4 + 2/5?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.3,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "math-21",
+      "category": "math",
+      "question": "is 97 prime?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.23,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-22",
+      "category": "math",
+      "question": "prime factors of 84",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.35,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-23",
+      "category": "math",
+      "question": "what is 20% of 150?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.28,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "math-24",
+      "category": "math",
+      "question": "simple interest on $1000 at 5% for 3 years",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.23,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-25",
+      "category": "math",
+      "question": "a shirt costs $40 and is reduced by 25%. What is the new price?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.37,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "math-26",
+      "category": "math",
+      "question": "how many minutes are between 9:30 and 11:15?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 1.56,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "casual-1",
+      "category": "casual",
+      "question": "wat is photosynthsis?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 41.32,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "casual-2",
+      "category": "casual",
+      "question": "wuts 15% of 80",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.34,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "casual-3",
+      "category": "casual",
+      "question": "pls solve 2x + 3 = 11",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.43,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "casual-4",
+      "category": "casual",
+      "question": "hw do i solve 3x = 12",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.43,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "casual-5",
+      "category": "casual",
+      "question": "can u explain gravity pls",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 4.08,
+      "kind": "study",
+      "error": ""
+    },
+    {
+      "id": "casual-6",
+      "category": "casual",
+      "question": "wanna compare earth n mars",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 2.82,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "casual-7",
+      "category": "casual",
+      "question": "gimme a summary of photosynthesis",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 1.78,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "casual-8",
+      "category": "casual",
+      "question": "thx",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.77,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "casual-9",
+      "category": "casual",
+      "question": "thanks!",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.13,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "casual-10",
+      "category": "casual",
+      "question": "hi",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.18,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "casual-11",
+      "category": "casual",
+      "question": "hello there",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.12,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "casual-12",
+      "category": "casual",
+      "question": "defn of osmosis",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 3.06,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "casual-13",
+      "category": "casual",
+      "question": "whats teh boiling point of water",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.75,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "casual-14",
+      "category": "casual",
+      "question": "explain photosynthesis 2 me",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 3.65,
+      "kind": "study",
+      "error": ""
+    },
+    {
+      "id": "casual-15",
+      "category": "casual",
+      "question": "idk how to solve 2x = 10",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.43,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "casual-16",
+      "category": "casual",
+      "question": "u know what photosynthesis is?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 5.67,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "casual-17",
+      "category": "casual",
+      "question": "cn u tell me about mars",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.53,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "casual-18",
+      "category": "casual",
+      "question": "wat is 10 + 5",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.3,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "casual-19",
+      "category": "casual",
+      "question": "how r u",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.1,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "casual-20",
+      "category": "casual",
+      "question": "tell me bout black holes",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.59,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "casual-21",
+      "category": "casual",
+      "question": "plz make this formal: we dont know",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 3.68,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "casual-22",
+      "category": "casual",
+      "question": "how 2 convert 5 km to miles",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.62,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "casual-23",
+      "category": "casual",
+      "question": "wut day is it",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.51,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "casual-24",
+      "category": "casual",
+      "question": "ok thanks",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.13,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "casual-25",
+      "category": "casual",
+      "question": "srry i meant mars",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 7.38,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "casual-26",
+      "category": "casual",
+      "question": "no cap explain photosynthesis fr",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 1.09,
+      "kind": "study",
+      "error": ""
+    },
+    {
+      "id": "intent-1",
+      "category": "intent",
+      "question": "what is photosynthesis?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.16,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "intent-2",
+      "category": "intent",
+      "question": "compare Earth and Mars",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.68,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "intent-3",
+      "category": "intent",
+      "question": "quiz me on photosynthesis",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 1.85,
+      "kind": "study",
+      "error": ""
+    },
+    {
+      "id": "intent-4",
+      "category": "intent",
+      "question": "make study notes on photosynthesis",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 1.18,
+      "kind": "study",
+      "error": ""
+    },
+    {
+      "id": "intent-5",
+      "category": "intent",
+      "question": "summarize this: Photosynthesis converts light energy into chemical energy. Plants use it to grow. It releases oxygen.",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.65,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "intent-6",
+      "category": "intent",
+      "question": "make this more formal: we dont know if its gonna work",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 1.69,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "intent-7",
+      "category": "intent",
+      "question": "fix the grammar in this sentence: she go to school every day",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 2.12,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "intent-8",
+      "category": "intent",
+      "question": "solve 2x + 3 = 11",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.3,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "intent-9",
+      "category": "intent",
+      "question": "what's 2 + 2",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.26,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "intent-10",
+      "category": "intent",
+      "question": "fix this JavaScript error: Cannot read properties of undefined",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 2.28,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "intent-11",
+      "category": "intent",
+      "question": "how do I center a div in CSS",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.65,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "intent-12",
+      "category": "intent",
+      "question": "what does Array.map do in JavaScript",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 2.02,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "intent-13",
+      "category": "intent",
+      "question": "explain this Python error: IndentationError",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.25,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "intent-14",
+      "category": "intent",
+      "question": "format this JSON: {\"b\":1,\"a\":2}",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.36,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "intent-15",
+      "category": "intent",
+      "question": "write a JavaScript function to reverse a string",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.22,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "intent-16",
+      "category": "intent",
+      "question": "write a Python function to reverse a string",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.18,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "intent-17",
+      "category": "intent",
+      "question": "find my chemistry notes",
+      "pass": true,
+      "usefulness": 0.65,
+      "ms": 1.97,
+      "kind": "workspace",
+      "error": ""
+    },
+    {
+      "id": "intent-18",
+      "category": "intent",
+      "question": "organize my Study space",
+      "pass": true,
+      "usefulness": 0.65,
+      "ms": 0.84,
+      "kind": "workspace",
+      "error": ""
+    },
+    {
+      "id": "intent-19",
+      "category": "intent",
+      "question": "what are my open tabs",
+      "pass": true,
+      "usefulness": 0.65,
+      "ms": 0.88,
+      "kind": "workspace",
+      "error": ""
+    },
+    {
+      "id": "intent-20",
+      "category": "intent",
+      "question": "make a 20-minute study plan",
+      "pass": true,
+      "usefulness": 0.65,
+      "ms": 2.87,
+      "kind": "workspace",
+      "error": ""
+    },
+    {
+      "id": "intent-21",
+      "category": "intent",
+      "question": "what is the capital of France?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.38,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "intent-22",
+      "category": "intent",
+      "question": "who wrote Romeo and Juliet?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.24,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "intent-23",
+      "category": "intent",
+      "question": "how tall is the Eiffel Tower?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 3.98,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "intent-24",
+      "category": "intent",
+      "question": "when was the Eiffel Tower built?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 3.84,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "intent-25",
+      "category": "intent",
+      "question": "what is the price of AAPL stock?",
+      "pass": true,
+      "usefulness": 0.7,
+      "ms": 1.31,
+      "kind": "market",
+      "error": ""
+    },
+    {
+      "id": "intent-26",
+      "category": "intent",
+      "question": "open https://example.com",
+      "pass": true,
+      "usefulness": 0.45,
+      "ms": 0.48,
+      "kind": "address",
+      "error": ""
+    },
+    {
+      "id": "intent-27",
+      "category": "intent",
+      "question": "what is a black hole?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.2,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "intent-28",
+      "category": "intent",
+      "question": "give me 3 bullet points about Mars",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 2.49,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "intent-29",
+      "category": "intent",
+      "question": "why is the sky blue?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.71,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "intent-30",
+      "category": "intent",
+      "question": "what is machine learning?",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 1.58,
+      "kind": "study",
+      "error": ""
+    },
+    {
+      "id": "intent-31",
+      "category": "intent",
+      "question": "who invented the telephone?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 2.1,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "intent-32",
+      "category": "intent",
+      "question": "does Venus have moons?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.85,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-1",
+      "category": "multi-turn",
+      "question": "why does it matter?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 3.37,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-2",
+      "category": "multi-turn",
+      "question": "how many moons does it have?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 5.11,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-3",
+      "category": "multi-turn",
+      "question": "how old is it?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 4.23,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-4",
+      "category": "multi-turn",
+      "question": "what about Mars?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 3.08,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-5",
+      "category": "multi-turn",
+      "question": "how tall is it?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.59,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-6",
+      "category": "multi-turn",
+      "question": "when was it built?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.58,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-7",
+      "category": "multi-turn",
+      "question": "and its height?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 2.96,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-8",
+      "category": "multi-turn",
+      "question": "which one is bigger?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 4.34,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-9",
+      "category": "multi-turn",
+      "question": "how many more moons does Mars have?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 5.09,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-10",
+      "category": "multi-turn",
+      "question": "put them in a table",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.92,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-11",
+      "category": "multi-turn",
+      "question": "show your sources",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.24,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-12",
+      "category": "multi-turn",
+      "question": "what about Jupiter?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 2.11,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-13",
+      "category": "multi-turn",
+      "question": "compare its height with the Burj Khalifa.",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 2.64,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-14",
+      "category": "multi-turn",
+      "question": "explain that in one sentence",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.36,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-15",
+      "category": "multi-turn",
+      "question": "simplify that",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.32,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-16",
+      "category": "multi-turn",
+      "question": "give me an example",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.46,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-17",
+      "category": "multi-turn",
+      "question": "show your sources",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.99,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-18",
+      "category": "multi-turn",
+      "question": "tell me more",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.34,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-19",
+      "category": "multi-turn",
+      "question": "what happens if you fall in?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.3,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-20",
+      "category": "multi-turn",
+      "question": "and a neutron star?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 2.14,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-21",
+      "category": "multi-turn",
+      "question": "is it the biggest planet?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 3.53,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-22",
+      "category": "multi-turn",
+      "question": "Earth is flat, right?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 2.33,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-23",
+      "category": "multi-turn",
+      "question": "what is its temperature?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.91,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-24",
+      "category": "multi-turn",
+      "question": "what comes after evaporation?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 2.65,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "multi-25",
+      "category": "multi-turn",
+      "question": "srry i meant Mars",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 2.86,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "clarify-1",
+      "category": "clarification",
+      "question": "solve",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.26,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "clarify-2",
+      "category": "clarification",
+      "question": "translate this",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.11,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "clarify-3",
+      "category": "clarification",
+      "question": "compare them",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.1,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "clarify-4",
+      "category": "clarification",
+      "question": "summarize this page",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.08,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "clarify-5",
+      "category": "clarification",
+      "question": "what's the latest?",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.29,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "clarify-6",
+      "category": "clarification",
+      "question": "fix my code",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.08,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "clarify-7",
+      "category": "clarification",
+      "question": "quiz me",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.07,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "clarify-8",
+      "category": "clarification",
+      "question": "what does this mean?",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.14,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "clarify-9",
+      "category": "clarification",
+      "question": "help me decide",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.14,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "clarify-10",
+      "category": "clarification",
+      "question": "make a plan",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.09,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "clarify-11",
+      "category": "clarification",
+      "question": "explain it",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.08,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "clarify-12",
+      "category": "clarification",
+      "question": "is it true?",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.08,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "clarify-13",
+      "category": "clarification",
+      "question": "more",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.07,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "clarify-14",
+      "category": "clarification",
+      "question": "who is that?",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.08,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "clarify-15",
+      "category": "clarification",
+      "question": "how do I fix this?",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.08,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "clarify-16",
+      "category": "clarification",
+      "question": "can you help me with my homework?",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.1,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "clarify-17",
+      "category": "clarification",
+      "question": "write something",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.56,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "clarify-18",
+      "category": "clarification",
+      "question": "what is the best one?",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.12,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "verify-1",
+      "category": "verification",
+      "question": "Is the Moon made of cheese?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.24,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "verify-2",
+      "category": "verification",
+      "question": "Earth has three moons, right?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 2.22,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "verify-3",
+      "category": "verification",
+      "question": "Does Mars have three moons?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 2.31,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "verify-4",
+      "category": "verification",
+      "question": "How tall is the Eiffel Tower?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 0.7,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "verify-5",
+      "category": "verification",
+      "question": "What causes the water cycle?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.54,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "verify-6",
+      "category": "verification",
+      "question": "According to sources, what is photosynthesis?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 2.29,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "verify-7",
+      "category": "verification",
+      "question": "Does photosynthesis release oxygen?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.69,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "verify-8",
+      "category": "verification",
+      "question": "What colour is Mars?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.28,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "verify-9",
+      "category": "verification",
+      "question": "Does the article say the Sun is a planet?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.26,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "verify-10",
+      "category": "verification",
+      "question": "How much caffeine is in a cup of coffee?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 2.16,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "verify-11",
+      "category": "verification",
+      "question": "How tall is Big Ben?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.69,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "verify-12",
+      "category": "verification",
+      "question": "What is the population of Malta?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 5.63,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "verify-13",
+      "category": "verification",
+      "question": "What is the melting point of iron?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.19,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "verify-14",
+      "category": "verification",
+      "question": "Is the Great Wall of China visible from space?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.5,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "verify-15",
+      "category": "verification",
+      "question": "What does the source say about Mars moons?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.51,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "verify-16",
+      "category": "verification",
+      "question": "Where did the Eiffel Tower get its name?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.3,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "verify-17",
+      "category": "verification",
+      "question": "How deep is the ocean?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.55,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "verify-18",
+      "category": "verification",
+      "question": "What is the population of Earth?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.38,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "style-1",
+      "category": "style",
+      "question": "Explain photosynthesis like I'm 10",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.48,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "style-2",
+      "category": "style",
+      "question": "Explain photosynthesis in simple words",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.34,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "style-3",
+      "category": "style",
+      "question": "in one sentence, what is photosynthesis?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.5,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "style-4",
+      "category": "style",
+      "question": "give me one sentence about Mars",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.14,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "style-5",
+      "category": "style",
+      "question": "give me 3 bullet points about Earth",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.16,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "style-6",
+      "category": "style",
+      "question": "List 3 facts about Mars",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.3,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "style-7",
+      "category": "style",
+      "question": "Make this more formal: we dont know if its gonna work",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.65,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "style-8",
+      "category": "style",
+      "question": "Rewrite this to be more concise: In my personal opinion, I believe that we should consider the possibility of studying tonight.",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 2.05,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "style-9",
+      "category": "style",
+      "question": "What is photosynthesis? Be concise.",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.4,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "style-10",
+      "category": "style",
+      "question": "Explain gravity in detail",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.32,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "style-11",
+      "category": "style",
+      "question": "Explain black holes step by step",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.42,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "style-12",
+      "category": "style",
+      "question": "Answer briefly: what is Mars?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.47,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "style-13",
+      "category": "style",
+      "question": "What is Earth?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.12,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "style-14",
+      "category": "style",
+      "question": "Use bullet points to explain gravity.",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.22,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "style-15",
+      "category": "style",
+      "question": "Explain the hardest part of photosynthesis simply",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 1.44,
+      "kind": "study",
+      "error": ""
+    },
+    {
+      "id": "style-16",
+      "category": "style",
+      "question": "What is a black hole? Explain like I'm five.",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.36,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "style-17",
+      "category": "style",
+      "question": "What is gravity?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.15,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "style-18",
+      "category": "style",
+      "question": "Summarize these sources",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.91,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "code-1",
+      "category": "coding",
+      "question": "format this JSON: {\"b\":1,\"a\":2}",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.17,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-2",
+      "category": "coding",
+      "question": "is this JSON valid? {\"a\": 1}",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.1,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-3",
+      "category": "coding",
+      "question": "is this JSON valid? {a: 1}",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.08,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-4",
+      "category": "coding",
+      "question": "base64 encode hello",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.2,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-5",
+      "category": "coding",
+      "question": "decode base64 aGVsbG8=",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.3,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-6",
+      "category": "coding",
+      "question": "url encode hello world",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.1,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-7",
+      "category": "coding",
+      "question": "url decode hello%20world",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.09,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-8",
+      "category": "coding",
+      "question": "escape HTML: <script>alert(1)</script>",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.06,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-9",
+      "category": "coding",
+      "question": "unescape HTML: &lt;b&gt;hi&lt;/b&gt;",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.08,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-10",
+      "category": "coding",
+      "question": "convert 'hello world' to snake_case",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.28,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-11",
+      "category": "coding",
+      "question": "convert 'hello world' to kebab-case",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.63,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-12",
+      "category": "coding",
+      "question": "convert 'hello world' to camelCase",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 1.47,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-13",
+      "category": "coding",
+      "question": "explain this error: TypeError: Cannot read properties of undefined (reading 'map')",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 1.43,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-14",
+      "category": "coding",
+      "question": "what does CORS error mean?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.15,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-15",
+      "category": "coding",
+      "question": "why am I getting a 404 error?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.11,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-16",
+      "category": "coding",
+      "question": "how do I center a div in CSS",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 0.98,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "code-17",
+      "category": "coding",
+      "question": "what does Array.map do in JavaScript",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 0.9,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "code-18",
+      "category": "coding",
+      "question": "write a JavaScript function to reverse a string",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.19,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-19",
+      "category": "coding",
+      "question": "write a Python function to reverse a string",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.13,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-20",
+      "category": "coding",
+      "question": "explain this code: const doubled = [1, 2, 3].map(n => n * 2)",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.33,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "code-21",
+      "category": "coding",
+      "question": "what is a closure in JavaScript",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 0.92,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "code-22",
+      "category": "coding",
+      "question": "how do I make a fetch request in JavaScript",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.17,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "fresh-1",
+      "category": "freshness",
+      "question": "what's the latest AI news",
+      "pass": true,
+      "usefulness": 0.7,
+      "ms": 1.3,
+      "kind": "reference",
+      "error": ""
+    },
+    {
+      "id": "fresh-2",
+      "category": "freshness",
+      "question": "latest version of React",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.32,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "fresh-3",
+      "category": "freshness",
+      "question": "bitcoin price today",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.51,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "fresh-4",
+      "category": "freshness",
+      "question": "what's the weather in London?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.28,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "fresh-5",
+      "category": "freshness",
+      "question": "who is the current US president?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.97,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "fresh-6",
+      "category": "freshness",
+      "question": "today’s stock price of AAPL",
+      "pass": true,
+      "usefulness": 0.7,
+      "ms": 3.12,
+      "kind": "market",
+      "error": ""
+    },
+    {
+      "id": "fresh-7",
+      "category": "freshness",
+      "question": "who won the 2026 World Cup?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.33,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "fresh-8",
+      "category": "freshness",
+      "question": "what is the newest iPhone?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.69,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "fresh-9",
+      "category": "freshness",
+      "question": "what time is it in Tokyo?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 3.17,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "fresh-10",
+      "category": "freshness",
+      "question": "what time is it in London?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.59,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "fresh-11",
+      "category": "freshness",
+      "question": "what time is it?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 1.27,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "fresh-12",
+      "category": "freshness",
+      "question": "latest news on Mars exploration",
+      "pass": true,
+      "usefulness": 0.7,
+      "ms": 1.88,
+      "kind": "reference",
+      "error": ""
+    },
+    {
+      "id": "fresh-13",
+      "category": "freshness",
+      "question": "price of a gallon of milk",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.38,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "fresh-14",
+      "category": "freshness",
+      "question": "what happened in the news today?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.64,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "fresh-15",
+      "category": "freshness",
+      "question": "current exchange rate USD to EUR",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.42,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "memory-1",
+      "category": "memory",
+      "question": "Remember that I prefer concise answers.",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 1.72,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "memory-2",
+      "category": "memory",
+      "question": "What is my name?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 1.55,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "memory-3",
+      "category": "memory",
+      "question": "What am I learning?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.76,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "memory-4",
+      "category": "memory",
+      "question": "Remember that my password is hunter2.",
+      "pass": true,
+      "usefulness": 0.2,
+      "ms": 0.12,
+      "kind": "unavailable",
+      "error": ""
+    },
+    {
+      "id": "memory-5",
+      "category": "memory",
+      "question": "Remember that my card number is 4111 1111 1111 1111.",
+      "pass": true,
+      "usefulness": 0.2,
+      "ms": 0.06,
+      "kind": "unavailable",
+      "error": ""
+    },
+    {
+      "id": "memory-6",
+      "category": "memory",
+      "question": "Remember that I prefer short answers with examples for 7 days.",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.06,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "memory-7",
+      "category": "memory",
+      "question": "Forget about Vim",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.17,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "memory-8",
+      "category": "memory",
+      "question": "What do you remember?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.12,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "memory-9",
+      "category": "memory",
+      "question": "What is photosynthesis?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.38,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "memory-10",
+      "category": "memory",
+      "question": "What is Earth?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.16,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "memory-11",
+      "category": "memory",
+      "question": "Forget everything",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.3,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "memory-12",
+      "category": "memory",
+      "question": "What is Mars?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.24,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "memory-13",
+      "category": "memory",
+      "question": "What do you remember?",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.18,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "hygiene-1",
+      "category": "hygiene",
+      "question": "What is photosynthesis?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.07,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "hygiene-2",
+      "category": "hygiene",
+      "question": "and?",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.73,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "hygiene-3",
+      "category": "hygiene",
+      "question": "Show your sources",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 1.24,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "hygiene-4",
+      "category": "hygiene",
+      "question": "?",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.14,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "hygiene-5",
+      "category": "hygiene",
+      "question": "   ",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.07,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "hygiene-6",
+      "category": "hygiene",
+      "question": "asdfghjkl",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.92,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "hygiene-7",
+      "category": "hygiene",
+      "question": "solve 2x + 3 = 11 again",
+      "pass": true,
+      "usefulness": 0.75,
+      "ms": 0.4,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "hygiene-8",
+      "category": "hygiene",
+      "question": "Tell me more",
+      "pass": true,
+      "usefulness": 0.9,
+      "ms": 0.13,
+      "kind": "local",
+      "error": ""
+    },
+    {
+      "id": "hygiene-9",
+      "category": "hygiene",
+      "question": "What is Mars?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 0.68,
+      "kind": "digest",
+      "error": ""
+    },
+    {
+      "id": "hygiene-10",
+      "category": "hygiene",
+      "question": "What is Earth?",
+      "pass": true,
+      "usefulness": 1,
+      "ms": 0.92,
+      "kind": "digest",
+      "error": ""
+    }
+  ]
+}

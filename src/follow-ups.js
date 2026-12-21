@@ -110,5 +110,9 @@ export function followUps(result) {
     return choices;
   }
   if (result.kind === 'unavailable' || result.kind === 'address') return [];
+  // Clarifications, honest live-info answers, offline code tools and small talk
+  // should not offer an unrelated "Summarize the last answer" chip.
+  if (result.clarify || result.fresh || result.coding) return [];
+  if (result.kind === 'local' && result.agent === 'general' && !result.sources?.length) return [];
   return [{ question: 'Summarize the last answer', workflow: 'summarize' }];
 }

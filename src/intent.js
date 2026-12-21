@@ -6,6 +6,9 @@ import { textMatch } from './passages.js';
 import { fixSpelling, relatedSearches, workspaceCorrection } from './query-fix.js';
 import { loadReadings } from './readings.js';
 import { addressIntent, read, save } from './state.js';
+import { isCodeQuestion } from './code-help.js';
+import { looksLikeMath } from './math-reason.js';
+import { normalizeQuestion } from './language.js';
 
 export const AGENT_MENU = [
   { id: 'research', name: 'Research', icon: 'search', detail: 'Find answers with public sources' },
@@ -252,12 +255,23 @@ export function agentChoice(agent) {
 export const summaryCommand = /^(?:please\s+)?(?:summari[sz]e|give me (?:a )?summary (?:of )?|tl;?dr)\b[:\s]*/i;
 
 export function chooseWorkflow(question, selected = 'auto', context) {
-  if (/^(?:(?:please )?summari[sz]e )?(?:this|the active|my active|the current|my current) (?:tab|page|article|website)[.!?]*$/i.test(question)) return 'summarize';
-  if (selected === 'tabs' || selected === 'planner' || workspaceRequest(question, context)) return 'tabs';
+  const text = normalizeQuestion(typeof question === 'string' ? question : '');
+  if (/^(?:(?:please )?summari[sz]e )?(?:this|the active|my active|the current|my current) (?:tab|page|article|website)[.!?]*$/i.test(text)) return 'summarize';
+  if (selected === 'tabs' || selected === 'planner') return 'tabs';
   if (selected === 'compare') return 'research';
   if (selected === 'writer') return 'write';
   if (selected === 'math') return 'math';
-  if (selected === 'summarize' || summaryCommand.test(question)) return 'summarize';
-  if (selected === 'auto' && /\b(?:code example|javascript|html|css|web api|debug)\b/i.test(question)) return 'code';
+  if (selected === 'auto') {
+    const asksStudy = /\b(?:make|create|build|write|generate|give|prepare)\b[^.?!]{0,40}\b(?:study notes?|study guide|revision notes|cheat sheet|practice quiz|quiz)\b/i.test(text)
+      || /^(?:quiz|test|practice test) me\b/i.test(text);
+    const asksWriter = /\b(?:make|write|rewrite|turn|sound|change)\b[^.?!]{0,30}\b(?:more formal|formal|formal tone|professional|more casual|casual tone|more concise|shorter|clearer|polished|grammar|spelling|corrected)\b/i.test(text)
+      || /\b(?:fix|correct|check|proofread)\s+(?:the\s+|my\s+|this\s+)?(?:grammar|spelling|sentence|text|writing|paragraph|typos?|mistakes?)\b/i.test(text);
+    if (asksStudy) return 'study';
+    if (asksWriter) return 'write';
+    if (isCodeQuestion(text)) return 'code';
+    if (looksLikeMath(text)) return 'math';
+  }
+  if (selected === 'tabs' || selected === 'planner' || workspaceRequest(text, context)) return 'tabs';
+  if (selected === 'summarize' || summaryCommand.test(text)) return 'summarize';
   return selected;
 }

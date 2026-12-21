@@ -134,7 +134,8 @@ function answerFrom(rows, intent) {
   if (cited) {
     const sources = docs.map(doc => doc.source);
     return digest('Research', heading, rows.map(row => row.quote), sources, { agent: 'browser', references,
-      query: heading, quiet: true, private: true, publicEvidence: true, seen, citations: rows.map(row => row.doc.url) });
+      query: heading, quiet: true, private: true, publicEvidence: true, seen, citations: rows.map(row => row.doc.url),
+      ...(intent.summarySources ? { caveat: 'This is a summary of the cited sources only.' } : {}) });
   }
   const items = rows.map(({ doc, quote }) => ({ ...ref(doc), detail: quote, quote }));
   const count = docs.length;
@@ -172,6 +173,7 @@ function parseIntent(question, context, last) {
   const agenda = agendaRequest(question);
   const page = directPage.test(question);
   const personal = workspaceRequest(question, context);
+  const summarySources = /\b(?:these|those|the previous|last) (?:sources|passages|articles|citations)\b/i.test(question);
   const refine = followScope.test(question) || short || expand || concepts || prioritize || referential.test(question) || /\bcompare (?:it|that|this)\b/i.test(question) ||
     /\b(?:last answer|these sources|previous reply|quiz me on (?:this|that)|that into|turn this|from this|both|same thing)\b/i.test(question);
   const explicitWorkspace = personal && !/^(?:only|just)\b/i.test(question) && !/\b(?:those|these|them)\b/i.test(question);
@@ -182,7 +184,7 @@ function parseIntent(question, context, last) {
   const plan = timed || prior && /\b(?:plan|checklist)\b/i.test(question);
   const workspaceFollow = Boolean(last?.references?.length) && concepts || prioritize && Boolean(last?.agenda) ||
     Boolean(last?.study) && (hints || revision);
-  return { which, quiz, multipleExam, short, expand, concepts, hints, prioritize, revision, learnedQuiz, minutes, timed, agenda, page, prior, specific, plan,
+  return { which, quiz, multipleExam, short, expand, concepts, hints, prioritize, revision, learnedQuiz, minutes, timed, agenda, page, prior, specific, plan, summarySources,
     use: specific || prior || agenda || timed || learnedQuiz || workspaceQuestion || quiz && personal || workspaceFollow };
 }
 
@@ -403,5 +405,5 @@ export async function answerInContext(question, { context, previous, pageScope, 
   }
   if (quiz) return studyAnswer(rows, intent.multipleExam);
   onStep('Linking each passage to its source');
-  return answerFrom(rows, { overview, skip });
+  return answerFrom(rows, { overview, skip, summarySources: intent.summarySources });
 }

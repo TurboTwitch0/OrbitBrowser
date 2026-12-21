@@ -111,6 +111,10 @@ function display(instant, zone, withTime) {
 }
 const locationName = zone => zone.split('/').at(-1).replaceAll('_', ' ');
 function clockAnswer(text, now) {
+  if (/^(?:what(?:'s| is) )?(?:the )?(?:local |current )?time(?: is it)?(?: now| right now)?$/.test(text) || /^what time is it$/.test(text)) {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return { kind: 'clock', label: 'Local time', value: display(now, zone, true), detail: 'Local time · ' + display(now, zone, false) };
+  }
   const current = /^(?:what )?(?:the )?(?:local |current )?time(?: is it)? in (.+?)(?: now| right now)?$/.exec(text)
     || /^(.+?) (?:local )?time(?: now)?$/.exec(text);
   if (current) {

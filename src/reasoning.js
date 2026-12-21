@@ -349,6 +349,7 @@ const tableRequest = /\b(?:comparison|compare)\s+table\b|\b(?:put|make|turn|crea
 const moreOfRequest = /^(?:and\s+)?which\s+(?:one|of them|of the (?:two|three|four))?\s*(?:has|have|had|contains?|holds?)\s+(more|the most|fewer|less|the fewest)\s+(.+?)[?.!]*$/i;
 const dimensionRequest = /^(?:and\s+)?which\s+(?:one|of them|of the (?:two|three|four))?\s*(?:is|was|are|were)\s+(taller|higher|bigger|larger|smaller|older|younger|longer|shorter|wider|deeper|faster|heavier|lighter|closer|farther|further)(?:\s+(.+?))?[?.!]*$/i;
 const differenceRequest = /^(?:and\s+)?(?:how many|how much)\s+more(?:\s+(.+?))?[?.!]*$|^(?:what(?:'s| is) the )?difference(?:\s+between them)?[?.!]*$/i;
+const moreCountRequest = /^how many more\s+(.+?)\s+(?:does|do|has|have)\s+(.+?)\s+have(?:\s+than\s+(.+?))?[?.!]*$/i;
 const aboutRequest = /^(?:and\s+)?what about\s+(?:the\s+)?(.+?)[?.!]*$/i;
 const compareAttributeRequest = /^compare\s+(?:its|it'?s|the|that)\s+(height|width|age|length|depth|speed|size|mass|weight|population|area|distance)\s+(?:with|to|and)\s+(.+?)[?.!]*$/i;
 
@@ -475,6 +476,16 @@ export async function followUpAnswer(question, { last, browse = 'auto', signal, 
       return { kind: 'unavailable', label, agent: 'browser', sources: [], references: [],
         text: 'I couldn’t verify that date from the cited source. Open the source to check.' };
     }
+  }
+
+  if (state && moreCountRequest.test(trimmed)) {
+    const attribute = moreCountRequest.exec(trimmed)[1].replace(/[?.!]+$/, '');
+    onStep?.('Comparing the cited counts');
+    const evidence = await evidenceFor(state, attribute, { readMore });
+    signal?.throwIfAborted();
+    const result = compareEvidence(evidence, question, label);
+    if (result.comparison?.entries?.length >= 2) return differenceAnswer(result, question, label) || result;
+    return result;
   }
 
   if (differenceRequest.test(trimmed)) {

@@ -5,6 +5,7 @@ import { read, save } from './state.js';
 import { timeAnswer } from './time-answers.js';
 import { extraInstant } from './instant-extra.js';
 import { fixSpelling } from './query-fix.js';
+import { normalizeQuestion } from './language.js';
 import snapshot from './ecb-rates.json' with { type: 'json' };
 
 // Multipliers convert to a common base within each dimension. Temperatures
@@ -128,9 +129,11 @@ function percentage(text) {
 }
 
 export function instantPreview(input) {
-  const query = input.trim().replace(/\s+/g, ' ').toLowerCase().replace(/[‘’]/g, "'");
-  if (query.length < 2 || query.length > 256 || /[\r\n]/.test(input)) return {};
-  const term = query.replace(/^(?:what(?:'s| is)|how much is)\s+/, '').replace(/[?？]$/, '').trim();
+  const prepared = typeof input === 'string' ? normalizeQuestion(input) : '';
+  const query = prepared.trim().replace(/\s+/g, ' ').toLowerCase().replace(/[‘’]/g, "'");
+  if (query.length < 2 || query.length > 256 || /[\r\n]/.test(prepared)) return {};
+  const rawTerm = query.replace(/^(?:what(?:'s| is)|how much is)\s+/, '').replace(/[?？]$/, '').trim();
+  const term = rawTerm.replace(/^(?:how\s+(?:do i|can i|to)\s+)?convert\s+(?=\d)/, '').replace(/^(?:current\s+)?exchange rate\s+/, '').replace(/^current\s+/, '').trim();
   const plain = query.replace(/[?？]+$/, '').trim();
   const parse = value => timeAnswer(value) || percentage(value) || math(value) || snippetFor(value) || extraInstant(value);
   // Date and clock questions need their leading words, such as “what's today's date”.

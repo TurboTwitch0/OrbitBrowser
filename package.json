@@ -8,6 +8,7 @@
     "build": "vite build && node scripts/add-orbit-route.mjs",
     "preview": "vite preview --host 0.0.0.0 --port 3000 --strictPort",
     "test": "node --test server/*.test.js",
+    "test:eval": "node scripts/eval-intelligence.mjs --out evals/latest.json",
     "test:browser": "node --test test/browser.test.js",
     "test:live": "node scripts/smoke-live.mjs",
     "test:semantic": "npm run build && node scripts/verify-meaning.mjs"

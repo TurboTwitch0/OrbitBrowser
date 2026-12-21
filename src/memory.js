@@ -231,13 +231,65 @@ export function assistantMemoryPrompt(query) {
 }
 
 const rememberCommand = /^(?:please\s+)?(?:remember(?:\s+(?:that|this))?|keep in mind(?:\s+that)?|add to memory|save to memory)\s*[:,\-]?\s*(.+)$/i;
+const callMeCommand = /^(?:please\s+)?(?:call me|my name is)\s+([\p{L}][\p{L}' -]{1,38})[.!]*$/iu;
 const forgetCommand = /^(?:please\s+)?(?:forget(?:\s+(?:that|about))?|remove from memory|delete (?:from |the )?memory)\s*[:,\-]?\s*(.+)$/i;
 const listCommand = /^(?:please\s+)?(?:what do you (?:remember|know about me)|show(?:\s+me)?(?:\s+my|\s+your)?\s+memor(?:y|ies)|list(?:\s+my|\s+your)?\s+memor(?:y|ies)|view memory)[?.!]*$/i;
+
+/** The name the user explicitly asked Orbit to remember, if memory is on. */
+export function rememberedName() {
+  if (!memoryEnabled()) return '';
+  for (const item of listMemories()) {
+    const match = /(?:my name is|call me)\s+([\p{L}][\p{L}' -]{1,38})/iu.exec(item.text);
+    if (match) return match[1].trim().replace(/[.!]+$/, '');
+  }
+  return '';
+}
+
+/** Response format preferences from opt-in memory. */
+export function memoryAnswerStyle() {
+  if (!memoryEnabled()) return {};
+  const style = {};
+  for (const item of listMemories()) {
+    if (!['preference', 'workflow', 'note'].includes(item.type)) continue;
+    if (/\b(?:concise|short answers?|brief answers?|keep (?:it|answers?) short|short replies?|no long answers?)\b/i.test(item.text)) style.concise = true;
+    if (/\b(?:bullet(?:ed)? points?|use bullets?|as bullets?|bulleted list)\b/i.test(item.text)) style.bullets = true;
+  }
+  return style;
+}
+
+function personalRecall(question) {
+  const text = String(question || '').trim();
+  if (!/^(?:what|who|do you (?:know|remember)|tell me)\b/i.test(text)) return null;
+  if (!memoryEnabled()) {
+    if (/^(?:what(?:'s| is) my name|what am i (?:learning|studying)|what do you remember)/i.test(text)) {
+      return { kind: 'local', label: 'Memory', agent: 'general', private: true, heading: 'Memory is off', sources: [],
+        text: 'Memory is turned off, so I am not using saved personal details. Turn it on in Memory settings if you want me to remember them.' };
+    }
+    return null;
+  }
+  const items = listMemories();
+  const answer = (heading, text, extra = {}) => ({ kind: 'local', label: 'Memory', agent: 'general', private: true, heading, sources: [], text, ...extra });
+  const name = rememberedName();
+  if (/^(?:what(?:'s| is) my name|who am i|do you (?:know|remember) my name|tell me my name)[?.!]*$/i.test(text)) {
+    return name ? answer('Your name', 'Your name is ' + name + '. You asked me to remember it on this device.') : answer('Your name', 'You have not told me your name yet. Say “Remember that my name is …” if you want me to keep it on this device.');
+  }
+  const learning = items.map(item => /(?:i am|i'm)\s+(?:learning|studying)\s+(.+?)[.!]*$/i.exec(item.text)?.[1]).find(Boolean);
+  if (/^(?:what am i (?:learning|studying)|what (?:subject|topic) am i (?:learning|studying)|what do i study)[?.!]*$/i.test(text)) {
+    return learning ? answer('What you are learning', 'You are learning ' + learning.trim() + ', based on what you asked me to remember.') : answer('What you are learning', 'You have not saved what you are learning yet. Say “Remember that I am learning …” to add it.');
+  }
+  if (/^(?:where do i live|what is my (?:city|country|home town)|what(?:'s| is) my favou?rite \w+|what do i prefer|what are my preferences)[?.!]*$/i.test(text)) {
+    const relevant = items.filter(item => /\b(?:live|from|favou?rite|prefer|like|love|hate|usually)\b/i.test(item.text));
+    if (relevant.length) return answer('Saved preferences', relevant.slice(0, 5).map(item => '- ' + item.text).join('\n'));
+  }
+  return null;
+}
 
 export function parseMemoryCommand(text) {
   if (typeof text !== 'string' || text.length > 1200) return null;
   const trimmed = text.trim();
   if (listCommand.test(trimmed)) return { action: 'list' };
+  const callMe = callMeCommand.exec(trimmed);
+  if (callMe) return { action: 'save', text: 'my name is ' + callMe[1].trim(), type: 'preference' };
   const remember = rememberCommand.exec(trimmed);
   if (remember && remember[1].trim().length >= 3) {
     let text = remember[1].trim();
@@ -256,6 +308,8 @@ export function parseMemoryCommand(text) {
 }
 
 export function memoryCommandAnswer(text) {
+  const personal = personalRecall(text);
+  if (personal) return personal;
   const command = parseMemoryCommand(text);
   if (!command) return null;
   const label = 'Memory';
@@ -272,6 +326,12 @@ export function memoryCommandAnswer(text) {
   if (command.action === 'forget') {
     if (!memoryEnabled()) return { kind: 'local', label, agent: 'general', private: true, heading: 'Memory', sources: [],
       text: 'Memory is off. You can manage saved items in Memory settings.' };
+    if (/^(?:everything|all|all memories|all my memories|it all|them all)$/i.test(command.query.trim())) {
+      const count = listMemories().length;
+      clearMemories();
+      return { kind: 'local', label, agent: 'general', private: true, heading: 'Memory cleared', sources: [],
+        text: count ? `Cleared all ${count} saved ${count === 1 ? 'memory' : 'memories'} on this device.` : 'There were no saved memories to clear.', memory: { action: 'clear' } };
+    }
     const query = fold(command.query);
     const matches = listMemories().filter(item => fold(item.text).includes(query) || query.includes(fold(item.text)));
     if (!matches.length) return { kind: 'local', label, agent: 'general', private: true, heading: 'Memory', sources: [],
@@ -283,7 +343,7 @@ export function memoryCommandAnswer(text) {
   if (command.action === 'save') {
     if (!memoryEnabled()) return { kind: 'unavailable', label, private: true, sources: [], heading: 'Memory is off',
       text: 'Memory is turned off. Open Memory settings in the header to enable it first, then ask again.' };
-    const saved = addMemory(command.text, { expiresInDays: command.expiresInDays });
+    const saved = addMemory(command.text, { type: command.type, expiresInDays: command.expiresInDays });
     if (!saved.ok) return { kind: 'unavailable', label, private: true, sources: [], heading: 'Not saved', text: saved.error };
     const until = saved.item.expiresAt ? ' It will be forgotten after ' + new Date(saved.item.expiresAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) + '.' : '';
     return { kind: 'local', label, agent: 'general', private: true, heading: saved.duplicate ? 'Already remembered' : 'Saved to memory', sources: [],

@@ -1,6 +1,8 @@
 import { bestReferencePassage } from './turbo-search.js';
 import { keySentences } from './workspace-answers.js';
 import { fold } from './match.js';
+import { keywords } from './passages.js';
+import { verifyClaim, findContradictions, contradictionNote } from './verify.js';
 
 export function comparisonTopics(query) {
   const pattern = /^(?:(?:compare |(?:what(?:'s| is| are) (?:the )?)?differences? between )(.+?) (?:and|to|with|vs\.?|versus) (.+)|(.+?) (?:vs\.?|versus) (.+))$/i;
@@ -110,6 +112,8 @@ export function referenceAnswer(sources, topic, question, label) {
   const pair = requested.length ? requested : comparisonTopics(topic);
   if (pair.length) return comparisonAnswer(pair, sources, topic, label);
   sources = topicReferences(topic, sources);
+  const verified = verifyClaim(question, sources, label, topic);
+  if (verified) return verified;
   const best = bestReferencePassage(question, topic, sources);
   const lead = best?.source || sources[0];
   const points = [];
@@ -120,18 +124,35 @@ export function referenceAnswer(sources, topic, question, label) {
     citations.push(source.url);
   };
   if (best) add(best.source, best.quote);
+  const wanted = keywords(question).filter(word => word.length >= 3 && !['right', 'true', 'correct'].includes(word));
+  const scored = (typeof Intl.Segmenter === 'function'
+    ? Array.from(new Intl.Segmenter('en', { granularity: 'sentence' }).segment(lead.excerpt), part => part.segment.trim())
+    : lead.excerpt.split(/(?<=[.!?])\s+/).map(item => item.trim()))
+    .filter(sentence => sentence.length >= 8 && /[.!?][”’"')\]]*$/.test(sentence))
+    .map((sentence, index) => {
+      const lower = fold(sentence);
+      const score = wanted.reduce((sum, word) => sum + (lower.includes(word) ? 2 : 0) + (new RegExp('\\b' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(lower) ? 1 : 0), 0);
+      return { sentence, index, score };
+    })
+    .sort((a, b) => b.score - a.score || a.index - b.index);
   const sentences = keySentences(lead.excerpt, 4);
-  if (!points.length) add(lead, sentences[0]);
+  const rankedSentences = [...scored.map(item => item.sentence), ...sentences];
+  if (!points.length) add(lead, rankedSentences[0]);
   for (const source of sources) {
     if (subject(lead.title) === subject(topic)) break;
     if (source === lead || points.length >= 3) continue;
     const support = bestReferencePassage(question, topic, [source]);
     if (support) add(source, support.quote);
   }
-  for (const sentence of sentences) {
+  for (const sentence of rankedSentences) {
     if (points.length >= 3) break;
     add(lead, sentence);
   }
   if (!points.length) points.push('Open a source below to read the article.');
-  return digest(label, lead.title, points, sources, { query: topic, agent: 'browser', citations });
+  const conflicts = findContradictions(sources, question);
+  const caveat = contradictionNote(conflicts);
+  const answer = digest(label, lead.title, points, sources, { query: topic, agent: 'browser', citations,
+    ...(caveat ? { caveat, contradictions: conflicts } : {}) });
+  if (conflicts.length) answer.contradictions = conflicts;
+  return answer;
 }

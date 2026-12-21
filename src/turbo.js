@@ -15,7 +15,7 @@ import { agentControls, bindSearchField } from './search-field.js';
 import { workspaceRequest } from './workspace-answers.js';
 import { copyAnswer } from './copy-answer.js';
 import { buildLocalContext, searchFollowupQuery } from './turbo-context.js';
-import { memoryCommandAnswer, assistantMemoryPrompt } from './memory.js';
+import { memoryCommandAnswer, assistantMemoryPrompt, rememberedName } from './memory.js';
 import { recallAnswer } from './recall.js';
 import { studyCoachAnswer } from './study-coach.js';
 import { helpAnswer } from './help.js';
@@ -33,6 +33,9 @@ import { saveTurboFolderNote } from './turbo-files.js';
 import { parseAnswerStyle, renderMarkdown, searchThreads } from './turbo-chat-tools.js';
 import { spokenText } from './plain-text.js';
 import { instantPreview } from './instant.js';
+import { normalizeQuestion, smallTalkAnswer } from './language.js';
+import { codeHelpAnswer } from './code-help.js';
+import { freshnessChatAnswer } from './freshness.js';
 
 const TURBO_APPS = [...UNIVERSE_APPS, ...TURBO_AI_DESTINATIONS, ...EXTERNAL_APPS];
 const LOCAL = 'local';
@@ -1273,12 +1276,14 @@ export function mountTurbo(root, {
       }
     }
     const mode = needsModel(currentAgent) ? provider() : LOCAL;
+    const normalized = normalizeQuestion(text);
     // Deterministic answers stay on this device, even when the chat's reply mode is online.
     const calculation = currentAgent === 'general' && !activeThread?.private ? answerTurboCalculation(text) : null;
     const instant = !calculation && currentAgent === 'general' && !activeThread?.private ? instantText(instantPreview(text).answer) : '';
     const help = currentAgent === 'general' && !activeThread?.private ? helpAnswer(text, { standalone: true }) ?? highlightRecallAnswer(text) ?? noteQuizChatAnswer(text) ?? highlightQuizChatAnswer(text) : null;
     const localAssistant = help ?? (currentAgent === 'general' && !activeThread?.private && calculation === null
-      ? memoryCommandAnswer(text) ?? recallAnswer(text) ?? reviewChatAnswer(text) ?? explainMistakeChatAnswer(text) ??
+      ? smallTalkAnswer(normalized, { name: rememberedName() }) ?? codeHelpAnswer(normalized) ?? freshnessChatAnswer(normalized) ??
+        memoryCommandAnswer(text) ?? recallAnswer(text) ?? reviewChatAnswer(text) ?? explainMistakeChatAnswer(text) ??
         noteSearchAnswer(text) ?? studyReportAnswer(text) ?? studyCoachAnswer(text) : null);
     if (currentAgent === SEARCH && !navigator.onLine) {
       notify('Connect to the internet to search. Your question is still here.', 'error');
