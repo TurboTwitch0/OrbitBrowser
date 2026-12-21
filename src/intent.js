@@ -10,7 +10,8 @@ import { addressIntent, read, save } from './state.js';
 import { isCodeQuestion } from './code-help.js';
 import { looksLikeMath } from './math-reason.js';
 import { normalizeQuestion } from './language.js';
-import { autocomplete, findPassage, loadSavedSearches, parseSearchQuery, savedSearchMatches, searchWorkspace } from './search-engine.js';
+import { autocomplete, findPassage, loadSavedSearches, loadSearchFrequency, parseSearchQuery, savedSearchMatches, searchWorkspace } from './search-engine.js';
+import { loadHighlights } from './highlights.js';
 
 export const AGENT_MENU = [
   { id: 'research', name: 'Research', icon: 'search', detail: 'Find answers with public sources' },
@@ -73,7 +74,18 @@ export function clearOldSearches(days = 7) {
 
 const notes = new Set(['notes', 'answer-note', 'journal', 'studio', 'document']);
 const ranked = (a, b) => b.match - a.match;
-const bodyText = tab => tab.searchText || tab.text || tab.paragraphs?.join('\n') || tab.excerpt;
+const bodyTextCache = new WeakMap();
+function bodyText(tab) {
+  if (tab.searchText) return tab.searchText;
+  if (tab.text) return tab.text;
+  const paragraphs = tab.paragraphs;
+  if (!paragraphs) return tab.excerpt;
+  const cached = bodyTextCache.get(tab);
+  if (cached && cached.paragraphs === paragraphs) return cached.value;
+  const value = paragraphs.join('\n');
+  bodyTextCache.set(tab, { paragraphs, value });
+  return value;
+}
 
 function tabTime(tab) {
   for (const key of ['updatedAt', 'createdAt', 'savedAt', 'addedAt']) {
@@ -85,6 +97,23 @@ function tabTime(tab) {
 
 function tabTags(tab) {
   return (Array.isArray(tab.tags) ? tab.tags : String(tab.tags || tab.tag || '').split(/[,\s]+/)).map(fold).filter(Boolean);
+}
+
+// Fold body text once per tab and reuse it for every keystroke. This keeps
+// typing fast when a space has hundreds of long notes or articles.
+const bodySearchCache = new WeakMap();
+function bodyHit(tab, text, filter) {
+  if (!text || filter.length < 3 || filter.length > 120) return;
+  const raw = typeof text === 'string' ? text : String(text);
+  let cached = bodySearchCache.get(tab);
+  // Compare the original string first. Normalizing 48,000 characters again on
+  // every keystroke was the main cost of typing in a large workspace.
+  if (!cached || cached.raw !== raw) {
+    const sample = raw.slice(0, 48000).replace(/\s+/g, ' ').trim();
+    cached = { raw, sample, normalized: fold(sample) };
+    bodySearchCache.set(tab, cached);
+  }
+  return matchNormalizedText(cached.sample, cached.normalized, filter);
 }
 
 function matchingTabs(spaces, filter, scope = {}) {
@@ -112,11 +141,9 @@ function matchingTabs(spaces, filter, scope = {}) {
       const terms = fold([tab.title, tab.category, kind, uri, space.label, tab.alias, tab.folder, tab.tags].filter(Boolean).join(' '));
       if (tokens.length && tokens.every(word => terms.includes(word))) match = 38;
       else if (filter.length >= 3) {
-        hit = textMatch(bodyText(tab), filter);
-        if (!hit) {
-          const passage = findPassage(bodyText(tab), filter, { requireAll: true });
-          if (passage) hit = { snippet: passage.snippet, match: passage.quote, exact: false };
-        }
+        // One cheap window scan is enough for a typing preview. Ranking the
+        // best passage for every tab on every keypress was the slow path.
+        hit = bodyHit(tab, bodyText(tab), filter);
         if (hit) match = hit.exact && filter.length > 4 ? 54 : 45;
       }
     }
@@ -134,8 +161,8 @@ function scopedTabs(term, spaces, parsed) {
   };
   if (!parsed?.hasFilters) return;
   if (parsed.filters.invalidSpace || scope.space === '' && parsed?.filters.spaceText) return { groups: [], error: 'Try in:home, in:study or in:workshop.' };
-  if (scope.kind && (scope.kind.startsWith('invalid:') || !['note', 'bookmark', 'web', 'canvas', 'tab', 'all', 'document', 'reading', 'chat', 'conversation'].includes(scope.kind))) {
-    return { groups: [], error: 'Try is:note, is:bookmark, is:web, is:canvas, is:reading or is:chat.' };
+  if (scope.kind && (scope.kind.startsWith('invalid:') || !['note', 'bookmark', 'web', 'canvas', 'tab', 'all', 'document', 'reading', 'chat', 'conversation', 'highlight'].includes(scope.kind))) {
+    return { groups: [], error: 'Try is:note, is:bookmark, is:web, is:canvas, is:reading, is:highlight or is:chat.' };
   }
   if (parsed?.filters.site === '' && /(?:^|\s)site:/i.test(term)) return { groups: [], error: 'Enter a site, like site:example.com.' };
   const search = searchWorkspace(parsed.raw || term, spaces, { parsed, limit: 20, activeSpaceId: spaces[0]?.id || '' });
@@ -188,6 +215,19 @@ function readingHit(reading, filter) {
   }
 }
 
+function highlightMatches(filter) {
+  if (!filter || filter.length < 3 || filter.length > 120) return [];
+  return loadHighlights().flatMap(highlight => {
+    const titleScore = matchScore(highlight.title, filter);
+    const hit = titleScore ? null : bodyHit(highlight, [highlight.quote, highlight.note].join(' '), filter);
+    if (!titleScore && !hit) return [];
+    let host = '';
+    try { host = new URL(highlight.url).hostname.replace(/^www\./, ''); } catch { return []; }
+    return [{ type: 'highlight', icon: 'note', title: highlight.title, subtitle: 'Highlight · ' + host,
+      url: highlight.url, description: hit?.snippet || highlight.quote, quote: hit?.match || highlight.quote, match: titleScore || 48 }];
+  }).sort(ranked).slice(0, 2);
+}
+
 function readingMatches(filter) {
   if (!filter || filter.length < 3 || filter.length > 120) return [];
   return loadReadings().flatMap(reading => {
@@ -201,8 +241,9 @@ function readingMatches(filter) {
   }).sort(ranked).slice(0, 3);
 }
 
+const filterQuery = query => /(?:^|\s)(?:in|space|is|type|kind|tag|tags|before|after|year|site):/i.test(String(query || ''));
 const savedChoice = (item, match) => ({ type: 'saved', workflow: item.workflow || 'auto', icon: 'bookmark',
-  title: item.query, subtitle: 'Saved search', match: match || item.match || 50 });
+  title: item.query, subtitle: filterQuery(item.query) ? 'Saved filter' : 'Saved search', match: match || item.match || 50 });
 const cleanCommand = value => String(value || '').replace(/^[“"']|[”"']$/g, '').replace(/[?.!]+$/, '').trim();
 
 export function suggestions(value, spaces, history, selectedAgent, engine = 'duckduckgo') {
@@ -221,24 +262,28 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
     return { groups };
   }
   const saved = loadSavedSearches();
-  const saveCommand = /^(?:please\s+)?(?:save|pin)\s+(?:this\s+|the\s+|my\s+)?search(?:\s+(?:for|as|:))?\s*(.*)$/i.exec(query);
+  const saveCommand = /^(?:please\s+)?(?:save|pin)\s+(?:this\s+|the\s+|my\s+)?(search|filter)(?:\s+(?:for|as|:))?\s*(.*)$/i.exec(query);
   if (saveCommand) {
-    const target = cleanCommand(saveCommand[1]) || cleanCommand(history[0]?.query);
+    const wantsFilter = /filter/i.test(saveCommand[1]);
+    const target = cleanCommand(saveCommand[2]) || cleanCommand(history[0]?.query);
     if (target && !isPrivatePrompt(target)) {
-      add('Save search', [{ type: 'save-search', icon: 'bookmark', title: 'Save “' + target + '”', subtitle: 'Saved searches', description: 'Keep this search on this device', query: target, workflow: history[0]?.query === target ? history[0].workflow || 'auto' : 'auto' }]);
+      const label = wantsFilter ? 'Save filter' : 'Save search';
+      add(label, [{ type: 'save-search', icon: 'bookmark', title: 'Save ' + (wantsFilter ? 'filter ' : '') + '“' + target + '”', subtitle: 'Saved searches', description: 'Keep this ' + (wantsFilter ? 'filter' : 'search') + ' on this device', query: target, workflow: history[0]?.query === target ? history[0].workflow || 'auto' : 'auto' }]);
     } else {
-      groups.push({ title: 'Save search', items: [] });
-      return { groups, error: 'Type a search to save, or choose “Save this search” after a search.' };
+      groups.push({ title: wantsFilter ? 'Save filter' : 'Save search', items: [] });
+      return { groups, error: 'Type a ' + (wantsFilter ? 'filter' : 'search') + ' to save, or choose “Save this search” after a search.' };
     }
     return { groups };
   }
-  const savedList = /^(?:show\s+)?(?:my\s+)?saved searches?(?:\s+(?:for|about))?\s*(.*)$/i.exec(query);
+  const savedList = /^(?:show\s+)?(?:my\s+)?saved (searches?|filters?)(?:\s+(?:for|about))?\s*(.*)$/i.exec(query);
   if (savedList) {
-    const wanted = cleanCommand(savedList[1]);
-    const rows = wanted ? savedSearchMatches(wanted, saved, 20) : saved.map(item => ({ ...item, match: 50 }));
-    if (rows.length) add('Saved searches', rows.map(item => savedChoice(item)));
-    else add('Saved searches', []);
-    return { groups, error: rows.length ? '' : wanted ? 'No saved search matches “' + wanted + '”.' : 'No saved searches yet. Type a search, then choose “Save this search”.' };
+    const filtersOnly = /filters?$/i.test(savedList[1]);
+    const wanted = cleanCommand(savedList[2]);
+    const pool = filtersOnly ? saved.filter(item => filterQuery(item.query)) : saved;
+    const rows = wanted ? savedSearchMatches(wanted, pool, 20) : pool.map(item => ({ ...item, match: 50 }));
+    if (rows.length) add(filtersOnly ? 'Saved filters' : 'Saved searches', rows.map(item => savedChoice(item)));
+    else add(filtersOnly ? 'Saved filters' : 'Saved searches', []);
+    return { groups, error: rows.length ? '' : wanted ? 'No saved ' + (filtersOnly ? 'filter' : 'search') + ' matches “' + wanted + '”.' : 'No saved ' + (filtersOnly ? 'filters' : 'searches') + ' yet. Type a search, then choose “Save this search”.' };
   }
   const parsed = parseSearchQuery(term, { spaces, nl: /^search\b/i.test(term) });
   const scoped = parsed.hasFilters ? scopedTabs(term, spaces, parsed) : null;
@@ -252,14 +297,17 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
     subtitle: 'Switch space', match: term === 'orbit://' + space.id ? 100 : matchScore(space.label, target) }))
     .filter(item => item.match).sort(ranked);
   const tabs = matchingTabs(spaces, target);
-  // Personalize open-tab ranking with real recent activity in each Space.
+  // Personalize open-tab ranking with real recent activity and repeated opens.
   const recentBySpace = objectFromStorage('orbit.recent-tabs.v1');
+  const frequency = loadSearchFrequency();
   const activeSpaceId = spaces[0]?.id || '';
   for (const tab of tabs) {
     const history = Array.isArray(recentBySpace[tab.spaceId]) ? recentBySpace[tab.spaceId] : [];
     const index = history.indexOf(tab.tabId);
     if (index >= 0) tab.match += Math.max(4, 18 - index * 2);
     if (activeSpaceId && tab.spaceId === activeSpaceId) tab.match += 3;
+    const opened = frequency.get((tab.spaceId || '') + ':' + tab.tabId)?.count || 0;
+    if (opened) tab.match += Math.min(10, Math.log2(opened + 1) * 2.5);
   }
   tabs.sort(ranked);
   const provider = engine === 'google' ? 'Google' : 'DuckDuckGo';
@@ -318,6 +366,7 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
     subtitle: 'Related search' + (agentById(item.workflow) ? ' · @' + agentById(item.workflow).name : ''),
   }));
   const readings = answer ? [] : readingMatches(target);
+  const highlights = answer ? [] : highlightMatches(target);
   const matchedSaved = savedSearchMatches(query, saved, 4).filter(item => !recent.some(row => fold(row.title) === fold(item.query)));
   const completions = answer || invalid || url ? [] : autocomplete(query, spaces, history, saved).filter(item =>
     fold(item.title) !== fold(query) && !matchedSaved.some(row => fold(row.query) === fold(item.title)));
@@ -328,8 +377,9 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
     { title: 'Saved searches', rows: matchedSaved.map(item => savedChoice(item)), score: matchedSaved.length ? Math.min(92, Math.max(53, matchedSaved[0].match)) : 0 },
     { title: 'Related searches', rows: related, score: related.length ? 48 : 0 },
     { title: 'Saved readings', rows: readings, score: readings.length ? 47 : 0 },
+    { title: 'Highlights', rows: highlights, score: highlights.length ? 46 : 0 },
     { title: 'Autocomplete', rows: completions, score: completions.length ? 44 : 0 },
-    { title: 'Save search', rows: query.length >= 2 && query.length <= 120 ? [{ type: 'save-search', icon: 'bookmark', title: 'Save “' + query + '”', subtitle: 'Saved searches', description: 'Keep this search on this device', query, workflow: question ? 'ask' : 'auto' }] : [], score: query.length >= 2 && query.length <= 120 ? 42 : 0 },
+    { title: filterQuery(query) ? 'Save filter' : 'Save search', rows: query.length >= 2 && query.length <= 120 ? [{ type: 'save-search', icon: 'bookmark', title: 'Save ' + (filterQuery(query) ? 'filter ' : '') + '“' + query + '”', subtitle: 'Saved searches', description: 'Keep this ' + (filterQuery(query) ? 'filter' : 'search') + ' on this device', query, workflow: question ? 'ask' : 'auto' }] : [], score: query.length >= 2 && query.length <= 120 ? 42 : 0 },
   ];
   if (!internal) sections.push({ title: 'Search & AI', rows: choices, score: question ? 94 : 50 });
   for (const section of sections.filter(item => item.score).sort((a, b) => b.score - a.score)) {

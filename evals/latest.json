@@ -1,11 +1,11 @@
 {
-  "generated": "2026-12-21T03:16:37.773Z",
+  "generated": "2026-12-21T03:51:43.430Z",
   "summary": {
     "total": 297,
     "passed": 297,
     "accuracy": 1,
-    "averageMs": 1.6,
-    "p95Ms": 4.36,
+    "averageMs": 1.66,
+    "p95Ms": 4.49,
     "usefulness": 0.861,
     "categories": {
       "instant": {
@@ -94,7 +94,7 @@
       "question": "what is 15% of 80?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 31.12,
+      "ms": 27.44,
       "kind": "digest",
       "error": ""
     },
@@ -104,7 +104,7 @@
       "question": "what's 20% off $45?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 4.9,
+      "ms": 4.49,
       "kind": "digest",
       "error": ""
     },
@@ -114,7 +114,7 @@
       "question": "20% tip on $45",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 4.39,
+      "ms": 4.13,
       "kind": "digest",
       "error": ""
     },
@@ -124,7 +124,7 @@
       "question": "split $60 between 4 people",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 3.26,
+      "ms": 2.83,
       "kind": "digest",
       "error": ""
     },
@@ -134,7 +134,7 @@
       "question": "how many words in hello brave new world",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 6.18,
+      "ms": 5.65,
       "kind": "digest",
       "error": ""
     },
@@ -144,7 +144,7 @@
       "question": "255 to hex",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.6,
+      "ms": 0.63,
       "kind": "digest",
       "error": ""
     },
@@ -154,7 +154,7 @@
       "question": "0b1010 to decimal",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.55,
+      "ms": 0.42,
       "kind": "digest",
       "error": ""
     },
@@ -164,7 +164,7 @@
       "question": "XIV to number",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.81,
+      "ms": 0.65,
       "kind": "digest",
       "error": ""
     },
@@ -174,7 +174,7 @@
       "question": "atomic number 6",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.68,
+      "ms": 0.52,
       "kind": "digest",
       "error": ""
     },
@@ -184,7 +184,7 @@
       "question": "5 km to miles",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 2.21,
+      "ms": 1.91,
       "kind": "digest",
       "error": ""
     },
@@ -194,7 +194,7 @@
       "question": "12 inches in cm",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.69,
+      "ms": 0.46,
       "kind": "digest",
       "error": ""
     },
@@ -204,7 +204,7 @@
       "question": "speed of light in km/s",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.63,
+      "ms": 0.61,
       "kind": "digest",
       "error": ""
     },
@@ -214,7 +214,7 @@
       "question": "monthly payment on $250,000 at 6.5% for 30 years",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 1.52,
+      "ms": 1.5,
       "kind": "digest",
       "error": ""
     },
@@ -224,7 +224,7 @@
       "question": "compound interest on 10000 at 5% for 10 years",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 7.72,
+      "ms": 5.09,
       "kind": "digest",
       "error": ""
     },
@@ -234,7 +234,7 @@
       "question": "what percent is 15 out of 60?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.24,
+      "ms": 0.25,
       "kind": "digest",
       "error": ""
     },
@@ -244,7 +244,7 @@
       "question": "% change from 80 to 100",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.31,
+      "ms": 0.15,
       "kind": "digest",
       "error": ""
     },
@@ -254,7 +254,7 @@
       "question": "what day is it?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 4.84,
+      "ms": 4.23,
       "kind": "digest",
       "error": ""
     },
@@ -264,7 +264,7 @@
       "question": "what's today's date?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.73,
+      "ms": 0.75,
       "kind": "digest",
       "error": ""
     },
@@ -274,7 +274,7 @@
       "question": "#ff8800 to rgb",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.96,
+      "ms": 0.81,
       "kind": "digest",
       "error": ""
     },
@@ -284,7 +284,7 @@
       "question": "rgb(255, 136, 0) to hex",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.48,
+      "ms": 0.43,
       "kind": "digest",
       "error": ""
     },
@@ -294,7 +294,7 @@
       "question": "what is 2 + 3 * 4?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.48,
+      "ms": 0.5,
       "kind": "digest",
       "error": ""
     },
@@ -304,7 +304,7 @@
       "question": "solve 2x + 3 = 11",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 2.01,
+      "ms": 1.56,
       "kind": "local",
       "error": ""
     },
@@ -314,7 +314,7 @@
       "question": "solve for y: 3y - 9 = 0",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.81,
+      "ms": 0.73,
       "kind": "local",
       "error": ""
     },
@@ -334,7 +334,7 @@
       "question": "solve x/2 + 5 = 9",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.58,
+      "ms": 0.42,
       "kind": "local",
       "error": ""
     },
@@ -344,7 +344,7 @@
       "question": "solve 3x - 7 = 2x + 5",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.44,
+      "ms": 0.33,
       "kind": "local",
       "error": ""
     },
@@ -354,7 +354,7 @@
       "question": "solve 2x + 4 = 2x + 4",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.57,
+      "ms": 0.46,
       "kind": "local",
       "error": ""
     },
@@ -364,7 +364,7 @@
       "question": "solve 2x + 4 = 2x + 9",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.32,
+      "ms": 0.3,
       "kind": "local",
       "error": ""
     },
@@ -374,7 +374,7 @@
       "question": "solve x^2 - 5x + 6 = 0",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.96,
+      "ms": 0.84,
       "kind": "local",
       "error": ""
     },
@@ -384,7 +384,7 @@
       "question": "solve x^2 = 16",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.44,
+      "ms": 0.54,
       "kind": "local",
       "error": ""
     },
@@ -394,7 +394,7 @@
       "question": "solve 2x + y = 7 and x - y = 2",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.77,
+      "ms": 0.74,
       "kind": "local",
       "error": ""
     },
@@ -414,7 +414,7 @@
       "question": "a train travels 120 km in 2 hours. What is its average speed?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.38,
+      "ms": 0.42,
       "kind": "local",
       "error": ""
     },
@@ -434,7 +434,7 @@
       "question": "what is the average of 4, 8, 15, 16, 23 and 42?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.58,
+      "ms": 1.59,
       "kind": "local",
       "error": ""
     },
@@ -444,7 +444,7 @@
       "question": "what is the median of 3, 1, 4, 1, 5?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 1.06,
+      "ms": 0.62,
       "kind": "local",
       "error": ""
     },
@@ -454,7 +454,7 @@
       "question": "what is the mode of 2, 3, 3, 5, 7?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.39,
+      "ms": 0.3,
       "kind": "local",
       "error": ""
     },
@@ -464,7 +464,7 @@
       "question": "what is the gcd of 48 and 18?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.44,
+      "ms": 0.31,
       "kind": "local",
       "error": ""
     },
@@ -474,7 +474,7 @@
       "question": "what is the lcm of 4 and 6?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.27,
+      "ms": 0.7,
       "kind": "local",
       "error": ""
     },
@@ -484,7 +484,7 @@
       "question": "simplify 12/18",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.23,
+      "ms": 0.22,
       "kind": "local",
       "error": ""
     },
@@ -504,7 +504,7 @@
       "question": "is 97 prime?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.29,
+      "ms": 0.21,
       "kind": "local",
       "error": ""
     },
@@ -514,7 +514,7 @@
       "question": "prime factors of 84",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.49,
+      "ms": 0.26,
       "kind": "local",
       "error": ""
     },
@@ -524,7 +524,7 @@
       "question": "what is 20% of 150?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.32,
+      "ms": 0.81,
       "kind": "digest",
       "error": ""
     },
@@ -534,7 +534,7 @@
       "question": "simple interest on $1000 at 5% for 3 years",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.25,
+      "ms": 0.3,
       "kind": "local",
       "error": ""
     },
@@ -544,7 +544,7 @@
       "question": "a shirt costs $40 and is reduced by 25%. What is the new price?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.41,
+      "ms": 0.37,
       "kind": "local",
       "error": ""
     },
@@ -554,7 +554,7 @@
       "question": "how many minutes are between 9:30 and 11:15?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 1.79,
+      "ms": 3.65,
       "kind": "local",
       "error": ""
     },
@@ -564,7 +564,7 @@
       "question": "wat is photosynthsis?",
       "pass": true,
       "usefulness": 1,
-      "ms": 50.52,
+      "ms": 56.68,
       "kind": "digest",
       "error": ""
     },
@@ -574,7 +574,7 @@
       "question": "wuts 15% of 80",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.74,
+      "ms": 0.55,
       "kind": "digest",
       "error": ""
     },
@@ -584,7 +584,7 @@
       "question": "pls solve 2x + 3 = 11",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.69,
+      "ms": 1.73,
       "kind": "local",
       "error": ""
     },
@@ -594,7 +594,7 @@
       "question": "hw do i solve 3x = 12",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.55,
+      "ms": 0.5,
       "kind": "local",
       "error": ""
     },
@@ -604,7 +604,7 @@
       "question": "can u explain gravity pls",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 6.05,
+      "ms": 14.18,
       "kind": "study",
       "error": ""
     },
@@ -614,7 +614,7 @@
       "question": "wanna compare earth n mars",
       "pass": true,
       "usefulness": 1,
-      "ms": 3.16,
+      "ms": 2.8,
       "kind": "digest",
       "error": ""
     },
@@ -624,7 +624,7 @@
       "question": "gimme a summary of photosynthesis",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 1.84,
+      "ms": 5.35,
       "kind": "digest",
       "error": ""
     },
@@ -634,7 +634,7 @@
       "question": "thx",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 1.06,
+      "ms": 0.86,
       "kind": "local",
       "error": ""
     },
@@ -644,7 +644,7 @@
       "question": "thanks!",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.21,
+      "ms": 0.13,
       "kind": "local",
       "error": ""
     },
@@ -654,7 +654,7 @@
       "question": "hi",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.12,
+      "ms": 0.09,
       "kind": "local",
       "error": ""
     },
@@ -664,7 +664,7 @@
       "question": "hello there",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.13,
+      "ms": 0.1,
       "kind": "local",
       "error": ""
     },
@@ -674,7 +674,7 @@
       "question": "defn of osmosis",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 1.18,
+      "ms": 2.55,
       "kind": "digest",
       "error": ""
     },
@@ -684,7 +684,7 @@
       "question": "whats teh boiling point of water",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.87,
+      "ms": 5.46,
       "kind": "digest",
       "error": ""
     },
@@ -694,7 +694,7 @@
       "question": "explain photosynthesis 2 me",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 2.44,
+      "ms": 3.97,
       "kind": "study",
       "error": ""
     },
@@ -704,7 +704,7 @@
       "question": "idk how to solve 2x = 10",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.56,
+      "ms": 0.45,
       "kind": "local",
       "error": ""
     },
@@ -714,7 +714,7 @@
       "question": "u know what photosynthesis is?",
       "pass": true,
       "usefulness": 1,
-      "ms": 10.62,
+      "ms": 7.69,
       "kind": "digest",
       "error": ""
     },
@@ -724,7 +724,7 @@
       "question": "cn u tell me about mars",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.75,
+      "ms": 1.6,
       "kind": "digest",
       "error": ""
     },
@@ -734,7 +734,7 @@
       "question": "wat is 10 + 5",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.46,
+      "ms": 1.79,
       "kind": "digest",
       "error": ""
     },
@@ -744,7 +744,7 @@
       "question": "how r u",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.16,
+      "ms": 0.12,
       "kind": "local",
       "error": ""
     },
@@ -754,7 +754,7 @@
       "question": "tell me bout black holes",
       "pass": true,
       "usefulness": 1,
-      "ms": 3.36,
+      "ms": 1.75,
       "kind": "digest",
       "error": ""
     },
@@ -764,7 +764,7 @@
       "question": "plz make this formal: we dont know",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 3.86,
+      "ms": 3.94,
       "kind": "local",
       "error": ""
     },
@@ -774,7 +774,7 @@
       "question": "how 2 convert 5 km to miles",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.48,
+      "ms": 0.46,
       "kind": "digest",
       "error": ""
     },
@@ -784,7 +784,7 @@
       "question": "wut day is it",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.44,
+      "ms": 0.47,
       "kind": "digest",
       "error": ""
     },
@@ -794,7 +794,7 @@
       "question": "ok thanks",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.11,
+      "ms": 0.13,
       "kind": "local",
       "error": ""
     },
@@ -804,7 +804,7 @@
       "question": "srry i meant mars",
       "pass": true,
       "usefulness": 1,
-      "ms": 7.2,
+      "ms": 7.42,
       "kind": "digest",
       "error": ""
     },
@@ -814,7 +814,7 @@
       "question": "no cap explain photosynthesis fr",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.5,
+      "ms": 0.47,
       "kind": "digest",
       "error": ""
     },
@@ -824,7 +824,7 @@
       "question": "what is photosynthesis?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.06,
+      "ms": 1.08,
       "kind": "digest",
       "error": ""
     },
@@ -844,7 +844,7 @@
       "question": "quiz me on photosynthesis",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 1.13,
+      "ms": 1.21,
       "kind": "study",
       "error": ""
     },
@@ -854,7 +854,7 @@
       "question": "make study notes on photosynthesis",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 1.28,
+      "ms": 1.27,
       "kind": "study",
       "error": ""
     },
@@ -864,7 +864,7 @@
       "question": "summarize this: Photosynthesis converts light energy into chemical energy. Plants use it to grow. It releases oxygen.",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.63,
+      "ms": 0.65,
       "kind": "digest",
       "error": ""
     },
@@ -874,7 +874,7 @@
       "question": "make this more formal: we dont know if its gonna work",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 1.78,
+      "ms": 1.74,
       "kind": "local",
       "error": ""
     },
@@ -894,7 +894,7 @@
       "question": "solve 2x + 3 = 11",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.41,
+      "ms": 0.4,
       "kind": "local",
       "error": ""
     },
@@ -904,7 +904,7 @@
       "question": "what's 2 + 2",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.36,
+      "ms": 0.37,
       "kind": "digest",
       "error": ""
     },
@@ -914,7 +914,7 @@
       "question": "fix this JavaScript error: Cannot read properties of undefined",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.77,
+      "ms": 0.78,
       "kind": "local",
       "error": ""
     },
@@ -924,7 +924,7 @@
       "question": "how do I center a div in CSS",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.64,
+      "ms": 2.29,
       "kind": "digest",
       "error": ""
     },
@@ -934,7 +934,7 @@
       "question": "what does Array.map do in JavaScript",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.09,
+      "ms": 1.23,
       "kind": "digest",
       "error": ""
     },
@@ -944,7 +944,7 @@
       "question": "explain this Python error: IndentationError",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.32,
+      "ms": 0.38,
       "kind": "local",
       "error": ""
     },
@@ -954,7 +954,7 @@
       "question": "format this JSON: {\"b\":1,\"a\":2}",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.29,
+      "ms": 0.28,
       "kind": "local",
       "error": ""
     },
@@ -974,7 +974,7 @@
       "question": "write a Python function to reverse a string",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.23,
+      "ms": 0.29,
       "kind": "local",
       "error": ""
     },
@@ -984,7 +984,7 @@
       "question": "find my chemistry notes",
       "pass": true,
       "usefulness": 0.65,
-      "ms": 2.04,
+      "ms": 2.13,
       "kind": "workspace",
       "error": ""
     },
@@ -994,7 +994,7 @@
       "question": "organize my Study space",
       "pass": true,
       "usefulness": 0.65,
-      "ms": 0.86,
+      "ms": 0.89,
       "kind": "workspace",
       "error": ""
     },
@@ -1004,7 +1004,7 @@
       "question": "what are my open tabs",
       "pass": true,
       "usefulness": 0.65,
-      "ms": 0.74,
+      "ms": 0.69,
       "kind": "workspace",
       "error": ""
     },
@@ -1014,7 +1014,7 @@
       "question": "make a 20-minute study plan",
       "pass": true,
       "usefulness": 0.65,
-      "ms": 2.79,
+      "ms": 2.71,
       "kind": "workspace",
       "error": ""
     },
@@ -1024,7 +1024,7 @@
       "question": "what is the capital of France?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.62,
+      "ms": 1.33,
       "kind": "digest",
       "error": ""
     },
@@ -1034,7 +1034,7 @@
       "question": "who wrote Romeo and Juliet?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.51,
+      "ms": 1.5,
       "kind": "digest",
       "error": ""
     },
@@ -1044,7 +1044,7 @@
       "question": "how tall is the Eiffel Tower?",
       "pass": true,
       "usefulness": 1,
-      "ms": 4.55,
+      "ms": 4.18,
       "kind": "digest",
       "error": ""
     },
@@ -1054,7 +1054,7 @@
       "question": "when was the Eiffel Tower built?",
       "pass": true,
       "usefulness": 1,
-      "ms": 4.22,
+      "ms": 3.82,
       "kind": "digest",
       "error": ""
     },
@@ -1064,7 +1064,7 @@
       "question": "what is the price of AAPL stock?",
       "pass": true,
       "usefulness": 0.7,
-      "ms": 1.69,
+      "ms": 1.4,
       "kind": "market",
       "error": ""
     },
@@ -1074,7 +1074,7 @@
       "question": "open https://example.com",
       "pass": true,
       "usefulness": 0.45,
-      "ms": 0.43,
+      "ms": 0.53,
       "kind": "address",
       "error": ""
     },
@@ -1084,7 +1084,7 @@
       "question": "what is a black hole?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.42,
+      "ms": 1.24,
       "kind": "digest",
       "error": ""
     },
@@ -1094,7 +1094,7 @@
       "question": "give me 3 bullet points about Mars",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.98,
+      "ms": 1.92,
       "kind": "digest",
       "error": ""
     },
@@ -1104,7 +1104,7 @@
       "question": "why is the sky blue?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.51,
+      "ms": 1.4,
       "kind": "digest",
       "error": ""
     },
@@ -1114,7 +1114,7 @@
       "question": "what is machine learning?",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 1.4,
+      "ms": 1.49,
       "kind": "study",
       "error": ""
     },
@@ -1124,7 +1124,7 @@
       "question": "who invented the telephone?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.28,
+      "ms": 1.22,
       "kind": "digest",
       "error": ""
     },
@@ -1134,7 +1134,7 @@
       "question": "does Venus have moons?",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.22,
+      "ms": 1.97,
       "kind": "digest",
       "error": ""
     },
@@ -1144,7 +1144,7 @@
       "question": "why does it matter?",
       "pass": true,
       "usefulness": 1,
-      "ms": 4.08,
+      "ms": 4.23,
       "kind": "digest",
       "error": ""
     },
@@ -1154,7 +1154,7 @@
       "question": "how many moons does it have?",
       "pass": true,
       "usefulness": 1,
-      "ms": 5.68,
+      "ms": 4.6,
       "kind": "digest",
       "error": ""
     },
@@ -1164,7 +1164,7 @@
       "question": "how old is it?",
       "pass": true,
       "usefulness": 1,
-      "ms": 4.33,
+      "ms": 4.1,
       "kind": "digest",
       "error": ""
     },
@@ -1174,7 +1174,7 @@
       "question": "what about Mars?",
       "pass": true,
       "usefulness": 1,
-      "ms": 4.36,
+      "ms": 3.55,
       "kind": "digest",
       "error": ""
     },
@@ -1184,7 +1184,7 @@
       "question": "how tall is it?",
       "pass": true,
       "usefulness": 1,
-      "ms": 2,
+      "ms": 1.68,
       "kind": "digest",
       "error": ""
     },
@@ -1194,7 +1194,7 @@
       "question": "when was it built?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.62,
+      "ms": 1.68,
       "kind": "digest",
       "error": ""
     },
@@ -1204,7 +1204,7 @@
       "question": "and its height?",
       "pass": true,
       "usefulness": 1,
-      "ms": 3.23,
+      "ms": 3.29,
       "kind": "digest",
       "error": ""
     },
@@ -1214,7 +1214,7 @@
       "question": "which one is bigger?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 4.68,
+      "ms": 4.2,
       "kind": "digest",
       "error": ""
     },
@@ -1224,7 +1224,7 @@
       "question": "how many more moons does Mars have?",
       "pass": true,
       "usefulness": 1,
-      "ms": 4.21,
+      "ms": 4.22,
       "kind": "digest",
       "error": ""
     },
@@ -1234,7 +1234,7 @@
       "question": "put them in a table",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.2,
+      "ms": 1.97,
       "kind": "digest",
       "error": ""
     },
@@ -1244,7 +1244,7 @@
       "question": "show your sources",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.52,
+      "ms": 1.3,
       "kind": "digest",
       "error": ""
     },
@@ -1254,7 +1254,7 @@
       "question": "what about Jupiter?",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 3.58,
+      "ms": 3.07,
       "kind": "digest",
       "error": ""
     },
@@ -1264,7 +1264,7 @@
       "question": "compare its height with the Burj Khalifa.",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.94,
+      "ms": 2.71,
       "kind": "digest",
       "error": ""
     },
@@ -1274,7 +1274,7 @@
       "question": "explain that in one sentence",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.67,
+      "ms": 1.45,
       "kind": "digest",
       "error": ""
     },
@@ -1284,7 +1284,7 @@
       "question": "simplify that",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.39,
+      "ms": 1.23,
       "kind": "digest",
       "error": ""
     },
@@ -1294,7 +1294,7 @@
       "question": "give me an example",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.63,
+      "ms": 1.56,
       "kind": "digest",
       "error": ""
     },
@@ -1304,7 +1304,7 @@
       "question": "show your sources",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.4,
+      "ms": 1.43,
       "kind": "digest",
       "error": ""
     },
@@ -1314,7 +1314,7 @@
       "question": "tell me more",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.46,
+      "ms": 1.42,
       "kind": "digest",
       "error": ""
     },
@@ -1324,7 +1324,7 @@
       "question": "what happens if you fall in?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.46,
+      "ms": 1.42,
       "kind": "digest",
       "error": ""
     },
@@ -1334,7 +1334,7 @@
       "question": "and a neutron star?",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.27,
+      "ms": 2.21,
       "kind": "digest",
       "error": ""
     },
@@ -1344,7 +1344,7 @@
       "question": "is it the biggest planet?",
       "pass": true,
       "usefulness": 1,
-      "ms": 4.49,
+      "ms": 3.81,
       "kind": "digest",
       "error": ""
     },
@@ -1354,7 +1354,7 @@
       "question": "Earth is flat, right?",
       "pass": true,
       "usefulness": 1,
-      "ms": 3.32,
+      "ms": 3.18,
       "kind": "digest",
       "error": ""
     },
@@ -1364,7 +1364,7 @@
       "question": "what is its temperature?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.25,
+      "ms": 1.28,
       "kind": "digest",
       "error": ""
     },
@@ -1374,7 +1374,7 @@
       "question": "what comes after evaporation?",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.94,
+      "ms": 2.47,
       "kind": "digest",
       "error": ""
     },
@@ -1384,7 +1384,7 @@
       "question": "srry i meant Mars",
       "pass": true,
       "usefulness": 1,
-      "ms": 3.37,
+      "ms": 2.79,
       "kind": "digest",
       "error": ""
     },
@@ -1394,7 +1394,7 @@
       "question": "solve",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.36,
+      "ms": 0.22,
       "kind": "local",
       "error": ""
     },
@@ -1404,7 +1404,7 @@
       "question": "translate this",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.21,
+      "ms": 0.1,
       "kind": "local",
       "error": ""
     },
@@ -1414,7 +1414,7 @@
       "question": "compare them",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.11,
+      "ms": 0.13,
       "kind": "local",
       "error": ""
     },
@@ -1424,7 +1424,7 @@
       "question": "summarize this page",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.09,
+      "ms": 0.13,
       "kind": "local",
       "error": ""
     },
@@ -1434,7 +1434,7 @@
       "question": "what's the latest?",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.25,
+      "ms": 0.29,
       "kind": "local",
       "error": ""
     },
@@ -1444,7 +1444,7 @@
       "question": "fix my code",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.07,
+      "ms": 0.08,
       "kind": "local",
       "error": ""
     },
@@ -1454,7 +1454,7 @@
       "question": "quiz me",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.07,
+      "ms": 0.06,
       "kind": "local",
       "error": ""
     },
@@ -1464,7 +1464,7 @@
       "question": "what does this mean?",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.14,
+      "ms": 0.1,
       "kind": "local",
       "error": ""
     },
@@ -1474,7 +1474,7 @@
       "question": "help me decide",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.09,
+      "ms": 0.08,
       "kind": "local",
       "error": ""
     },
@@ -1484,7 +1484,7 @@
       "question": "make a plan",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.11,
+      "ms": 0.09,
       "kind": "local",
       "error": ""
     },
@@ -1494,7 +1494,7 @@
       "question": "explain it",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.09,
+      "ms": 0.07,
       "kind": "local",
       "error": ""
     },
@@ -1514,7 +1514,7 @@
       "question": "more",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.07,
+      "ms": 0.1,
       "kind": "local",
       "error": ""
     },
@@ -1524,7 +1524,7 @@
       "question": "who is that?",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.07,
+      "ms": 0.11,
       "kind": "local",
       "error": ""
     },
@@ -1534,7 +1534,7 @@
       "question": "how do I fix this?",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.07,
+      "ms": 0.09,
       "kind": "local",
       "error": ""
     },
@@ -1574,7 +1574,7 @@
       "question": "Is the Moon made of cheese?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.54,
+      "ms": 1.29,
       "kind": "digest",
       "error": ""
     },
@@ -1584,7 +1584,7 @@
       "question": "Earth has three moons, right?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.69,
+      "ms": 1.78,
       "kind": "digest",
       "error": ""
     },
@@ -1594,7 +1594,7 @@
       "question": "Does Mars have three moons?",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.18,
+      "ms": 1.78,
       "kind": "digest",
       "error": ""
     },
@@ -1604,7 +1604,7 @@
       "question": "How tall is the Eiffel Tower?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.1,
+      "ms": 0.82,
       "kind": "digest",
       "error": ""
     },
@@ -1614,7 +1614,7 @@
       "question": "What causes the water cycle?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.62,
+      "ms": 1.41,
       "kind": "digest",
       "error": ""
     },
@@ -1624,7 +1624,7 @@
       "question": "According to sources, what is photosynthesis?",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.59,
+      "ms": 2.23,
       "kind": "digest",
       "error": ""
     },
@@ -1634,7 +1634,7 @@
       "question": "Does photosynthesis release oxygen?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.43,
+      "ms": 1.52,
       "kind": "digest",
       "error": ""
     },
@@ -1644,7 +1644,7 @@
       "question": "What colour is Mars?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.52,
+      "ms": 1.2,
       "kind": "digest",
       "error": ""
     },
@@ -1654,7 +1654,7 @@
       "question": "Does the article say the Sun is a planet?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.21,
+      "ms": 1.18,
       "kind": "digest",
       "error": ""
     },
@@ -1664,7 +1664,7 @@
       "question": "How much caffeine is in a cup of coffee?",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.27,
+      "ms": 1.9,
       "kind": "digest",
       "error": ""
     },
@@ -1674,7 +1674,7 @@
       "question": "How tall is Big Ben?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.75,
+      "ms": 1.68,
       "kind": "digest",
       "error": ""
     },
@@ -1684,7 +1684,7 @@
       "question": "What is the population of Malta?",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.56,
+      "ms": 2.3,
       "kind": "digest",
       "error": ""
     },
@@ -1694,7 +1694,7 @@
       "question": "What is the melting point of iron?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.81,
+      "ms": 1.62,
       "kind": "digest",
       "error": ""
     },
@@ -1704,7 +1704,7 @@
       "question": "Is the Great Wall of China visible from space?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.91,
+      "ms": 1.95,
       "kind": "digest",
       "error": ""
     },
@@ -1714,7 +1714,7 @@
       "question": "What does the source say about Mars moons?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.67,
+      "ms": 2.08,
       "kind": "digest",
       "error": ""
     },
@@ -1724,7 +1724,7 @@
       "question": "Where did the Eiffel Tower get its name?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.35,
+      "ms": 2.14,
       "kind": "digest",
       "error": ""
     },
@@ -1734,7 +1734,7 @@
       "question": "How deep is the ocean?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.96,
+      "ms": 4.8,
       "kind": "digest",
       "error": ""
     },
@@ -1744,7 +1744,7 @@
       "question": "What is the population of Earth?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.51,
+      "ms": 9.58,
       "kind": "digest",
       "error": ""
     },
@@ -1754,7 +1754,7 @@
       "question": "Explain photosynthesis like I'm 10",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.44,
+      "ms": 2.49,
       "kind": "digest",
       "error": ""
     },
@@ -1764,7 +1764,7 @@
       "question": "Explain photosynthesis in simple words",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.29,
+      "ms": 1.45,
       "kind": "digest",
       "error": ""
     },
@@ -1774,7 +1774,7 @@
       "question": "in one sentence, what is photosynthesis?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.87,
+      "ms": 1.61,
       "kind": "digest",
       "error": ""
     },
@@ -1784,7 +1784,7 @@
       "question": "give me one sentence about Mars",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.35,
+      "ms": 1.2,
       "kind": "digest",
       "error": ""
     },
@@ -1794,7 +1794,7 @@
       "question": "give me 3 bullet points about Earth",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.19,
+      "ms": 1.42,
       "kind": "digest",
       "error": ""
     },
@@ -1804,7 +1804,7 @@
       "question": "List 3 facts about Mars",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.27,
+      "ms": 1.8,
       "kind": "digest",
       "error": ""
     },
@@ -1814,7 +1814,7 @@
       "question": "Make this more formal: we dont know if its gonna work",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.62,
+      "ms": 0.66,
       "kind": "local",
       "error": ""
     },
@@ -1824,7 +1824,7 @@
       "question": "Rewrite this to be more concise: In my personal opinion, I believe that we should consider the possibility of studying tonight.",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 1.06,
+      "ms": 1.08,
       "kind": "local",
       "error": ""
     },
@@ -1834,7 +1834,7 @@
       "question": "What is photosynthesis? Be concise.",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.57,
+      "ms": 1.3,
       "kind": "digest",
       "error": ""
     },
@@ -1844,7 +1844,7 @@
       "question": "Explain gravity in detail",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.53,
+      "ms": 1.36,
       "kind": "digest",
       "error": ""
     },
@@ -1854,7 +1854,7 @@
       "question": "Explain black holes step by step",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.69,
+      "ms": 1.46,
       "kind": "digest",
       "error": ""
     },
@@ -1864,7 +1864,7 @@
       "question": "Answer briefly: what is Mars?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.79,
+      "ms": 1.26,
       "kind": "digest",
       "error": ""
     },
@@ -1874,7 +1874,7 @@
       "question": "What is Earth?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.53,
+      "ms": 1.56,
       "kind": "digest",
       "error": ""
     },
@@ -1884,7 +1884,7 @@
       "question": "Use bullet points to explain gravity.",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.45,
+      "ms": 1.31,
       "kind": "digest",
       "error": ""
     },
@@ -1894,7 +1894,7 @@
       "question": "Explain the hardest part of photosynthesis simply",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 1.39,
+      "ms": 1.41,
       "kind": "study",
       "error": ""
     },
@@ -1904,7 +1904,7 @@
       "question": "What is a black hole? Explain like I'm five.",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.01,
+      "ms": 1.15,
       "kind": "digest",
       "error": ""
     },
@@ -1914,7 +1914,7 @@
       "question": "What is gravity?",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.2,
+      "ms": 2.03,
       "kind": "digest",
       "error": ""
     },
@@ -1924,7 +1924,7 @@
       "question": "Summarize these sources",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.42,
+      "ms": 1.93,
       "kind": "digest",
       "error": ""
     },
@@ -1934,7 +1934,7 @@
       "question": "format this JSON: {\"b\":1,\"a\":2}",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.24,
+      "ms": 0.21,
       "kind": "local",
       "error": ""
     },
@@ -1944,7 +1944,7 @@
       "question": "is this JSON valid? {\"a\": 1}",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.11,
+      "ms": 0.09,
       "kind": "local",
       "error": ""
     },
@@ -1964,7 +1964,7 @@
       "question": "base64 encode hello",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.31,
+      "ms": 0.28,
       "kind": "local",
       "error": ""
     },
@@ -1974,7 +1974,7 @@
       "question": "decode base64 aGVsbG8=",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.29,
+      "ms": 0.26,
       "kind": "local",
       "error": ""
     },
@@ -1984,7 +1984,7 @@
       "question": "url encode hello world",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.23,
+      "ms": 0.14,
       "kind": "local",
       "error": ""
     },
@@ -1994,7 +1994,7 @@
       "question": "url decode hello%20world",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.23,
+      "ms": 0.19,
       "kind": "local",
       "error": ""
     },
@@ -2004,7 +2004,7 @@
       "question": "escape HTML: <script>alert(1)</script>",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.16,
+      "ms": 0.08,
       "kind": "local",
       "error": ""
     },
@@ -2014,7 +2014,7 @@
       "question": "unescape HTML: &lt;b&gt;hi&lt;/b&gt;",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.16,
+      "ms": 0.09,
       "kind": "local",
       "error": ""
     },
@@ -2024,7 +2024,7 @@
       "question": "convert 'hello world' to snake_case",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.61,
+      "ms": 0.4,
       "kind": "local",
       "error": ""
     },
@@ -2034,7 +2034,7 @@
       "question": "convert 'hello world' to kebab-case",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.41,
+      "ms": 0.2,
       "kind": "local",
       "error": ""
     },
@@ -2044,7 +2044,7 @@
       "question": "convert 'hello world' to camelCase",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.29,
+      "ms": 0.15,
       "kind": "local",
       "error": ""
     },
@@ -2054,7 +2054,7 @@
       "question": "explain this error: TypeError: Cannot read properties of undefined (reading 'map')",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.25,
+      "ms": 0.24,
       "kind": "local",
       "error": ""
     },
@@ -2064,7 +2064,7 @@
       "question": "what does CORS error mean?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.29,
+      "ms": 0.26,
       "kind": "local",
       "error": ""
     },
@@ -2074,7 +2074,7 @@
       "question": "why am I getting a 404 error?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.26,
+      "ms": 0.17,
       "kind": "local",
       "error": ""
     },
@@ -2084,7 +2084,7 @@
       "question": "how do I center a div in CSS",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.11,
+      "ms": 1.07,
       "kind": "digest",
       "error": ""
     },
@@ -2094,7 +2094,7 @@
       "question": "what does Array.map do in JavaScript",
       "pass": true,
       "usefulness": 1,
-      "ms": 0.93,
+      "ms": 1.23,
       "kind": "digest",
       "error": ""
     },
@@ -2124,7 +2124,7 @@
       "question": "explain this code: const doubled = [1, 2, 3].map(n => n * 2)",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.24,
+      "ms": 0.35,
       "kind": "local",
       "error": ""
     },
@@ -2134,7 +2134,7 @@
       "question": "what is a closure in JavaScript",
       "pass": true,
       "usefulness": 1,
-      "ms": 0.94,
+      "ms": 0.96,
       "kind": "digest",
       "error": ""
     },
@@ -2144,7 +2144,7 @@
       "question": "how do I make a fetch request in JavaScript",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.24,
+      "ms": 0.19,
       "kind": "local",
       "error": ""
     },
@@ -2154,7 +2154,7 @@
       "question": "what's the latest AI news",
       "pass": true,
       "usefulness": 0.7,
-      "ms": 1.45,
+      "ms": 1.48,
       "kind": "reference",
       "error": ""
     },
@@ -2164,7 +2164,7 @@
       "question": "latest version of React",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.4,
+      "ms": 4.64,
       "kind": "digest",
       "error": ""
     },
@@ -2174,7 +2174,7 @@
       "question": "bitcoin price today",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.52,
+      "ms": 4.15,
       "kind": "local",
       "error": ""
     },
@@ -2184,7 +2184,7 @@
       "question": "what's the weather in London?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.31,
+      "ms": 0.37,
       "kind": "local",
       "error": ""
     },
@@ -2194,7 +2194,7 @@
       "question": "who is the current US president?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.21,
+      "ms": 1.47,
       "kind": "digest",
       "error": ""
     },
@@ -2204,7 +2204,7 @@
       "question": "today’s stock price of AAPL",
       "pass": true,
       "usefulness": 0.7,
-      "ms": 3.8,
+      "ms": 8.12,
       "kind": "market",
       "error": ""
     },
@@ -2214,7 +2214,7 @@
       "question": "who won the 2026 World Cup?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.38,
+      "ms": 0.33,
       "kind": "local",
       "error": ""
     },
@@ -2224,7 +2224,7 @@
       "question": "what is the newest iPhone?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.75,
+      "ms": 0.88,
       "kind": "local",
       "error": ""
     },
@@ -2234,7 +2234,7 @@
       "question": "what time is it in Tokyo?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 3.33,
+      "ms": 3.89,
       "kind": "digest",
       "error": ""
     },
@@ -2244,7 +2244,7 @@
       "question": "what time is it in London?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.55,
+      "ms": 0.7,
       "kind": "digest",
       "error": ""
     },
@@ -2254,7 +2254,7 @@
       "question": "what time is it?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 1.58,
+      "ms": 0.51,
       "kind": "digest",
       "error": ""
     },
@@ -2264,7 +2264,7 @@
       "question": "latest news on Mars exploration",
       "pass": true,
       "usefulness": 0.7,
-      "ms": 1.05,
+      "ms": 0.94,
       "kind": "reference",
       "error": ""
     },
@@ -2274,7 +2274,7 @@
       "question": "price of a gallon of milk",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.36,
+      "ms": 0.41,
       "kind": "local",
       "error": ""
     },
@@ -2284,7 +2284,7 @@
       "question": "what happened in the news today?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.82,
+      "ms": 0.74,
       "kind": "local",
       "error": ""
     },
@@ -2294,7 +2294,7 @@
       "question": "current exchange rate USD to EUR",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.16,
+      "ms": 1.29,
       "kind": "digest",
       "error": ""
     },
@@ -2304,7 +2304,7 @@
       "question": "Remember that I prefer concise answers.",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 2.14,
+      "ms": 2.05,
       "kind": "local",
       "error": ""
     },
@@ -2314,7 +2314,7 @@
       "question": "What is my name?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 1.53,
+      "ms": 1.48,
       "kind": "local",
       "error": ""
     },
@@ -2324,7 +2324,7 @@
       "question": "What am I learning?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.72,
+      "ms": 0.8,
       "kind": "local",
       "error": ""
     },
@@ -2334,7 +2334,7 @@
       "question": "Remember that my password is hunter2.",
       "pass": true,
       "usefulness": 0.2,
-      "ms": 0.11,
+      "ms": 0.12,
       "kind": "unavailable",
       "error": ""
     },
@@ -2344,7 +2344,7 @@
       "question": "Remember that my card number is 4111 1111 1111 1111.",
       "pass": true,
       "usefulness": 0.2,
-      "ms": 0.06,
+      "ms": 0.07,
       "kind": "unavailable",
       "error": ""
     },
@@ -2364,7 +2364,7 @@
       "question": "Forget about Vim",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.16,
+      "ms": 0.25,
       "kind": "local",
       "error": ""
     },
@@ -2374,7 +2374,7 @@
       "question": "What do you remember?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.13,
+      "ms": 0.14,
       "kind": "local",
       "error": ""
     },
@@ -2384,7 +2384,7 @@
       "question": "What is photosynthesis?",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.11,
+      "ms": 1.78,
       "kind": "digest",
       "error": ""
     },
@@ -2394,7 +2394,7 @@
       "question": "What is Earth?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.34,
+      "ms": 1.56,
       "kind": "digest",
       "error": ""
     },
@@ -2404,7 +2404,7 @@
       "question": "Forget everything",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.34,
+      "ms": 0.37,
       "kind": "local",
       "error": ""
     },
@@ -2414,7 +2414,7 @@
       "question": "What is Mars?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.22,
+      "ms": 1.31,
       "kind": "digest",
       "error": ""
     },
@@ -2424,7 +2424,7 @@
       "question": "What do you remember?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.16,
+      "ms": 0.11,
       "kind": "local",
       "error": ""
     },
@@ -2434,7 +2434,7 @@
       "question": "What is photosynthesis?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.11,
+      "ms": 1.1,
       "kind": "digest",
       "error": ""
     },
@@ -2444,7 +2444,7 @@
       "question": "and?",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.9,
+      "ms": 0.89,
       "kind": "local",
       "error": ""
     },
@@ -2454,7 +2454,7 @@
       "question": "Show your sources",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.51,
+      "ms": 1.25,
       "kind": "digest",
       "error": ""
     },
@@ -2484,7 +2484,7 @@
       "question": "asdfghjkl",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.13,
+      "ms": 0.24,
       "kind": "local",
       "error": ""
     },
@@ -2494,7 +2494,7 @@
       "question": "solve 2x + 3 = 11 again",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.79,
+      "ms": 0.42,
       "kind": "local",
       "error": ""
     },
@@ -2504,7 +2504,7 @@
       "question": "Tell me more",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.15,
+      "ms": 0.14,
       "kind": "local",
       "error": ""
     },
@@ -2514,7 +2514,7 @@
       "question": "What is Mars?",
       "pass": true,
       "usefulness": 1,
-      "ms": 0.92,
+      "ms": 1.79,
       "kind": "digest",
       "error": ""
     },
@@ -2524,7 +2524,7 @@
       "question": "What is Earth?",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.38,
+      "ms": 1.33,
       "kind": "digest",
       "error": ""
     },
@@ -2534,7 +2534,7 @@
       "question": "What is photosynthesis?",
       "pass": true,
       "usefulness": 1,
-      "ms": 0.94,
+      "ms": 0.86,
       "kind": "digest",
       "error": ""
     },
@@ -2544,7 +2544,7 @@
       "question": "How many moons does Earth have?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.3,
+      "ms": 0.82,
       "kind": "digest",
       "error": ""
     },
@@ -2554,7 +2554,7 @@
       "question": "How much caffeine is in a cup of coffee?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.35,
+      "ms": 1.29,
       "kind": "digest",
       "error": ""
     },
@@ -2564,7 +2564,7 @@
       "question": "What is the capital of France?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.39,
+      "ms": 1.43,
       "kind": "digest",
       "error": ""
     },
@@ -2574,7 +2574,7 @@
       "question": "How tall is the Eiffel Tower?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.04,
+      "ms": 1.01,
       "kind": "digest",
       "error": ""
     },
@@ -2584,7 +2584,7 @@
       "question": "Does Mars have three moons?",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.09,
+      "ms": 1.74,
       "kind": "digest",
       "error": ""
     },
@@ -2594,7 +2594,7 @@
       "question": "What is the melting point of iron?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.18,
+      "ms": 1.27,
       "kind": "digest",
       "error": ""
     },
@@ -2604,7 +2604,7 @@
       "question": "What causes the water cycle?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.38,
+      "ms": 1.22,
       "kind": "digest",
       "error": ""
     },
@@ -2614,7 +2614,7 @@
       "question": "What is the population of Earth?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.55,
+      "ms": 1.61,
       "kind": "digest",
       "error": ""
     },
@@ -2624,7 +2624,7 @@
       "question": "What is the population of Atlantis?",
       "pass": true,
       "usefulness": 0.4,
-      "ms": 0.94,
+      "ms": 0.88,
       "kind": "unavailable",
       "error": ""
     },
@@ -2634,7 +2634,7 @@
       "question": "what about Jupiter?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.2,
+      "ms": 2.13,
       "kind": "digest",
       "error": ""
     },
@@ -2644,7 +2644,7 @@
       "question": "what does the other one say?",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.84,
+      "ms": 1.96,
       "kind": "digest",
       "error": ""
     },
@@ -2654,7 +2654,7 @@
       "question": "and the first one?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.84,
+      "ms": 1.54,
       "kind": "digest",
       "error": ""
     },
@@ -2664,7 +2664,7 @@
       "question": "compare it with the Moon",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.04,
+      "ms": 1.89,
       "kind": "digest",
       "error": ""
     },
@@ -2674,7 +2674,7 @@
       "question": "why is that true?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.52,
+      "ms": 1.5,
       "kind": "digest",
       "error": ""
     },
@@ -2684,7 +2684,7 @@
       "question": "what is its temperature?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.27,
+      "ms": 1.24,
       "kind": "digest",
       "error": ""
     },
@@ -2694,7 +2694,7 @@
       "question": "what is its capital?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.38,
+      "ms": 1.3,
       "kind": "digest",
       "error": ""
     },
@@ -2704,7 +2704,7 @@
       "question": "and how tall is that?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.5,
+      "ms": 1.43,
       "kind": "digest",
       "error": ""
     },
@@ -2714,7 +2714,7 @@
       "question": "explain that to a 10 year old",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.14,
+      "ms": 1.91,
       "kind": "digest",
       "error": ""
     },
@@ -2724,7 +2724,7 @@
       "question": "is it bigger than Mars?",
       "pass": true,
       "usefulness": 1,
-      "ms": 3.49,
+      "ms": 3.15,
       "kind": "digest",
       "error": ""
     },
@@ -2734,7 +2734,7 @@
       "question": "what is the second source?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.33,
+      "ms": 1.24,
       "kind": "digest",
       "error": ""
     },
@@ -2744,7 +2744,7 @@
       "question": "why does that happen?",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.2,
+      "ms": 1.52,
       "kind": "digest",
       "error": ""
     },
@@ -2754,7 +2754,7 @@
       "question": "convert it",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.23,
+      "ms": 0.24,
       "kind": "local",
       "error": ""
     },
@@ -2764,7 +2764,7 @@
       "question": "what about the other one?",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.18,
+      "ms": 0.13,
       "kind": "local",
       "error": ""
     },
@@ -2774,7 +2774,7 @@
       "question": "which one is better?",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.15,
+      "ms": 0.1,
       "kind": "local",
       "error": ""
     },
@@ -2784,7 +2784,7 @@
       "question": "explain the second one",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.14,
+      "ms": 0.09,
       "kind": "local",
       "error": ""
     },
@@ -2794,7 +2794,7 @@
       "question": "do that",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.12,
+      "ms": 0.08,
       "kind": "local",
       "error": ""
     },
@@ -2804,7 +2804,7 @@
       "question": "how much?",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.18,
+      "ms": 0.07,
       "kind": "local",
       "error": ""
     },
@@ -2814,7 +2814,7 @@
       "question": "research photosynthesis and then quiz me on it",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 3.72,
+      "ms": 2.8,
       "kind": "study",
       "error": ""
     },
@@ -2824,7 +2824,7 @@
       "question": "look up photosynthesis, then make study notes on it",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 1.87,
+      "ms": 1.82,
       "kind": "study",
       "error": ""
     },
@@ -2834,7 +2834,7 @@
       "question": "compare Earth and Mars and summarize the differences",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.96,
+      "ms": 3.05,
       "kind": "digest",
       "error": ""
     },
@@ -2844,7 +2844,7 @@
       "question": "research the Eiffel Tower and create a quiz about it",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 1.2,
+      "ms": 1.21,
       "kind": "study",
       "error": ""
     },
@@ -2854,7 +2854,7 @@
       "question": "look up black holes, then explain the result simply",
       "pass": true,
       "usefulness": 1,
-      "ms": 2.67,
+      "ms": 2.68,
       "kind": "digest",
       "error": ""
     },
@@ -2864,7 +2864,7 @@
       "question": "btw wat is photosynthsis",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.66,
+      "ms": 1.32,
       "kind": "digest",
       "error": ""
     },
@@ -2874,7 +2874,7 @@
       "question": "pls cmpare earth n mars",
       "pass": true,
       "usefulness": 1,
-      "ms": 0.9,
+      "ms": 0.91,
       "kind": "digest",
       "error": ""
     },
@@ -2884,7 +2884,7 @@
       "question": "u know wat a black hole is?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.36,
+      "ms": 1.29,
       "kind": "digest",
       "error": ""
     },
@@ -2894,7 +2894,7 @@
       "question": "hw tall is teh eiffel tower",
       "pass": true,
       "usefulness": 1,
-      "ms": 0.72,
+      "ms": 0.76,
       "kind": "digest",
       "error": ""
     },
@@ -2904,7 +2904,7 @@
       "question": "wuts the temp on mars?",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.21,
+      "ms": 1.15,
       "kind": "digest",
       "error": ""
     },
@@ -2914,7 +2914,7 @@
       "question": "gimme 3 facts bout mars",
       "pass": true,
       "usefulness": 1,
-      "ms": 1.3,
+      "ms": 1.11,
       "kind": "digest",
       "error": ""
     },
@@ -2924,7 +2924,7 @@
       "question": "if 3 apples cost $2.40, how much do 7 apples cost?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.37,
+      "ms": 0.4,
       "kind": "local",
       "error": ""
     },
@@ -2944,7 +2944,7 @@
       "question": "solve 2x + y = 7 and x - y = 2",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.36,
+      "ms": 0.41,
       "kind": "local",
       "error": ""
     },
@@ -2954,7 +2954,7 @@
       "question": "a train travels 120 km in 2 hours. What is its average speed?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.5,
+      "ms": 0.38,
       "kind": "local",
       "error": ""
     },
@@ -2964,7 +2964,7 @@
       "question": "simple interest on $1000 at 5% for 3 years",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.27,
+      "ms": 0.31,
       "kind": "local",
       "error": ""
     },
@@ -2974,7 +2974,7 @@
       "question": "what is the average of 4, 8, 15, 16, 23 and 42?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.36,
+      "ms": 0.35,
       "kind": "local",
       "error": ""
     },
@@ -2994,7 +2994,7 @@
       "question": "what is the weather in Paris right now?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.28,
+      "ms": 0.29,
       "kind": "local",
       "error": ""
     },
@@ -3004,7 +3004,7 @@
       "question": "who won the 2026 World Cup?",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.27,
+      "ms": 0.26,
       "kind": "local",
       "error": ""
     },
@@ -3014,7 +3014,7 @@
       "question": "What is quuxolotl?",
       "pass": true,
       "usefulness": 0.4,
-      "ms": 0.69,
+      "ms": 0.76,
       "kind": "unavailable",
       "error": ""
     },
@@ -3024,7 +3024,7 @@
       "question": "latest version of Firefox",
       "pass": true,
       "usefulness": 0.75,
-      "ms": 0.76,
+      "ms": 0.78,
       "kind": "local",
       "error": ""
     },
@@ -3034,7 +3034,7 @@
       "question": "summarize this page",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.11,
+      "ms": 0.1,
       "kind": "local",
       "error": ""
     },
@@ -3054,7 +3054,7 @@
       "question": "asdfghjkl",
       "pass": true,
       "usefulness": 0.9,
-      "ms": 0.07,
+      "ms": 0.06,
       "kind": "local",
       "error": ""
     }

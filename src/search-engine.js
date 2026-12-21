@@ -5,14 +5,17 @@ import { fixSpelling, workspaceCorrection } from './query-fix.js';
 import { loadReadings } from './readings.js';
 import { pastExchanges } from './recall.js';
 import { loadAnswerNotes } from './notes.js';
+import { loadHighlights } from './highlights.js';
+import { relatedTerms } from './semantic.js';
 
 export const SAVED_SEARCHES_KEY = 'orbit.saved-searches.v1';
 export const HISTORY_KEY = 'orbit.recent-searches.v1';
+export const SEARCH_FREQUENCY_KEY = 'orbit.search-frequency.v1';
 const MAX_SAVED = 40;
 const DAY = 86400000;
 const NOTE_CATEGORIES = new Set(['notes', 'answer-note', 'answer-tab', 'journal', 'studio', 'document']);
-const KINDS = ['note', 'bookmark', 'web', 'canvas', 'tab', 'reading', 'chat', 'conversation', 'document', 'all'];
-const KIND_LABEL = { note: 'Note', bookmark: 'Bookmark', web: 'Web page', canvas: 'Canvas', tab: 'Tab', reading: 'Saved reading', chat: 'Saved chat', conversation: 'Saved chat', document: 'Document' };
+const KINDS = ['note', 'bookmark', 'web', 'canvas', 'tab', 'reading', 'chat', 'conversation', 'document', 'highlight', 'all'];
+const KIND_LABEL = { note: 'Note', bookmark: 'Bookmark', web: 'Web page', canvas: 'Canvas', tab: 'Tab', reading: 'Saved reading', chat: 'Saved chat', conversation: 'Saved chat', document: 'Document', highlight: 'Highlight' };
 const STOP = new Set('a an the and or of to in on at for from with about into over after before last past this that these those my our your me please show find search look up what which when where who how many much any all is are was were do does did have has had can could would should'.split(' '));
 
 const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -47,7 +50,7 @@ function normalizeKind(value) {
     tabs: 'tab', tab: 'tab', web: 'web', page: 'web', pages: 'web', canvas: 'canvas',
     readings: 'reading', reading: 'reading', article: 'reading', articles: 'reading',
     chats: 'chat', chat: 'chat', conversations: 'chat', conversation: 'chat',
-    documents: 'document', document: 'document', all: 'all',
+    documents: 'document', document: 'document', highlights: 'highlight', highlight: 'highlight', quote: 'highlight', quotes: 'highlight', all: 'all',
   };
   return aliases[raw] || (KINDS.includes(raw) ? raw : '');
 }
@@ -94,8 +97,8 @@ function parseNatural(raw, filters, now) {
     changed = true;
   };
   // Command forms stay conservative so normal questions keep their AI route.
-  take(/^(?:search|find|look for|show)\s+(?:all\s+)?(?:my\s+|the\s+|saved\s+)?(notes?|bookmarks?|tabs?|web\s+pages?|canvas(?:\s+(?:cards?|items?))?|documents?|files?|saved\s+(?:articles?|readings?)|articles?|readings?|chats?|conversations?|history)\s+(?:in\s+(?:my\s+)?([\p{L}\p{N} _-]+?)\s+)?(?:for|about|on|with|tagged|from)\s+(.+)$/iu, match => {
-    const kind = /chat|conversation|history/i.test(match[1]) ? 'chat' : /article|reading/i.test(match[1]) ? 'reading' : /document|file/i.test(match[1]) ? 'document' : normalizeKind(match[1]);
+  take(/^(?:search|find|look for|show)\s+(?:all\s+)?(?:my\s+|the\s+|saved\s+)?(notes?|bookmarks?|tabs?|web\s+pages?|canvas(?:\s+(?:cards?|items?))?|documents?|files?|saved\s+(?:articles?|readings?)|articles?|readings?|chats?|conversations?|highlights?|quotes?|history)\s+(?:in\s+(?:my\s+)?([\p{L}\p{N} _-]+?)\s+)?(?:for|about|on|with|tagged|from)\s+(.+)$/iu, match => {
+    const kind = /chat|conversation|history/i.test(match[1]) ? 'chat' : /highlight|quote/i.test(match[1]) ? 'highlight' : /article|reading/i.test(match[1]) ? 'reading' : /document|file/i.test(match[1]) ? 'document' : normalizeKind(match[1]);
     if (kind) filters.kind = kind;
     if (match[2]) filters.spaceText = match[2].trim();
     let tail = match[3].trim();
@@ -264,6 +267,16 @@ function readingDocs() {
   });
 }
 
+function highlightDocs() {
+  return loadHighlights().map(highlight => {
+    let hostname = '';
+    try { hostname = new URL(highlight.url).hostname.replace(/^www\./, ''); } catch { /* keep blank */ }
+    return { kind: 'highlight', id: 'highlight:' + highlight.id, type: 'highlight', title: highlight.title,
+      text: [highlight.quote, highlight.note].filter(Boolean).join('\n'), quote: highlight.quote,
+      url: highlight.url, hostname, savedAt: highlight.createdAt, tags: [], raw: highlight };
+  });
+}
+
 function chatDocs() {
   return pastExchanges(80).map((exchange, index) => ({
     kind: 'conversation', id: 'chat:' + index, type: 'conversation', title: exchange.question, text: exchange.answer,
@@ -271,7 +284,7 @@ function chatDocs() {
   }));
 }
 
-export function collectWorkspace(spaces = [], { readings = true, chats = true, notes = true } = {}) {
+export function collectWorkspace(spaces = [], { readings = true, chats = true, notes = true, highlights = true } = {}) {
   const docs = [];
   const seen = new Set();
   for (const space of spaces) {
@@ -307,6 +320,7 @@ export function collectWorkspace(spaces = [], { readings = true, chats = true, n
   }
   if (readings) docs.push(...readingDocs());
   if (chats) docs.push(...chatDocs());
+  if (highlights) docs.push(...highlightDocs());
   return docs;
 }
 
@@ -393,23 +407,78 @@ function correctionFor(query, spaces) {
   return fromWorkspace || '';
 }
 
-function itemFor(doc, { match = 0, quote = '', description = '' } = {}) {
+function itemFor(doc, { match = 0, quote = '', description = '', semantic = false } = {}) {
+  if (doc.type === 'highlight') {
+    let host = doc.hostname || '';
+    if (!host) { try { host = new URL(doc.url).hostname.replace(/^www\./, ''); } catch { /* keep blank */ } }
+    return { type: 'highlight', icon: 'note', title: doc.title, subtitle: 'Highlight · ' + host,
+      url: doc.url, description: description || doc.quote, quote: quote || doc.quote, match, semantic, spaceId: doc.spaceId };
+  }
   if (doc.type === 'reading') {
     let host = doc.hostname || '';
     if (!host) { try { host = new URL(doc.url).hostname.replace(/^www\./, ''); } catch { /* keep blank */ } }
     return { type: 'reading', icon: 'globe', title: doc.title, subtitle: 'Saved reading · ' + host,
-      url: doc.url, description: description || undefined, quote: quote || undefined, match };
+      url: doc.url, description: description || undefined, quote: quote || undefined, match, semantic };
   }
   if (doc.type === 'conversation') {
     return { type: 'conversation', icon: 'clock', title: doc.question, subtitle: 'Saved chat · ' + (doc.source || 'Turbo AI'),
-      description: description || undefined, quote: quote || undefined, question: doc.question, workflow: doc.workflow || 'ask', when: doc.when, match };
+      description: description || undefined, quote: quote || undefined, question: doc.question, workflow: doc.workflow || 'ask', when: doc.when, match, semantic };
   }
   const kind = tabKind(doc.raw || doc);
   const kindLabel = kind === 'bookmark' ? 'Bookmark' : kind === 'note' ? 'Note' : kind === 'canvas' ? 'Canvas' : kind === 'web' ? 'Web page' : '';
   return { type: 'tab', title: doc.title, icon: doc.sourceId || kind === 'web' ? 'globe' : kind === 'note' ? 'note' : 'tabs',
     subtitle: [kindLabel, doc.spaceLabel, doc.folder].filter(Boolean).join(' · '), tabId: doc.tabId, spaceId: doc.spaceId,
-    sourceId: doc.sourceId, match, saved: kind === 'bookmark', note: kind === 'note',
+    sourceId: doc.sourceId, match, saved: kind === 'bookmark', note: kind === 'note', semantic,
     description: description || undefined, quote: quote || undefined, url: doc.url };
+}
+
+const frequencyCache = new Map();
+let frequencyLoaded = false;
+
+/** Load device-only result frequency for ranking. Values contain counts, not queries. */
+export function loadSearchFrequency() {
+  if (frequencyLoaded) return frequencyCache;
+  const stored = read(SEARCH_FREQUENCY_KEY, {});
+  if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+    for (const [key, value] of Object.entries(stored).slice(0, 300)) {
+      const count = Number(value?.count);
+      const at = Number(value?.at);
+      if (typeof key === 'string' && Number.isFinite(count) && count > 0) frequencyCache.set(key, { count: Math.min(999, count), at: Number.isFinite(at) ? at : 0 });
+    }
+  }
+  frequencyLoaded = true;
+  return frequencyCache;
+}
+
+function frequencyKeyFor(value) {
+  if (!value) return '';
+  if (value.type === 'reading' || value.type === 'highlight') return value.type + ':' + value.url;
+  if (value.type === 'conversation') return 'chat:' + (value.question || value.title || '');
+  if (value.tabId) return (value.spaceId || '') + ':' + value.tabId;
+  return '';
+}
+
+/** Remember that the user opened an item from search. This improves later ranking. */
+export function recordSearchHit(value) {
+  const key = frequencyKeyFor(value);
+  if (!key || key.length > 500) return false;
+  const frequency = loadSearchFrequency();
+  const previous = frequency.get(key) || { count: 0, at: 0 };
+  frequency.set(key, { count: Math.min(999, previous.count + 1), at: Date.now() });
+  if (frequency.size > 300) frequency.delete(frequency.keys().next().value);
+  return save(SEARCH_FREQUENCY_KEY, Object.fromEntries(frequency));
+}
+
+export function clearSearchFrequency() {
+  frequencyCache.clear();
+  frequencyLoaded = true;
+  return save(SEARCH_FREQUENCY_KEY, {});
+}
+
+function frequencyFor(doc, context) {
+  const key = doc.type === 'highlight' ? 'highlight:' + doc.url : doc.type === 'reading' ? 'reading:' + doc.url
+    : doc.type === 'conversation' ? 'chat:' + (doc.question || '') : doc.spaceId + ':' + doc.tabId;
+  return context.frequency?.get(key)?.count || 0;
 }
 
 function scoreDoc(doc, parsed, context) {
@@ -426,17 +495,23 @@ function scoreDoc(doc, parsed, context) {
   if (doc.alias) titleScore = Math.max(titleScore, matchScore(doc.alias, query));
   if (doc.hostname) titleScore = Math.max(titleScore, matchScore(doc.hostname, query));
   let hits = 0;
-  let coverage = 0;
+  let exactCoverage = 0;
+  let semanticHits = 0;
   const bodyTokens = documentTokens(doc.text);
   for (const token of tokens) {
     const hit = tokenMatches(token, bodyTokens, titleFold, tags);
-    if (hit) { coverage += hit === 2 ? 1.15 : 1; hits += 1; }
+    if (hit) { exactCoverage += hit === 2 ? 1.15 : 1; hits += 1; continue; }
+    // A query word with no exact match can still find one close synonym that
+    // is really present in this item. Exact words keep the higher rank.
+    for (const word of relatedTerms(token)) {
+      if (tokenMatches(word, bodyTokens, titleFold, tags, false)) { semanticHits += 1; break; }
+    }
   }
-  if (titleScore >= 70 && hits === 0 && tokens.every(token => titleFold.includes(token))) coverage = tokens.length;
-  if (!hits && !titleScore) return null;
+  if (titleScore >= 70 && hits === 0 && tokens.every(token => titleFold.includes(token))) exactCoverage = tokens.length;
+  if (!hits && !semanticHits && !titleScore) return null;
   const needed = tokens.length <= 2 ? tokens.length : Math.max(2, Math.ceil(tokens.length * 0.6));
-  if (coverage < needed) return null;
-  let score = titleScore * 1.35 + coverage * 28;
+  if (exactCoverage + semanticHits < needed) return null;
+  let score = titleScore * 1.35 + exactCoverage * 28 + semanticHits * 16;
   if (titleScore >= 90) score += 24;
   const folder = fold(doc.folder || '');
   if (folder && tokens.some(token => folder.includes(token))) score += 8;
@@ -449,8 +524,11 @@ function scoreDoc(doc, parsed, context) {
     if (place >= 0) score += Math.max(4, 18 - place * 2);
   }
   if (context.activeSpaceId && doc.spaceId === context.activeSpaceId) score += 5;
+  // Repeated opens are a stronger signal than one recent visit.
+  const opened = frequencyFor(doc, context);
+  if (opened) score += Math.min(14, Math.log2(opened + 1) * 3.5);
   if (context.day === undefined) context.day = Date.now();
-  return { doc, score, titleScore, tabs: 0 };
+  return { doc, score, titleScore, semantic: semanticHits > 0 && hits < tokens.length, tabs: 0 };
 }
 
 /**
@@ -461,11 +539,12 @@ export function searchWorkspace(query, spaces = [], {
   limit = 20, activeSpaceId = '', recent = objectFromStorage('orbit.recent-tabs.v1'), now = Date.now(), parsed: given,
 } = {}) {
   const parsed = given || parseSearchQuery(query, { spaces, nl: false, now });
-  const context = { recentBySpace: recent, activeSpaceId, day: now };
+  const context = { recentBySpace: recent, activeSpaceId, day: now, frequency: loadSearchFrequency() };
   const filters = parsed.filters;
   const docs = collectWorkspace(spaces, {
     readings: !filters.kind || normalizeKind(filters.kind) === 'reading' || normalizeKind(filters.kind) === 'all',
     chats: !filters.kind || normalizeKind(filters.kind) === 'chat' || normalizeKind(filters.kind) === 'conversation' || normalizeKind(filters.kind) === 'all',
+    highlights: !filters.kind || normalizeKind(filters.kind) === 'highlight' || normalizeKind(filters.kind) === 'all',
   }).filter(doc => matchesFilters(doc, filters));
   const rawTokens = words(parsed.terms).filter(token => token.length > 1 || /\d/.test(token));
   parsed.tokenList = rawTokens.filter(token => !STOP.has(token));
@@ -479,7 +558,7 @@ export function searchWorkspace(query, spaces = [], {
   const result = rows.slice(0, limit).map(row => {
     const passage = row.doc.text && parsed.terms ? findPassage(row.doc.text, parsed.terms) : null;
     const fallback = row.doc.text ? clean(row.doc.text).slice(0, 180) : '';
-    const item = itemFor(row.doc, { match: row.score, quote: passage?.quote || '', description: passage?.snippet || fallback });
+    const item = itemFor(row.doc, { match: row.score, quote: passage?.quote || '', description: passage?.snippet || fallback, semantic: row.semantic });
     if (row.doc.type === 'conversation') { item.question = row.doc.question; item.workflow = row.doc.workflow; }
     return item;
   });

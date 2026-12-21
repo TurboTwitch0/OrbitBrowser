@@ -4,7 +4,7 @@ import { refreshInstant, resetInstantWords } from './instant.js';
 import { read } from './state.js';
 import { clearSourceCache } from './online.js';
 import { AGENT_MENU, agentById, agentChoice, clearOldSearches, deleteSearch, mentionAt, recentSearches, relatedTabs, suggestions, takeMention } from './intent.js';
-import { clearSavedSearches, removeSavedSearch, saveSearch } from './search-engine.js';
+import { clearSavedSearches, clearSearchFrequency, recordSearchHit, removeSavedSearch, saveSearch } from './search-engine.js';
 import { meaningKey } from './meaning.js';
 import './search-field.css';
 
@@ -181,7 +181,7 @@ export function bindSearchField(form, {
     popup.dataset.picker = String(picking);
     popup.innerHTML = groups.map(group => {
       const history = group.title === 'Recent searches';
-      const savedGroup = group.title === 'Saved searches';
+      const savedGroup = group.title === 'Saved searches' || group.title === 'Saved filters';
       const header = group.title === 'Instant answer' ? '' : '<div class="orbit-suggest-header"><span>' + group.title + '</span>' +
         (history ? '<span class="orbit-history-actions"><button type="button" data-clear-recent>Clear all</button><button type="button" data-clear-old>Clear older</button></span>' :
           savedGroup && group.items.length ? '<button type="button" data-clear-saved>Clear saved</button>' : '') + '</div>';
@@ -242,6 +242,9 @@ export function bindSearchField(form, {
       render();
       input.setSelectionRange(input.value.length, input.value.length);
       return;
+    }
+    if (choice.tabId || choice.type === 'reading' || choice.type === 'highlight' || choice.type === 'conversation') {
+      recordSearchHit(choice);
     }
     if (choose?.(choice, input.value.trim()) === false) return;
     setText('');
@@ -329,7 +332,7 @@ export function bindSearchField(form, {
   pill.addEventListener('click', () => { selectAgent(undefined); focus(); }, options);
 
   function forget(value) {
-    if (!value) { clearSourceCache(); resetInstantWords(); }
+    if (!value) { clearSourceCache(); resetInstantWords(); clearSearchFrequency(); }
     if (!deleteSearch(value)) notify('Unable to update recent searches in this browser.', 'error');
     focus();
     render(value ? index : 0);

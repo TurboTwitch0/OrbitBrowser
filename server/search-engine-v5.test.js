@@ -7,6 +7,7 @@ import { suggestions, rememberSearch, recentSearches, deleteSearch, clearOldSear
 import {
   parseSearchQuery, searchWorkspace, findPassage, saveSearch, loadSavedSearches,
   removeSavedSearch, clearSavedSearches, autocomplete, searchConversations,
+  recordSearchHit, loadSearchFrequency, clearSearchFrequency,
 } from '../src/search-engine.js';
 
 function useStorage(t) {
@@ -75,7 +76,7 @@ test('parser supports Space, type, tag and date filters plus natural commands', 
   assert.equal(relative.terms, 'probability');
 });
 
-test('workspace search covers tabs, notes, bookmarks, readings and saved chats', t => {
+test('workspace search covers tabs, notes, bookmarks, readings, highlights and saved chats', t => {
   const store = useStorage(t);
   store.set('orbit.saved-readings.v1', JSON.stringify([
     { url: 'https://example.org/leaf', title: 'Leaf energy', paragraphs: ['Photosynthesis converts light energy into chemical energy inside chloroplasts.'], savedAt: 5 },
@@ -110,6 +111,20 @@ test('workspace search covers tabs, notes, bookmarks, readings and saved chats',
   assert.equal(reading.results[0].type, 'reading');
   assert.equal(reading.results[0].url, 'https://example.org/leaf');
 
+  store.set('orbit.reader-highlights.v1', JSON.stringify([
+    { id: 'hl-abc123', url: 'https://example.org/leaf', title: 'Leaf energy', note: 'exam revision',
+      quote: 'A catalyst lowers activation energy during a reaction.', createdAt: Date.UTC(2026, 10, 2) },
+  ]));
+  const highlight = searchWorkspace('is:highlight catalyst', spaces);
+  assert.equal(highlight.results[0].type, 'highlight');
+  assert.equal(highlight.results[0].url, 'https://example.org/leaf');
+  assert.match(highlight.results[0].description, /catalyst/i);
+  const naturalHighlight = parseSearchQuery('search my highlights for catalyst', { spaces, nl: true });
+  assert.equal(naturalHighlight.filters.kind, 'highlight');
+  assert.equal(naturalHighlight.terms, 'catalyst');
+  const typedHighlight = suggestions('is:highlight catalyst', spaces, []);
+  assert.equal(typedHighlight.groups[0].items[0].type, 'highlight');
+
   const chats = searchConversations('catalyst');
   assert.equal(chats[0].type, 'conversation');
   assert.equal(chats[0].question, 'How does a catalyst work?');
@@ -118,6 +133,37 @@ test('workspace search covers tabs, notes, bookmarks, readings and saved chats',
   const passage = findPassage('First line here. The catalyst lowers the activation energy. Last line.', 'activation energy');
   assert.equal(passage.quote, 'activation energy');
   assert.match(passage.snippet, /catalyst lowers/);
+});
+
+test('local meaning matching finds close synonyms and ranks exact words higher', t => {
+  useStorage(t);
+  const spaces = sampleSpaces();
+  const semantic = searchWorkspace('reaction speed', spaces);
+  const hit = semantic.results.find(item => item.tabId === 'chem');
+  assert.ok(hit, 'reaction speed finds reaction rates');
+  assert.equal(hit.semantic, true);
+  const exact = searchWorkspace('reaction rates', spaces);
+  assert.equal(exact.results[0].tabId, 'chem');
+  assert.equal(searchWorkspace('quantum unicorn banana', spaces).results.length, 0, 'unrelated words do not become semantic matches');
+});
+
+test('repeated opens improve ranking, and saved filters are reusable', t => {
+  useStorage(t);
+  const spaces = sampleSpaces();
+  assert.equal(recordSearchHit({ type: 'tab', tabId: 'chem', spaceId: 'study' }), true);
+  assert.equal(recordSearchHit({ type: 'tab', tabId: 'chem', spaceId: 'study' }), true);
+  assert.equal(loadSearchFrequency().get('study:chem').count, 2);
+  const ranked = searchWorkspace('reaction activation', spaces);
+  assert.equal(ranked.results[0].tabId, 'chem');
+  assert.equal(clearSearchFrequency(), true);
+
+  assert.equal(saveSearch('in:study is:note tag:chem energy').ok, true);
+  const listed = suggestions('saved filters', spaces, []);
+  assert.equal(listed.groups[0].title, 'Saved filters');
+  assert.equal(listed.groups[0].items[0].subtitle, 'Saved filter');
+  const save = suggestions('save filter in:study is:note geometry', spaces, []);
+  assert.equal(save.groups[0].title, 'Save filter');
+  assert.equal(save.groups[0].items[0].type, 'save-search');
 });
 
 test('inline suggestions add saved searches, natural filters, chats and activity autocomplete', t => {

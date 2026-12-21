@@ -148,6 +148,35 @@ test('both search bars group results, switch spaces and tabs, and reject unsafe 
   assert.match(await current.innerText(), /Ask Turbo AI/);
 });
 
+test('both search bars find saved highlights and open the matching passage', async t => {
+  const { page } = await launch(t);
+  await page.evaluate(() => localStorage.setItem('orbit.reader-highlights.v1', JSON.stringify([{
+    id: 'hl-11111111-1111-1111-1111-111111111111', url: 'https://example.org/leaf', title: 'Leaf energy',
+    quote: 'A catalyst lowers activation energy during a reaction.', note: 'exam revision', createdAt: Date.now(),
+  }])));
+  await page.reload();
+  await page.locator('.shell').waitFor({ state: 'attached' });
+  for (const selector of ['#command-input', '#hero-search-input']) {
+    const input = page.locator(selector);
+    const menu = page.locator(selector + '-suggestions');
+    await input.fill('is:highlight catalyst');
+    const option = menu.getByRole('option', { name: /Leaf energy/ });
+    await option.waitFor();
+    assert.match(await option.innerText(), /Highlight/);
+    await input.press('Escape');
+  }
+  await page.route('**/api/orbit-reader', async route => {
+    const body = route.request().postDataJSON();
+    await route.fulfill({ json: { url: body.url, title: 'Leaf energy', blockedBy: 'x-frame-options',
+      paragraphs: ['A catalyst lowers activation energy during a reaction.'] } });
+  });
+  await page.locator('#command-input').fill('is:highlight catalyst');
+  await page.locator('#command-input-suggestions').getByRole('option', { name: /Leaf energy/ }).click();
+  const reader = page.locator('.orbit-remote-reader');
+  await reader.waitFor();
+  assert.match(await reader.innerText(), /catalyst lowers activation energy/i);
+});
+
 test('both search inputs allow public book and post identifiers and reject private URL fields', async t => {
   const { page, calls, enter } = await launch(t);
   for (const selector of ['#hero-search-input', '#command-input']) {

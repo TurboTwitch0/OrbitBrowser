@@ -92,6 +92,18 @@ function seedStorage() {
     savedAt: Date.now() - i * 86400000,
   }));
   store.set('orbit.saved-readings.v1', JSON.stringify(readings));
+  const highlights = Array.from({ length: 240 }, (_, i) => ({
+    id: 'hl-bench-' + i, url: `https://reading${i % 12}.example.org/article-${i % 12}`,
+    title: `Saved reading ${i % 12} highlight ${i}`,
+    quote: `${topics[i % topics.length]} matters because activation energy and reaction rates explain the change.`,
+    note: i % 7 === 0 ? 'exam revision and catalyst example' : '',
+    createdAt: Date.now() - (i % 60) * 86400000,
+  }));
+  store.set('orbit.reader-highlights.v1', JSON.stringify(highlights));
+  store.set('orbit.search-frequency.v1', JSON.stringify({
+    'study:tab-0': { count: 7, at: Date.now() },
+    'reading:https://reading0.example.org/article-0': { count: 3, at: Date.now() },
+  }));
   const exchanges = Array.from({ length: 60 }, (_, i) => ({
     id: 'chat-' + i, question: `How does ${topics[i % topics.length]} work?`,
     answer: makeText(rng(500 + i), `Chat about ${topics[i % topics.length]}`, 10), source: 'Ask Turbo AI', when: Date.now() - i * 600000,
@@ -116,6 +128,8 @@ const QUERIES = [
   'collision theory catalyst', 'osmois', 'mitochondira', 'cell nucleus membrane',
   'algebra notes revised', 'hash table', 'machine learnng', 'linear algebra',
   'organic chemistry reference', 'plate tectonic', 'thermodynamics article',
+  'reaction speed', 'how quickly do reactions happen', 'leaf energy process',
+  'is:highlight activation energy', 'search my highlights for catalyst',
   'quantum unicorn banana', 'in:home note energy', 'search notes about probability last year',
 ];
 
@@ -145,6 +159,16 @@ for (const query of ['reac', 'reaction', 'in:study is:note chemistry', 'saved se
   suggestions(query, spaces, [{ query: 'reaction rates', workflow: 'auto' }], undefined, 'duckduckgo');
   suggestionTimings.push({ query, ms: performance.now() - start });
 }
+// Measure several realistic typing sequences, including the cold and warm keys.
+const typingTimings = [];
+for (const full of ['reaction rates', 'photosynthesis', 'in:study is:note chem']) {
+  for (let length = 3; length <= full.length; length += 1) {
+    const query = full.slice(0, length);
+    const start = performance.now();
+    suggestions(query, spaces, [{ query: 'reaction rates', workflow: 'auto' }], undefined, 'duckduckgo');
+    typingTimings.push({ query, ms: performance.now() - start });
+  }
+}
 const autoStart = performance.now();
 const completed = autocomplete('reac', spaces, [{ query: 'reaction rates', workflow: 'auto' }], loadSavedSearches(), { study: ['tab-0'] });
 const autocompleteMs = performance.now() - autoStart;
@@ -156,7 +180,7 @@ const warm = timings.filter(item => !item.cold).map(item => item.ms).sort((a, b)
 const summary = {
   workspace: {
     spaces: spaces.length, tabs: totalTabs, notesInInput: notes.length,
-    savedReadings: 12, savedChats: 60, textCharacters: totalChars,
+    savedReadings: 12, savedChats: 60, highlights: 240, textCharacters: totalChars,
   },
   queries: QUERIES.length,
   coldFirstQueryMs: Number(timings[0].ms.toFixed(2)),
@@ -166,12 +190,16 @@ const summary = {
   slowestMs: Number(warm.at(-1).toFixed(2)),
   suggestionAverageMs: Number((suggestionTimings.reduce((sum, item) => sum + item.ms, 0) / suggestionTimings.length).toFixed(2)),
   suggestionP95Ms: Number(suggestionTimings.map(item => item.ms).sort((a, b) => a - b).at(-1).toFixed(2)),
+  typingAverageMs: Number((typingTimings.reduce((sum, item) => sum + item.ms, 0) / typingTimings.length).toFixed(2)),
+  typingP95Ms: Number(typingTimings.map(item => item.ms).sort((a, b) => a - b)[Math.min(typingTimings.length - 1, Math.floor(typingTimings.length * 0.95))].toFixed(2)),
+  typingSlowestMs: Number(Math.max(...typingTimings.map(item => item.ms)).toFixed(2)),
   autocompleteMs: Number(autocompleteMs.toFixed(2)),
   passageMs: Number(passageMs.toFixed(2)),
   misses,
   checks: { firstResult: first.results[0]?.title || '', completed: completed.map(item => item.title), passageQuote: passage?.quote || '' },
   timings: timings.map(item => ({ query: item.query, ms: Number(item.ms.toFixed(2)), results: item.results })),
   suggestionTimings: suggestionTimings.map(item => ({ query: item.query, ms: Number(item.ms.toFixed(2)) })),
+  typingTimings: typingTimings.map(item => ({ query: item.query, ms: Number(item.ms.toFixed(2)) })),
   generatedAt: new Date().toISOString(),
 };
 

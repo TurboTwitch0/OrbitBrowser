@@ -5,18 +5,22 @@
     "notesInInput": 320,
     "savedReadings": 12,
     "savedChats": 60,
+    "highlights": 240,
     "textCharacters": 1068054
   },
-  "queries": 31,
-  "coldFirstQueryMs": 209.35,
-  "averageMs": 24.69,
-  "medianMs": 26.62,
-  "p95Ms": 52.84,
-  "slowestMs": 65.46,
-  "suggestionAverageMs": 42.21,
-  "suggestionP95Ms": 93.7,
-  "autocompleteMs": 2.6,
-  "passageMs": 0.7,
+  "queries": 36,
+  "coldFirstQueryMs": 223.11,
+  "averageMs": 26.88,
+  "medianMs": 35.91,
+  "p95Ms": 54.6,
+  "slowestMs": 63.1,
+  "suggestionAverageMs": 23.52,
+  "suggestionP95Ms": 55.06,
+  "typingAverageMs": 11.9,
+  "typingP95Ms": 21.1,
+  "typingSlowestMs": 22.77,
+  "autocompleteMs": 2.7,
+  "passageMs": 0.83,
   "misses": [],
   "checks": {
     "firstResult": "Reaction Rates notes revised 280",
@@ -30,186 +34,385 @@
   "timings": [
     {
       "query": "reaction rates",
-      "ms": 209.35,
+      "ms": 223.11,
       "results": 10
     },
     {
       "query": "reaction rates",
-      "ms": 37.51,
+      "ms": 49.87,
       "results": 10
     },
     {
       "query": "reaciton rates",
-      "ms": 49.05,
+      "ms": 54.6,
       "results": 10
     },
     {
       "query": "photosynthsis",
-      "ms": 35.1,
+      "ms": 39.99,
       "results": 10
     },
     {
       "query": "activation energy",
-      "ms": 32.69,
+      "ms": 35.91,
       "results": 10
     },
     {
       "query": "in:study is:note chemistry",
-      "ms": 11.53,
+      "ms": 9.98,
       "results": 10
     },
     {
       "query": "is:bookmark reference",
-      "ms": 6.24,
+      "ms": 5.41,
       "results": 10
     },
     {
       "query": "tag:revision in:workshop",
-      "ms": 1.98,
+      "ms": 3.37,
       "results": 10
     },
     {
       "query": "in:study tag:chemistry after:2026-06-01",
-      "ms": 2.36,
+      "ms": 3.61,
       "results": 10
     },
     {
       "query": "before:2026-06-01 notes",
-      "ms": 15.25,
+      "ms": 16.21,
       "results": 10
     },
     {
       "query": "year:2025 bookmark",
-      "ms": 5.36,
+      "ms": 7.22,
       "results": 10
     },
     {
       "query": "search my notes for activation energy from 2026",
-      "ms": 20.15,
+      "ms": 17.61,
       "results": 10
     },
     {
       "query": "search my bookmarks tagged reference",
-      "ms": 2.81,
+      "ms": 2.92,
       "results": 10
     },
     {
       "query": "search saved articles about photosynthesis",
-      "ms": 1.93,
-      "results": 1
+      "ms": 2.3,
+      "results": 2
     },
     {
       "query": "search conversations about catalysts",
-      "ms": 4.93,
+      "ms": 4.74,
       "results": 10
     },
     {
       "query": "is:reading photosynthesis",
-      "ms": 2.11,
-      "results": 1
+      "ms": 2.09,
+      "results": 2
     },
     {
       "query": "is:chat mitochondria",
-      "ms": 2.98,
+      "ms": 2.72,
       "results": 3
     },
     {
       "query": "site:example3.org geometry",
-      "ms": 2.29,
+      "ms": 3.65,
       "results": 1
     },
     {
       "query": "collision theory catalyst",
-      "ms": 52.84,
+      "ms": 63.1,
       "results": 10
     },
     {
       "query": "osmois",
-      "ms": 37.04,
+      "ms": 37.33,
       "results": 10
     },
     {
       "query": "mitochondira",
-      "ms": 26.62,
+      "ms": 31.66,
       "results": 10
     },
     {
       "query": "cell nucleus membrane",
-      "ms": 44.12,
+      "ms": 39.64,
       "results": 10
     },
     {
       "query": "algebra notes revised",
-      "ms": 65.46,
+      "ms": 51.46,
       "results": 10
     },
     {
       "query": "hash table",
-      "ms": 35.38,
+      "ms": 39.03,
       "results": 10
     },
     {
       "query": "machine learnng",
-      "ms": 37.3,
+      "ms": 41.15,
       "results": 10
     },
     {
       "query": "linear algebra",
-      "ms": 36.69,
+      "ms": 40.23,
       "results": 10
     },
     {
       "query": "organic chemistry reference",
-      "ms": 42.5,
+      "ms": 48.05,
       "results": 10
     },
     {
       "query": "plate tectonic",
-      "ms": 35.45,
+      "ms": 45.12,
       "results": 10
     },
     {
       "query": "thermodynamics article",
-      "ms": 50.66,
+      "ms": 41.31,
+      "results": 10
+    },
+    {
+      "query": "reaction speed",
+      "ms": 44.74,
+      "results": 10
+    },
+    {
+      "query": "how quickly do reactions happen",
+      "ms": 45.05,
+      "results": 10
+    },
+    {
+      "query": "leaf energy process",
+      "ms": 54.04,
+      "results": 10
+    },
+    {
+      "query": "is:highlight activation energy",
+      "ms": 5.7,
+      "results": 10
+    },
+    {
+      "query": "search my highlights for catalyst",
+      "ms": 6.06,
       "results": 10
     },
     {
       "query": "quantum unicorn banana",
-      "ms": 38.9,
+      "ms": 42.37,
       "results": 0
     },
     {
       "query": "in:home note energy",
-      "ms": 13.2,
+      "ms": 14.82,
       "results": 10
     },
     {
       "query": "search notes about probability last year",
-      "ms": 14.93,
+      "ms": 14.69,
       "results": 10
     }
   ],
   "suggestionTimings": [
     {
       "query": "reac",
-      "ms": 93.7
+      "ms": 55.06
     },
     {
       "query": "reaction",
-      "ms": 77.7
+      "ms": 23.49
     },
     {
       "query": "in:study is:note chemistry",
-      "ms": 15.06
+      "ms": 15.3
     },
     {
       "query": "saved searches",
-      "ms": 0.3
+      "ms": 0.33
     },
     {
       "query": "search my notes for activation energy",
-      "ms": 24.3
+      "ms": 23.41
     }
   ],
-  "generatedAt": "2026-12-21T01:48:08.085Z"
+  "typingTimings": [
+    {
+      "query": "rea",
+      "ms": 14.4
+    },
+    {
+      "query": "reac",
+      "ms": 19.18
+    },
+    {
+      "query": "react",
+      "ms": 19.39
+    },
+    {
+      "query": "reacti",
+      "ms": 18.43
+    },
+    {
+      "query": "reactio",
+      "ms": 20.09
+    },
+    {
+      "query": "reaction",
+      "ms": 17.96
+    },
+    {
+      "query": "reaction ",
+      "ms": 18.19
+    },
+    {
+      "query": "reaction r",
+      "ms": 20.39
+    },
+    {
+      "query": "reaction ra",
+      "ms": 18.33
+    },
+    {
+      "query": "reaction rat",
+      "ms": 21.61
+    },
+    {
+      "query": "reaction rate",
+      "ms": 21.1
+    },
+    {
+      "query": "reaction rates",
+      "ms": 21.03
+    },
+    {
+      "query": "pho",
+      "ms": 13.22
+    },
+    {
+      "query": "phot",
+      "ms": 20.04
+    },
+    {
+      "query": "photo",
+      "ms": 22.77
+    },
+    {
+      "query": "photos",
+      "ms": 20.14
+    },
+    {
+      "query": "photosy",
+      "ms": 18.19
+    },
+    {
+      "query": "photosyn",
+      "ms": 18.76
+    },
+    {
+      "query": "photosynt",
+      "ms": 18.18
+    },
+    {
+      "query": "photosynth",
+      "ms": 19.07
+    },
+    {
+      "query": "photosynthe",
+      "ms": 17.69
+    },
+    {
+      "query": "photosynthes",
+      "ms": 18.96
+    },
+    {
+      "query": "photosynthesi",
+      "ms": 18.2
+    },
+    {
+      "query": "photosynthesis",
+      "ms": 17.32
+    },
+    {
+      "query": "in:",
+      "ms": 3.41
+    },
+    {
+      "query": "in:s",
+      "ms": 0.1
+    },
+    {
+      "query": "in:st",
+      "ms": 0.02
+    },
+    {
+      "query": "in:stu",
+      "ms": 0.01
+    },
+    {
+      "query": "in:stud",
+      "ms": 0.01
+    },
+    {
+      "query": "in:study",
+      "ms": 4.01
+    },
+    {
+      "query": "in:study ",
+      "ms": 2.92
+    },
+    {
+      "query": "in:study i",
+      "ms": 2.94
+    },
+    {
+      "query": "in:study is",
+      "ms": 9.95
+    },
+    {
+      "query": "in:study is:",
+      "ms": 0.07
+    },
+    {
+      "query": "in:study is:n",
+      "ms": 0.04
+    },
+    {
+      "query": "in:study is:no",
+      "ms": 0.03
+    },
+    {
+      "query": "in:study is:not",
+      "ms": 0.02
+    },
+    {
+      "query": "in:study is:note",
+      "ms": 1.29
+    },
+    {
+      "query": "in:study is:note ",
+      "ms": 1.2
+    },
+    {
+      "query": "in:study is:note c",
+      "ms": 1.5
+    },
+    {
+      "query": "in:study is:note ch",
+      "ms": 8.92
+    },
+    {
+      "query": "in:study is:note che",
+      "ms": 10.22
+    },
+    {
+      "query": "in:study is:note chem",
+      "ms": 12.33
+    }
+  ],
+  "generatedAt": "2026-12-21T04:01:13.049Z"
 }
