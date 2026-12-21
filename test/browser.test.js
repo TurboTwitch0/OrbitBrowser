@@ -3255,3 +3255,29 @@ test('bookmarks reject token links, preserve other windows and keep edits visibl
   await page.locator('#confirm-remove-link').click();
   assert.deepEqual(await names(), ['Garden', 'Library']);
 });
+
+test('universal search keeps scientific answers, time zones, saved searches and scoped notes inline', async t => {
+  const { page } = await launch(t);
+  const input = page.locator('#command-input');
+  const menu = page.locator('#command-input-suggestions');
+  await input.fill('sqrt(144) + 2^3');
+  await menu.locator('[data-instant="math"]').waitFor();
+  assert.equal(await menu.locator('[data-instant="math"] strong').innerText(), '20');
+  await input.fill('time difference between Tokyo and London');
+  await menu.locator('[data-instant="clock"]').waitFor();
+  assert.match(await menu.locator('[data-instant="clock"] strong').innerText(), /Tokyo is \d+ hours? ahead of London/);
+  await input.fill('in:study is:note energy');
+  await menu.locator('[role=group][aria-label="In your workspace"]').waitFor();
+  assert.match(await menu.innerText(), /Reaction rates/);
+  assert.equal(await menu.locator('mark').innerText(), 'energy');
+  await input.fill('save search Reaction rates');
+  await menu.getByRole('option', { name: /Save “Reaction rates”/ }).click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('orbit.saved-searches.v1') || '[]').some(item => item.query === 'Reaction rates'));
+  assert.equal(await input.inputValue(), 'Reaction rates');
+  await input.fill('saved searches');
+  const saved = menu.locator('[role=group][aria-label="Saved searches"]');
+  await saved.waitFor();
+  assert.match(await saved.innerText(), /Reaction rates/);
+  await saved.getByRole('button', { name: 'Delete saved search Reaction rates' }).click();
+  await page.waitForFunction(() => !JSON.parse(localStorage.getItem('orbit.saved-searches.v1') || '[]').length);
+});

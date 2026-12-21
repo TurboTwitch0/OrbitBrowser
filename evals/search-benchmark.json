@@ -1,0 +1,215 @@
+{
+  "workspace": {
+    "spaces": 3,
+    "tabs": 980,
+    "notesInInput": 320,
+    "savedReadings": 12,
+    "savedChats": 60,
+    "textCharacters": 1068054
+  },
+  "queries": 31,
+  "coldFirstQueryMs": 209.35,
+  "averageMs": 24.69,
+  "medianMs": 26.62,
+  "p95Ms": 52.84,
+  "slowestMs": 65.46,
+  "suggestionAverageMs": 42.21,
+  "suggestionP95Ms": 93.7,
+  "autocompleteMs": 2.6,
+  "passageMs": 0.7,
+  "misses": [],
+  "checks": {
+    "firstResult": "Reaction Rates notes revised 280",
+    "completed": [
+      "reaction rates",
+      "Reaction Rates notes 12",
+      "reaction rates bookmark 144"
+    ],
+    "passageQuote": "activation energy"
+  },
+  "timings": [
+    {
+      "query": "reaction rates",
+      "ms": 209.35,
+      "results": 10
+    },
+    {
+      "query": "reaction rates",
+      "ms": 37.51,
+      "results": 10
+    },
+    {
+      "query": "reaciton rates",
+      "ms": 49.05,
+      "results": 10
+    },
+    {
+      "query": "photosynthsis",
+      "ms": 35.1,
+      "results": 10
+    },
+    {
+      "query": "activation energy",
+      "ms": 32.69,
+      "results": 10
+    },
+    {
+      "query": "in:study is:note chemistry",
+      "ms": 11.53,
+      "results": 10
+    },
+    {
+      "query": "is:bookmark reference",
+      "ms": 6.24,
+      "results": 10
+    },
+    {
+      "query": "tag:revision in:workshop",
+      "ms": 1.98,
+      "results": 10
+    },
+    {
+      "query": "in:study tag:chemistry after:2026-06-01",
+      "ms": 2.36,
+      "results": 10
+    },
+    {
+      "query": "before:2026-06-01 notes",
+      "ms": 15.25,
+      "results": 10
+    },
+    {
+      "query": "year:2025 bookmark",
+      "ms": 5.36,
+      "results": 10
+    },
+    {
+      "query": "search my notes for activation energy from 2026",
+      "ms": 20.15,
+      "results": 10
+    },
+    {
+      "query": "search my bookmarks tagged reference",
+      "ms": 2.81,
+      "results": 10
+    },
+    {
+      "query": "search saved articles about photosynthesis",
+      "ms": 1.93,
+      "results": 1
+    },
+    {
+      "query": "search conversations about catalysts",
+      "ms": 4.93,
+      "results": 10
+    },
+    {
+      "query": "is:reading photosynthesis",
+      "ms": 2.11,
+      "results": 1
+    },
+    {
+      "query": "is:chat mitochondria",
+      "ms": 2.98,
+      "results": 3
+    },
+    {
+      "query": "site:example3.org geometry",
+      "ms": 2.29,
+      "results": 1
+    },
+    {
+      "query": "collision theory catalyst",
+      "ms": 52.84,
+      "results": 10
+    },
+    {
+      "query": "osmois",
+      "ms": 37.04,
+      "results": 10
+    },
+    {
+      "query": "mitochondira",
+      "ms": 26.62,
+      "results": 10
+    },
+    {
+      "query": "cell nucleus membrane",
+      "ms": 44.12,
+      "results": 10
+    },
+    {
+      "query": "algebra notes revised",
+      "ms": 65.46,
+      "results": 10
+    },
+    {
+      "query": "hash table",
+      "ms": 35.38,
+      "results": 10
+    },
+    {
+      "query": "machine learnng",
+      "ms": 37.3,
+      "results": 10
+    },
+    {
+      "query": "linear algebra",
+      "ms": 36.69,
+      "results": 10
+    },
+    {
+      "query": "organic chemistry reference",
+      "ms": 42.5,
+      "results": 10
+    },
+    {
+      "query": "plate tectonic",
+      "ms": 35.45,
+      "results": 10
+    },
+    {
+      "query": "thermodynamics article",
+      "ms": 50.66,
+      "results": 10
+    },
+    {
+      "query": "quantum unicorn banana",
+      "ms": 38.9,
+      "results": 0
+    },
+    {
+      "query": "in:home note energy",
+      "ms": 13.2,
+      "results": 10
+    },
+    {
+      "query": "search notes about probability last year",
+      "ms": 14.93,
+      "results": 10
+    }
+  ],
+  "suggestionTimings": [
+    {
+      "query": "reac",
+      "ms": 93.7
+    },
+    {
+      "query": "reaction",
+      "ms": 77.7
+    },
+    {
+      "query": "in:study is:note chemistry",
+      "ms": 15.06
+    },
+    {
+      "query": "saved searches",
+      "ms": 0.3
+    },
+    {
+      "query": "search my notes for activation energy",
+      "ms": 24.3
+    }
+  ],
+  "generatedAt": "2026-12-21T01:48:08.085Z"
+}

@@ -86,6 +86,28 @@ compression encryption password security privacy public speaking presentation pa
 evidence source citation argument conclusion compare contrast describe explain summarize analyze evaluate`.split(/\s+/);
 const vocabSet = new Set(vocabulary);
 
+// One insertion, deletion, replacement or neighboring swap. Vocabulary repair
+// must not turn a valid word into a different word with two edits.
+function oneEdit(a, b) {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i += 1; j += 1; continue; }
+    edits += 1;
+    if (edits > 1) return false;
+    if (a.length === b.length) {
+      if (i + 1 < a.length && j + 1 < b.length && a[i + 1] === b[j] && a[i] === b[j + 1]) { i += 2; j += 2; }
+      else { i += 1; j += 1; }
+    } else if (a.length > b.length) i += 1;
+    else j += 1;
+  }
+  if (i < a.length || j < b.length) edits += 1;
+  return edits <= 1;
+}
+
 function correctWord(word) {
   const lower = word.toLowerCase();
   if (lower.length < 4 || /^\d+$/.test(lower)) return word;
@@ -104,7 +126,7 @@ function correctWord(word) {
   let best = '';
   for (const candidate of vocabulary) {
     if (Math.abs(candidate.length - lower.length) > 2) continue;
-    if (near(lower, candidate)) {
+    if (oneEdit(lower, candidate)) {
       if (!best || candidate.length < best.length) best = candidate;
     }
   }

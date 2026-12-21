@@ -110,11 +110,58 @@ function display(instant, zone, withTime) {
     : { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 }
 const locationName = zone => zone.split('/').at(-1).replaceAll('_', ' ');
+function zoneOffset(zone, now) {
+  return wallClock(zone)(now) - now.getTime();
+}
+
+function formatDifference(ms) {
+  if (!ms) return 'the same time';
+  const minutes = Math.round(Math.abs(ms) / 60000);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const value = hours ? hours + (hours === 1 ? ' hour' : ' hours') + (rest ? ' ' + rest + (rest === 1 ? ' minute' : ' minutes') : '') : rest + (rest === 1 ? ' minute' : ' minutes');
+  return { ahead: ms > 0, value };
+}
+
+function compareZones(text, now) {
+  const pair = /^(?:what(?:'s| is) (?:the )?)?(?:time difference|time gap|time zone difference|difference in time) (?:between|from) (.+?) (?:and|to) (.+?)$/.exec(text)
+    || /^(?:compare )?(?:the )?(?:time|time zones?|clocks?) (?:in )?(.+?) (?:and|vs\.?|versus|with) (.+?)$/.exec(text)
+    || /^(?:how many hours? (?:ahead|behind) is )(.+?) (?:than|compared to|from) (.+?)$/.exec(text);
+  if (!pair) return;
+  const left = resolveZone(pair[1].replace(/\b(?:time|now)\b/g, '').trim());
+  const right = resolveZone(pair[2].replace(/\b(?:time|now)\b/g, '').trim());
+  if (!left || !right) return;
+  const diff = formatDifference(zoneOffset(left, now) - zoneOffset(right, now));
+  const leftName = locationName(left);
+  const rightName = locationName(right);
+  let value;
+  if (typeof diff === 'string') value = leftName + ' and ' + rightName + ' share ' + diff;
+  else value = leftName + ' is ' + diff.value + (diff.ahead ? ' ahead of ' : ' behind ') + rightName;
+  return { kind: 'clock', label: 'Time zones', value,
+    detail: display(now, left, true) + ' in ' + leftName + ' · ' + display(now, right, true) + ' in ' + rightName };
+}
+
+function twoClocks(text, now) {
+  const match = /^(?:what time is it|what(?:'s| is) the time|current time) (?:in|for) (.+?) (?:and|vs\.?|versus) (.+?)$/.exec(text);
+  if (!match) return;
+  const left = resolveZone(match[1].trim());
+  const right = resolveZone(match[2].trim());
+  if (!left || !right) return;
+  const diff = formatDifference(zoneOffset(left, now) - zoneOffset(right, now));
+  const leftName = locationName(left);
+  const rightName = locationName(right);
+  return { kind: 'clock', label: 'World clock',
+    value: display(now, left, true) + ' · ' + display(now, right, true),
+    detail: leftName + ' vs ' + rightName + (typeof diff === 'string' ? ' · same time' : ' · ' + leftName + ' is ' + diff.value + (diff.ahead ? ' ahead' : ' behind')) };
+}
+
 function clockAnswer(text, now) {
   if (/^(?:what(?:'s| is) )?(?:the )?(?:local |current )?time(?: is it)?(?: now| right now)?$/.test(text) || /^what time is it$/.test(text)) {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     return { kind: 'clock', label: 'Local time', value: display(now, zone, true), detail: 'Local time · ' + display(now, zone, false) };
   }
+  const compared = compareZones(text, now) || twoClocks(text, now);
+  if (compared) return compared;
   const current = /^(?:what )?(?:the )?(?:local |current )?time(?: is it)? in (.+?)(?: now| right now)?$/.exec(text)
     || /^(.+?) (?:local )?time(?: now)?$/.exec(text);
   if (current) {

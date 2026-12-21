@@ -3,7 +3,8 @@ import { copyAnswer } from './copy-answer.js';
 import { refreshInstant, resetInstantWords } from './instant.js';
 import { read } from './state.js';
 import { clearSourceCache } from './online.js';
-import { AGENT_MENU, agentById, agentChoice, deleteSearch, mentionAt, recentSearches, relatedTabs, suggestions, takeMention } from './intent.js';
+import { AGENT_MENU, agentById, agentChoice, clearOldSearches, deleteSearch, mentionAt, recentSearches, relatedTabs, suggestions, takeMention } from './intent.js';
+import { clearSavedSearches, removeSavedSearch, saveSearch } from './search-engine.js';
 import { meaningKey } from './meaning.js';
 import './search-field.css';
 
@@ -180,20 +181,24 @@ export function bindSearchField(form, {
     popup.dataset.picker = String(picking);
     popup.innerHTML = groups.map(group => {
       const history = group.title === 'Recent searches';
+      const savedGroup = group.title === 'Saved searches';
       const header = group.title === 'Instant answer' ? '' : '<div class="orbit-suggest-header"><span>' + group.title + '</span>' +
-        (history ? '<button type="button" data-clear-recent>Clear all</button>' : '') + '</div>';
-      const entries = group.items.map(choice => {
+        (history ? '<span class="orbit-history-actions"><button type="button" data-clear-recent>Clear all</button><button type="button" data-clear-old>Clear older</button></span>' :
+          savedGroup && group.items.length ? '<button type="button" data-clear-saved>Clear saved</button>' : '') + '</div>';
+      const entries = group.items.map((choice, groupIndex) => {
         const i = rows.push(choice) - 1;
         const id = popup.id + '-' + i;
         const instant = choice.type === 'instant';
-        const action = group.title === 'Search & AI' && i > 0;
+        const action = group.title === 'Search & AI' && groupIndex > 0;
+        const savedRow = savedGroup && choice.type === 'saved';
         return '<div class="orbit-choice-row"' + (instant ? ' data-instant="' + choice.answer.kind + '"' : '') + '><button type="button" class="orbit-choice" id="' + id + '" role="option" tabindex="-1" data-choice="' + i + '">' +
           '<span class="orbit-choice-icon">' + icon(choice.icon, 16) + '</span><span class="orbit-choice-copy"><strong>' + escape(action ? choice.subtitle : choice.title) + '</strong>' +
           (choice.description ? '<span>' + snippet(choice) + '</span>' : '') +
           (choice.answer?.attribution ? '<small>' + escape(choice.answer.attribution) + '</small>' : '') + '</span>' +
           (!instant && !action && choice.subtitle ? '<small>' + escape(choice.subtitle) + '</small>' : '') + '</button>' +
           (instant ? '<button type="button" class="orbit-copy-instant" data-copy-answer="' + i + '" aria-label="Copy instant answer" title="Copy ' + escape(choice.subtitle.toLowerCase()) + '">' + icon('copy', 15) + '</button>' : '') +
-          (history ? '<button type="button" class="orbit-forget" data-forget="' + i + '" aria-label="Delete recent search ' + escape(choice.title) + '">' + icon('close', 15) + '</button>' : '') + '</div>';
+          (history ? '<button type="button" class="orbit-forget" data-forget="' + i + '" aria-label="Delete recent search ' + escape(choice.title) + '">' + icon('close', 15) + '</button>' : '') +
+          (savedRow ? '<button type="button" class="orbit-forget" data-forget-saved="' + i + '" aria-label="Delete saved search ' + escape(choice.title) + '">' + icon('close', 15) + '</button>' : '') + '</div>';
       }).join('');
       return '<div role="group" aria-label="' + group.title + '">' + header + entries + '</div>';
     }).join('') + (error ? '<p class="orbit-field-error" role="alert">' + escape(error) + '</p>' : '');
@@ -217,6 +222,27 @@ export function bindSearchField(form, {
       return;
     }
     if (selected && !input.value.trim()) { focus(); return; }
+    if (choice.type === 'save-search') {
+      const result = saveSearch(choice.query, choice.workflow || 'auto');
+      if (result.ok) {
+        notify(result.existed ? 'That search is already saved.' : 'Saved search on this device.');
+        setText(choice.query);
+        focus();
+        render(0, false);
+        input.setSelectionRange(input.value.length, input.value.length);
+      } else {
+        notify(result.error, 'error');
+        focus();
+      }
+      return;
+    }
+    if (choice.type === 'complete') {
+      setText(choice.title);
+      focus();
+      render();
+      input.setSelectionRange(input.value.length, input.value.length);
+      return;
+    }
     if (choose?.(choice, input.value.trim()) === false) return;
     setText('');
     selectAgent(undefined);
@@ -308,6 +334,17 @@ export function bindSearchField(form, {
     focus();
     render(value ? index : 0);
   }
+  function forgetOld() {
+    if (!clearOldSearches()) notify('Unable to update recent searches in this browser.', 'error');
+    focus();
+    render(0);
+  }
+  function forgetSaved(value) {
+    const ok = value ? removeSavedSearch(value) : clearSavedSearches();
+    if (!ok) notify('Unable to update saved searches in this browser.', 'error');
+    focus();
+    render(value ? Math.min(index, rows.length - 1) : 0, false);
+  }
   popup.addEventListener('mousedown', event => event.preventDefault(), options);
   popup.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
@@ -333,7 +370,10 @@ export function bindSearchField(form, {
     if (!button) return;
     if (button.hasAttribute('data-copy-answer')) void copyAnswer(rows[Number(button.dataset.copyAnswer)].copy, notify);
     else if (button.hasAttribute('data-clear-recent')) forget();
+    else if (button.hasAttribute('data-clear-old')) forgetOld();
+    else if (button.hasAttribute('data-clear-saved')) forgetSaved();
     else if (button.hasAttribute('data-forget')) forget(rows[Number(button.dataset.forget)]?.title);
+    else if (button.hasAttribute('data-forget-saved')) forgetSaved(rows[Number(button.dataset.forgetSaved)]?.title);
     else pick(rows[Number(button.dataset.choice)]);
   }, options);
   const dismiss = event => {

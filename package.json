@@ -9,6 +9,7 @@
     "preview": "vite preview --host 0.0.0.0 --port 3000 --strictPort",
     "test": "node --test server/*.test.js",
     "test:eval": "node scripts/eval-intelligence.mjs --out evals/latest.json",
+    "test:search-bench": "node scripts/benchmark-search.mjs",
     "test:browser": "node --test test/browser.test.js",
     "test:offline": "npm run build && node scripts/verify-offline.mjs",
     "test:model": "npm run build && node scripts/verify-model.mjs",

@@ -923,7 +923,11 @@ function chooseIntent(choice, query) {
     showToast('This saved reading could not open in Orbit.', 'error');
     return false;
   }
-  const question = choice.type === 'recent' || choice.type === 'correction' ? choice.title : query;
+  if (choice.type === 'conversation') {
+    orbitWorkspace.ask({ question: choice.question || choice.title, workflow: choice.workflow || 'ask' });
+    return;
+  }
+  const question = choice.type === 'recent' || choice.type === 'saved' || choice.type === 'correction' ? choice.title : query;
   if (question.length > 1200) {
     showToast('Keep questions under 1,201 characters.', 'error');
     return false;

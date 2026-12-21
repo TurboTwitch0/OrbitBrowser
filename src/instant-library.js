@@ -37,7 +37,40 @@ export const glossary = new Map(Object.entries({
   serendipity: 'Finding something valuable or pleasant by chance.',
   ubiquitous: 'Present or seemingly present everywhere.',
   velocity: 'The rate at which position changes, including the direction of motion.',
+  argument: 'A value passed into a function when it is called.',
+  array: 'An ordered collection of values, usually stored at numbered positions called indexes.',
+  async: 'A keyword or pattern that lets a program start work and continue other work while waiting for a result.',
+  boolean: 'A value that is either true or false.',
+  class: 'A blueprint for creating objects that share the same data fields and methods.',
+  database: 'An organized store of data that a program can read, change and query.',
+  function: 'A named block of code that takes inputs, runs a task and can return a result.',
+  framework: 'A reusable structure of code, rules and tools that helps build an application.',
+  git: 'A version control system that records changes to files so you can compare, undo and share them.',
+  http: 'The protocol browsers and servers use to request and send web pages and other resources.',
+  integer: 'A whole number with no fractional part, such as -3, 0 or 12.',
+  library: 'A collection of ready-made code that an application can call to do common tasks.',
+  loop: 'A programming structure that repeats a block of code until a condition is met or the items end.',
+  method: 'A function attached to an object or class that uses or changes that object.',
+  null: 'A special value that means “no value” or “nothing here”.',
+  object: 'A bundle of related data and behaviour stored under named properties.',
+  oop: 'Object-oriented programming is a style that organises code around objects that hold data and methods.',
+  parameter: 'A named input in a function definition that receives a value when the function is called.',
+  pointer: 'A value that stores the memory address of another value.',
+  promise: 'An object that represents work that may finish later, and lets code react to success or failure.',
+  process: 'A running program with its own memory and resources.',
+  queue: 'A data structure that removes items in the order they were added: first in, first out.',
+  regex: 'A regular expression is a pattern used to find, check or replace text.',
+  sql: 'Structured Query Language is a language for reading and changing data in relational databases.',
+  stack: 'A data structure that removes the most recently added item first: last in, first out.',
+  string: 'A sequence of characters used to store text.',
+  thread: 'A single path of execution inside a process; many threads can share one process.',
+  variable: 'A named place in a program that stores a value which can be read or changed.',
 }));
+
+// Terms that also make sense as a direct “what is a …” question without
+// changing ordinary “what is photosynthesis?” searches.
+const programmingTerms = new Set(['argument', 'array', 'async', 'boolean', 'class', 'closure', 'database', 'function', 'framework', 'git', 'http', 'integer', 'library', 'loop', 'method', 'null', 'object', 'oop', 'parameter', 'pointer', 'promise', 'process', 'queue', 'regex', 'sql', 'stack', 'string', 'thread', 'variable', 'recursion', 'api', 'json', 'html', 'css']);
+export const isProgrammingTerm = word => programmingTerms.has(word);
 
 const mdn = 'https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/';
 const python = 'https://docs.python.org/3/tutorial/';

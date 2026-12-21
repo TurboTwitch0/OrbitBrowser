@@ -1,10 +1,11 @@
 import { calculate } from './turbo-tools.js';
-import { glossary, snippetFor } from './instant-library.js';
+import { glossary, snippetFor, isProgrammingTerm } from './instant-library.js';
 import { getInstantData } from './online.js';
 import { read, save } from './state.js';
 import { timeAnswer } from './time-answers.js';
 import { extraInstant } from './instant-extra.js';
 import { fixSpelling } from './query-fix.js';
+import { scientificPreview } from './scientific.js';
 import { normalizeQuestion } from './language.js';
 import snapshot from './ecb-rates.json' with { type: 'json' };
 
@@ -135,7 +136,7 @@ export function instantPreview(input) {
   const rawTerm = query.replace(/^(?:what(?:'s| is)|how much is)\s+/, '').replace(/[?？]$/, '').trim();
   const term = rawTerm.replace(/^(?:how\s+(?:do i|can i|to)\s+)?convert\s+(?=\d)/, '').replace(/^(?:current\s+)?exchange rate\s+/, '').replace(/^current\s+/, '').trim();
   const plain = query.replace(/[?？]+$/, '').trim();
-  const parse = value => timeAnswer(value) || percentage(value) || math(value) || snippetFor(value) || extraInstant(value);
+  const parse = value => timeAnswer(value) || percentage(value) || scientificPreview(value) || math(value) || snippetFor(value) || extraInstant(value);
   // Date and clock questions need their leading words, such as “what's today's date”.
   let answer = timeAnswer(plain) || parse(term);
   if (!answer) {
@@ -148,10 +149,15 @@ export function instantPreview(input) {
   const converted = (fixedTerm && convert(fixedTerm)) || convert(term);
   if (converted) return converted;
   const match = /^(?:(?:define[: ]+|(?:what is (?:the )?)?(?:definition|meaning) of )([a-z]{2,32})|what does ([a-z]{2,32}) mean|([a-z]{2,32}) (?:definition|meaning))[?.!]?$/.exec(query);
-  const rawWord = match?.slice(1).find(Boolean);
+  const explain = /^(?:explain|tell me about)\s+(?:a\s+|an\s+|the\s+)?([a-z]{2,32})(?:\s+(?:in|for)\s+(?:simple terms|programming|computer science|javascript|python))?[?.!]?$/.exec(query);
+  const basic = /^what is (?:a|an)\s+([a-z]{2,32})[?.!]?$/.exec(query);
+  let rawWord = match?.slice(1).find(Boolean) || explain?.[1];
+  const basicWord = basic?.[1] && isProgrammingTerm(basic[1]) ? basic[1] : '';
+  if (!rawWord && basicWord) rawWord = basicWord;
   if (!rawWord) return {};
   const word = fixSpelling(rawWord) || rawWord;
   if (glossary.has(word)) return { answer: { kind: 'definition', label: 'Definition', value: word, detail: glossary.get(word) } };
+  if ((explain || basicWord) && !definitions.has(word)) return {};
   if (definitions.has(word)) return { answer: definitions.get(word) };
   if (/^(?:my|our|this|secret|password|key|token|private|notes?|canvas|workspace|tabs?|space|journal|home|study|workshop)$/.test(word)) return {};
   return { request: { kind: 'definition', word } };
