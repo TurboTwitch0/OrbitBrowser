@@ -6,7 +6,7 @@ import { getReaderPage } from './online.js';
 import { restorePosition } from './workspace-session.js';
 import { findReaderText, highlightText, readingPercent } from './highlight.js';
 import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
-import { getReading, removeReading, saveReading } from './readings.js';
+import { getReading, READINGS_KEY, removeReading, saveReading } from './readings.js';
 import { addHighlight, highlightsFor, removeHighlight, updateHighlightNote } from './highlights.js';
 import './orbit-remote.css';
 
@@ -190,6 +190,13 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
   const hasText = Boolean(page?.paragraphs.length);
   const reader = target !== 'web';
   const [offline, setOffline] = useState(() => Boolean(getReading(source.href)));
+  useEffect(() => {
+    const sync = event => {
+      if (!event.key || event.key === READINGS_KEY) setOffline(Boolean(getReading(url)));
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [url]);
   const [highlights, setHighlights] = useState(() => highlightsFor(url));
   const [highlightStatus, setHighlightStatus] = useState('');
   const [noteEdit, setNoteEdit] = useState(null);
@@ -229,7 +236,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
     if (target === 'reader') {
       const saved = getReading(url);
       if (saved) {
-        const data = { url: saved.url, title: saved.title, paragraphs: saved.paragraphs, truncated: saved.truncated };
+        const data = { url: saved.url, title: saved.title, paragraphs: saved.paragraphs, truncated: saved.truncated, offline: true };
         setPage(data);
         onPage(data, 'reader', 0);
         return;
@@ -265,7 +272,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
   function changeView(next, refresh = false) {
     setError('');
     setLoaded(false);
-    const reset = refresh || (next === 'web' && page && page === previous?.page);
+    const reset = refresh || (next === 'web' && page && (page.offline || page === previous?.page));
     if (reset) setPage(null);
     onPage(reset ? null : page, next);
     setTarget(next);
@@ -296,6 +303,18 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
     setHighlightStatus(result.item.note ? 'Highlight note saved.' : 'Highlight note removed.');
   }
 
+  function deleteHighlight(id) {
+    const removed = removeHighlight(id);
+    const remaining = highlightsFor(url);
+    setHighlights(remaining);
+    if (!removed && remaining.some(item => item.id === id)) {
+      setHighlightStatus('Could not remove this highlight. Check site storage.');
+      return;
+    }
+    if (noteEdit?.id === id) setNoteEdit(null);
+    setHighlightStatus(removed ? 'Highlight removed.' : 'That highlight was already removed.');
+  }
+
   function toggleOffline() {
     if (offline) {
       if (!removeReading(url)) {
@@ -307,13 +326,13 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
       return;
     }
     const paragraphs = hasText ? page.paragraphs : excerpt ? [excerpt] : [];
-    const result = saveReading({ url, title, paragraphs, truncated: page?.truncated === true });
+    const result = saveReading({ url, title, paragraphs, truncated: page?.truncated === true || !hasText });
     if (!result.ok) {
       setHighlightStatus(result.error || 'This browser could not save the page offline.');
       return;
     }
     setOffline(true);
-    setHighlightStatus('Saved offline on this device.');
+    setHighlightStatus(result.reading.truncated ? 'Saved a shortened copy offline on this device.' : 'Saved offline on this device.');
   }
   return <>
     <div className="orbit-remote-mode-row" role="group" aria-label="Source view">
@@ -368,7 +387,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
                 {item.note ? 'Edit note' : 'Add note'}</button>}
           </div>
           <button type="button" className="orbit-highlight-remove" aria-label={'Remove highlight: ' + item.quote.slice(0, 48)}
-            onClick={() => { removeHighlight(item.id); if (noteEdit?.id === item.id) setNoteEdit(null); setHighlights(highlightsFor(url)); setHighlightStatus('Highlight removed.'); }}>
+            onClick={() => deleteHighlight(item.id)}>
             <Icon name="close" size={13} /></button>
         </li>)}</ul>
       </details>}
@@ -423,7 +442,7 @@ function SourceTabs({ tabs, activeId, onSelect, onRemove, onDuplicate, onPin }) 
 
 export function RemoteView({
   dock, onSelect, onRemove, onNavigate, onBack, onForward, onSwap, onExpand, onClose, onSummarize, onPage, restorePage,
-  passage, onLocated, onAskPage, onDuplicate, onPin
+  passage, onLocated, onAskPage, onDuplicate, onPin, readerRequest, singlePane
 }) {
   const tab = dock.tabs.find(tab => tab.id === dock.activeId);
   const entry = currentSource(tab);
@@ -442,15 +461,19 @@ export function RemoteView({
     <header className="orbit-remote-header">
       <span className="orbit-remote-name"><Icon name="globe" /> Source browser</span>
       <div className="orbit-remote-layout" role="group" aria-label="Browser pane layout">
-        <Control label="Swap panes" onClick={onSwap}><span className="orbit-remote-swap" aria-hidden="true">⇆</span></Control>
-        <Control label={dock.expanded ? 'Restore split view' : 'Expand browser'} iconName={dock.expanded ? 'canvas' : 'diagonal'} onClick={onExpand} />
-        <Control label="Close browser" iconName="close" onClick={onClose} />
+        {singlePane ? <button className="orbit-remote-return" type="button" onClick={onClose}>
+          <Icon name="left" /> Back to workspace
+        </button> : <>
+          <Control label="Swap panes" onClick={onSwap}><span className="orbit-remote-swap" aria-hidden="true">⇆</span></Control>
+          <Control label={dock.expanded ? 'Restore split view' : 'Expand browser'} iconName={dock.expanded ? 'canvas' : 'diagonal'} onClick={onExpand} />
+          <Control label="Close browser" iconName="close" onClick={onClose} />
+        </>}
       </div>
     </header>
     <SourceTabs tabs={dock.tabs} activeId={dock.activeId} onSelect={onSelect} onRemove={onRemove} onDuplicate={onDuplicate} onPin={onPin} />
     <AddressBar key={key} source={source} onNavigate={navigate} onBack={onBack} onForward={onForward}
       canBack={tab?.index > 0} canForward={tab?.index < tab?.entries.length - 1} />
-    {source && <BrowserBoundary key={key + ':' + reload} entry={entry} onSummarize={onSummarize} onClose={onClose}>
+    {source && <BrowserBoundary key={key + ':' + reload + ':' + readerRequest} entry={entry} onSummarize={onSummarize} onClose={onClose}>
       {(readerOnly, attempt) => <RemoteDocument key={attempt} entry={entry} source={source} readerOnly={readerOnly}
         passage={passage?.id === tab.id && passage.url === source.href ? passage : null} onLocated={onLocated} onAskPage={onAskPage}
         onSummarize={onSummarize} restore={() => attempt ? null : restorePage(tab.id, entry)}

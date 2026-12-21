@@ -1,4 +1,4 @@
-import { TurboAIError } from './turbo-ai.js';
+import { removeModelCaches, TurboAIError } from './turbo-ai.js';
 
 export const TURBO_LITE_MODEL_NAME = 'SmolLM2 135M Instruct';
 export const TURBO_LITE_MODEL_DOWNLOAD_MB = 162;
@@ -59,11 +59,8 @@ export async function getTurboLiteOfflineStatus() {
 }
 
 /** Delete the saved Lite model files. The shared runtime stays for search by meaning. */
-export async function removeTurboLiteModel() {
-  try {
-    if (!globalThis.caches) return false;
-    return await caches.delete(TURBO_LITE_MODEL_CACHE);
-  } catch { return false; }
+export function removeTurboLiteModel() {
+  return removeModelCaches([TURBO_LITE_MODEL_CACHE]);
 }
 
 export function prepareRuntime() {

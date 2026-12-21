@@ -1,9 +1,11 @@
 import React, { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { OrbitResults } from './OrbitResults.jsx';
+import { chatStorage, chatVersions, reconcileChats } from './chat-storage.js';
 import { MeaningControl, useMeaning } from './MeaningControl.jsx';
 import { MemoryControl } from './MemoryControl.jsx';
 import { memoryCommandAnswer, assistantMemoryPrompt } from './memory.js';
 import { recallAnswer } from './recall.js';
+import { hasCredentials, isPrivatePrompt, privacyNotice, retainedTurn } from './private-input.js';
 import { studyCoachAnswer } from './study-coach.js';
 import { explainMistake } from './mistake-explainer.js';
 import { reviewSession } from './review-session.js';
@@ -33,20 +35,19 @@ const examples = [
   { agent: 'Research', prompt: 'Compare Earth and Mars', workflow: 'research' },
 ];
 
-function readDashboard() {
-  const saved = read(DASHBOARD_STORAGE, null);
+function normalizeDashboard(saved) {
   const turns = Array.isArray(saved?.turns) ? saved.turns.filter(turn =>
-    typeof turn?.id === 'string' && typeof turn.question === 'string' && typeof turn.result?.text === 'string') : [];
+    typeof turn?.id === 'string' && retainedTurn(turn)) : [];
   return {
     browse: saved?.browse === 'off' ? 'off' : 'auto',
-    draft: typeof saved?.draft === 'string' ? saved.draft.slice(0, MAX_PROMPT) : '',
+    draft: typeof saved?.draft === 'string' && !isPrivatePrompt(saved.draft) ? saved.draft.slice(0, MAX_PROMPT) : '',
     workflow: (agentById(saved?.workflow) || ['ask', 'auto'].includes(saved?.workflow)) ? saved.workflow : 'auto',
     turns: turns.slice(-MAX_TURNS),
   };
 }
 
 function localHistory(turns) {
-  return turns.filter(turn => turn.result.kind === 'local').flatMap(turn => [
+  return turns.filter(turn => turn.result.kind === 'local' && !turn.result.private).flatMap(turn => [
     { role: 'user', text: turn.question }, { role: 'assistant', text: turn.result.text },
   ]);
 }
@@ -65,7 +66,10 @@ export function AgentDashboard({
   active, controller, snapshot, onOpenSource, openMany, onTab, onSelectSource, saveNote, notify,
   onWorkspace, onReopen, hasSession, preparePage, onReady,
 }) {
-  const [saved] = useState(readDashboard);
+  const [storage] = useState(() => chatStorage(DASHBOARD_STORAGE, normalizeDashboard));
+  const saved = storage.initial;
+  const persisted = useRef(saved);
+  const lastComposer = useRef(saved);
   const [browse, setBrowse] = useState(saved.browse);
   const [draft, setDraft] = useState(saved.draft);
   const [turns, setTurns] = useState(saved.turns);
@@ -103,12 +107,46 @@ export function AgentDashboard({
   const latest = useRef({});
   latest.current = { browse, draft, workflow, turns, pageScope };
   const draftTimer = useRef(null);
-  function storeDashboard() {
+  const saveFailed = useRef(false);
+  function receiveChanges() {
+    const fresh = storage.changes();
+    if (!fresh) return;
+    const current = latest.current.turns;
+    const versions = chatVersions(persisted.current.turns);
+    const merged = reconcileChats(current, versions, fresh.turns);
+    persisted.current = fresh;
+    if (merged === current) return;
+    if (pending.current && current.some(turn => versions.has(turn.id) && !merged.includes(turn))) {
+      pending.current.abort();
+    }
+    const next = merged.sort((a, b) => (a.when || 0) - (b.when || 0)).slice(-MAX_TURNS);
+    latest.current = { ...latest.current, turns: next };
+    setTurns(next);
+    if (!next.length) setConfirmClear(false);
+  }
+  function writeDashboard(clear = false) {
     clearTimeout(draftTimer.current);
     draftTimer.current = null;
+    receiveChanges();
     const { browse, draft, workflow, turns, pageScope } = latest.current;
     const composer = pageScope ? savedDraft.current : { draft, workflow };
-    save(DASHBOARD_STORAGE, { browse, ...composer, turns: turns.filter(turn => !turn.result.private) });
+    const fields = { browse, workflow: composer?.workflow ?? workflow,
+      draft: isPrivatePrompt(composer?.draft) ? '' : composer?.draft || '' };
+    const next = { ...persisted.current, turns: clear ? [] : turns.filter(retainedTurn) };
+    // An idle tab must not replace another tab's more recent composer settings.
+    for (const key of Object.keys(fields)) {
+      if (fields[key] !== lastComposer.current[key]) next[key] = fields[key];
+    }
+    if (clear && !pageScope) fields.draft = next.draft = '';
+    if (!storage.write(next)) return false;
+    persisted.current = next;
+    lastComposer.current = fields;
+    return true;
+  }
+  function storeDashboard() {
+    const success = writeDashboard();
+    if (!success && !saveFailed.current) notify?.('Chat changes could not be saved. Check site storage.', 'error');
+    saveFailed.current = !success;
   }
   useEffect(() => { storeDashboard(); }, [browse, workflow, turns, pageScope]);
   useEffect(() => {
@@ -117,9 +155,14 @@ export function AgentDashboard({
     return () => clearTimeout(draftTimer.current);
   }, [draft]);
   useEffect(() => {
+    const sync = event => {
+      if (event.key === DASHBOARD_STORAGE || event.key === null) receiveChanges();
+    };
+    window.addEventListener('storage', sync);
     window.addEventListener('pagehide', storeDashboard);
     window.addEventListener('blur', storeDashboard);
     return () => {
+      window.removeEventListener('storage', sync);
       window.removeEventListener('pagehide', storeDashboard);
       window.removeEventListener('blur', storeDashboard);
       storeDashboard();
@@ -294,7 +337,15 @@ export function AgentDashboard({
     model.current?.unload();
     model.current = null;
     setModelStatus('idle');
-    const removed = await removeTurboLiteModel();
+    let removed;
+    try {
+      removed = await removeTurboLiteModel();
+    } catch {
+      setModelPartial(true);
+      setModelCached(false);
+      setNotice('Could not remove all model files. Check browser storage and try again.');
+      return;
+    }
     const status = await getTurboLiteOfflineStatus().catch(() => ({ ready: false, modelPartial: false }));
     setModelCached(Boolean(status.ready));
     setModelPartial(Boolean(status.modelPartial));
@@ -356,7 +407,7 @@ export function AgentDashboard({
   // Every local answer ends the same way: add the turn, clear the busy state,
   // clear a sent draft and close the mention menu.
   function finishLocalTurn({ question, workflow: kind, spaceId, result, fromComposer }) {
-    setTurns(items => [...items, { id: crypto.randomUUID(), question, workflow: kind, spaceId, result, activity: [] }].slice(-MAX_TURNS));
+    setTurns(items => [...items, { id: crypto.randomUUID(), when: Date.now(), question, workflow: kind, spaceId, result, activity: [] }].slice(-MAX_TURNS));
     setRequest(null);
     setPartial(null);
     setNotice('');
@@ -370,19 +421,20 @@ export function AgentDashboard({
   async function submit({ question: value, workflow: requested = workflow, source, previous, fromComposer = false, scope, expandPage = false }) {
     const question = typeof value === 'string' ? value.trim() : '';
     if (!question) return focus();
+    if (hasCredentials(question)) { setNotice(privacyNotice); return; }
     if (question.length > MAX_PROMPT) { setNotice('Keep your question under 1,201 characters.'); return; }
     // Local memory commands never reach a model or network provider.
-    const memoryResult = memoryCommandAnswer(question);
-    if (memoryResult) {
+    const privateAnswer = memoryCommandAnswer(question) ?? recallAnswer(question);
+    if (privateAnswer) {
       pending.current?.abort();
-      const memoryContext = snapshot();
-      finishLocalTurn({ question, workflow, spaceId: memoryContext.spaceId, result: memoryResult, fromComposer });
-      window.dispatchEvent(new Event('orbit-memory-change'));
+      finishLocalTurn({ question, workflow, spaceId: snapshot().spaceId, result: privateAnswer, fromComposer });
+      if (privateAnswer.label === 'Memory') window.dispatchEvent(new Event('orbit-memory-change'));
       return;
     }
+    if (isPrivatePrompt(question)) { setNotice('Add a word or phrase to your memory command.'); return; }
     // Local answers from saved data: chat recall and study coaching. With
     // search by meaning on, note topic questions use the workspace ranker.
-    const localAssistant = !scope && !pageScope ? helpAnswer(question) ?? highlightRecallAnswer(question) ?? noteQuiz(question) ?? highlightQuiz(question) ?? recallAnswer(question) ?? reviewSession(question) ?? explainMistake(question) ?? noteSearchAnswer(question, { semantic: meaning.enabled }) ?? studyReportAnswer(question) ?? studyCoachAnswer(question) : null;
+    const localAssistant = !scope && !pageScope ? helpAnswer(question) ?? highlightRecallAnswer(question) ?? noteQuiz(question) ?? highlightQuiz(question) ?? reviewSession(question) ?? explainMistake(question) ?? noteSearchAnswer(question, { semantic: meaning.enabled }) ?? studyReportAnswer(question) ?? studyCoachAnswer(question) : null;
     if (localAssistant) {
       pending.current?.abort();
       const recallContext = snapshot();
@@ -468,7 +520,7 @@ export function AgentDashboard({
       if (signal.aborted) return;
       if (!result.private && browse === 'auto' && result.kind !== 'address' && !source) rememberSearch(question, next);
       const attached = target && context.webTabs.find(tab => tab.id === target.tabId && tab.url === target.url);
-      const turn = { id, question, workflow: next, spaceId: context.spaceId, result, activity,
+      const turn = { id, when: Date.now(), question, workflow: next, spaceId: context.spaceId, result, activity,
         expand: result.kind === 'unavailable' && !expandPage && attached &&
           (target.selection || !attached.paragraphs?.length) ? (attached.paragraphs?.length ? 'local' : 'public') : undefined,
         retryFrom: result.kind === 'unavailable' ? prior?.id : undefined,
@@ -519,7 +571,7 @@ export function AgentDashboard({
   }
   function exportChat() {
     const text = chatTranscript(turns);
-    if (!text) return;
+    if (!text) { notify?.('This conversation only has private replies. There is nothing to export.'); return; }
     try {
       const blob = new Blob([text], { type: 'text/markdown' });
       const url = URL.createObjectURL(blob);
@@ -544,6 +596,13 @@ export function AgentDashboard({
 
   function deleteChat() {
     setConfirmClear(false);
+    const cleared = { ...latest.current, turns: [], draft: '' };
+    if (!writeDashboard(true) && turns.some(retainedTurn)) {
+      setNotice('Could not clear the saved chat. Check site storage and try again.');
+      input.current?.focus({ preventScroll: true });
+      return;
+    }
+    latest.current = cleared;
     pending.current?.abort();
     setTurns([]);
     setPartial(null);
@@ -565,7 +624,7 @@ export function AgentDashboard({
           <button type="button" onClick={exportChat} disabled={Boolean(request)}>Export chat</button>
           <button type="button" onClick={clearChat} disabled={Boolean(request)}>Clear chat</button>
         </>}
-        {hasSession && <button type="button" onClick={onReopen}>Resume browser</button>}
+        {hasSession && <button type="button" data-resume-browser onClick={onReopen}>Resume browser</button>}
         <button type="button" onClick={() => { anchor.current = position(); onWorkspace(); }}>Workspaces</button>
       </div>
     </header>

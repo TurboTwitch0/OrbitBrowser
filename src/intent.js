@@ -1,8 +1,9 @@
 import { instantPreview } from './instant.js';
+import { hasCredentials, isPrivatePrompt, privacyNotice } from './private-input.js';
 import { objectFromStorage } from './state.js';
 import { fold, matchScore } from './match.js';
 import { workspaceRequest } from './workspace-answers.js';
-import { textMatch } from './passages.js';
+import { matchNormalizedText, matchTerms, textMatch } from './passages.js';
 import { fixSpelling, relatedSearches, workspaceCorrection } from './query-fix.js';
 import { loadReadings } from './readings.js';
 import { addressIntent, read, save } from './state.js';
@@ -46,13 +47,13 @@ export function takeMention(text) {
 export function recentSearches() {
   const items = read(HISTORY_KEY, []);
   if (!Array.isArray(items)) return [];
-  return items.filter(item => typeof item?.query === 'string' && item.query.trim() && item.query.length <= 1200
+  return items.filter(item => typeof item?.query === 'string' && item.query.trim() && item.query.length <= 1200 && !isPrivatePrompt(item.query)
     && (['auto', 'ask', 'web'].includes(item.workflow) || agentById(item.workflow))).slice(0, 20);
 }
 
 export function rememberSearch(text, workflow = 'auto') {
   const query = text.trim();
-  if (!query || query.length > 1200 || /[\r\n]/.test(query) || ['tabs', 'summarize'].includes(workflow)) return;
+  if (!query || query.length > 1200 || /[\r\n]/.test(query) || ['tabs', 'summarize'].includes(workflow) || isPrivatePrompt(query)) return;
   const { url, invalid } = addressIntent(query);
   if (url || invalid) return;
   const items = recentSearches().filter(item => normalize(item.query) !== normalize(query));
@@ -136,12 +137,31 @@ export async function relatedTabs({ scope, filter }, spaces, rank, signal) {
   });
 }
 
-// Search the offline Reader copies the user saved in this browser.
+// Match within individual paragraphs so every returned quote has a place
+// Reader can highlight, even past the general page search character limit.
+const readingIndex = new WeakMap();
+function readingHit(reading, filter) {
+  let index = readingIndex.get(reading);
+  if (!index) {
+    index = reading.paragraphs.map(text => /[^\x00-\x7f]/.test(text) ? fold(text) : text.toLowerCase());
+    readingIndex.set(reading, index);
+  }
+  const exact = index.findIndex(text => text.includes(filter));
+  if (exact >= 0) return matchNormalizedText(reading.paragraphs[exact], index[exact], filter);
+  if (!filter.includes(' ')) return;
+  const terms = matchTerms(filter);
+  if (terms.length < 2 || terms.length > 6) return;
+  for (let i = 0; i < index.length; i++) {
+    const hit = matchNormalizedText(reading.paragraphs[i], index[i], filter, terms);
+    if (hit) return hit;
+  }
+}
+
 function readingMatches(filter) {
-  if (!filter || filter.length < 3) return [];
+  if (!filter || filter.length < 3 || filter.length > 120) return [];
   return loadReadings().flatMap(reading => {
     const titleScore = matchScore(reading.title, filter);
-    const hit = titleScore ? null : textMatch(reading.paragraphs.slice(0, 30).join('\n'), filter);
+    const hit = titleScore ? null : readingHit(reading, filter);
     if (!titleScore && !hit) return [];
     let host = '';
     try { host = new URL(reading.url).hostname.replace(/^www\./, ''); } catch { return []; }
@@ -155,6 +175,11 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
   const term = fold(query);
   const groups = [];
   const add = (title, items) => { if (items.length) groups.push({ title, items }); };
+  if (hasCredentials(query)) return { groups, error: privacyNotice };
+  if (isPrivatePrompt(query)) {
+    add('On this device', [{ type: 'ask', workflow: 'ask', icon: 'bolt', title: query, subtitle: 'Ask Turbo AI privately' }]);
+    return { groups };
+  }
   if (selectedAgent) {
     add('TurboAgents', [{ type: 'ask', workflow: selectedAgent.id, icon: selectedAgent.icon,
       title: query || selectedAgent.detail, subtitle: '@' + selectedAgent.name }]);

@@ -1,16 +1,49 @@
-import React, { Suspense, lazy, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { RemoteView } from './RemoteView.jsx';
-// The AI dashboard is not needed for the first screen. Keep it in its own
-// chunk, then mount it when the page is idle or when the user asks.
-const AgentDashboard = lazy(() => import('./AgentDashboard.jsx').then(module => ({ default: module.AgentDashboard })));
 import { DOCK_STORAGE, RESUME_STORAGE, addSourceTabs, closeSourceTab, currentSource, duplicateSourceTab, navigateSource, reopenClosedSourceTab, restoreDock, sourceEntry, togglePinSourceTab } from './browser-tabs.js';
 import { read, save } from './state.js';
 import { getReaderPage } from './online.js';
-import './orbit-workspace.css';
 
-export function App({ workspace, bridge }) {
+// Keep the separate chunk and render as soon as it resolves. Suspending a
+// second time after the panel import delayed even a preloaded composer.
+function DashboardPanel(props) {
+  const [loaded, setLoaded] = useState(null);
+  useEffect(() => {
+    let mounted = true;
+    import('./AgentDashboard.jsx').then(
+      module => { if (mounted) setLoaded(module); },
+      error => { if (mounted) setLoaded({ error }); },
+    );
+    return () => { mounted = false; };
+  }, []);
+  if (loaded?.error) throw loaded.error;
+  if (!loaded) return props.active ? <p className="orbit-turbo-wait" role="status">Opening Turbo AI…</p> : null;
+  const { AgentDashboard } = loaded;
+  return <AgentDashboard {...props} />;
+}
+
+// Two toolbars, an input and a readable transcript cannot fit in half a
+// landscape phone screen. Keep both sessions and show one at a time.
+const singlePaneQuery = '(max-width: 740px) and (max-height: 600px)';
+const chatRoutes = new Set(['#turbo-ai', '#turboagents', '#turbo-search', '#orbit-dashboard']);
+
+class DashboardBoundary extends React.Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { this.props.onFailure(); }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    if (!this.props.active) return null;
+    return <div className="orbit-turbo-wait">
+      <p role="alert">Turbo AI couldn’t load. Check your connection and reload Orbit to try again.</p>
+      <button type="button" className="utility-button" onClick={this.props.onWorkspace}>Back to workspace</button>
+    </div>;
+  }
+}
+
+export function App({ workspace, bridge, split, legacy }) {
   const [dashboard, setDashboardState] = useState(() => location.hash.toLowerCase() === '#orbit-dashboard');
   const [dashboardMounted, setDashboardMounted] = useState(dashboard);
   const setDashboard = useCallback(value => {
@@ -29,13 +62,32 @@ export function App({ workspace, bridge }) {
   const writeTimer = useRef(null);
   const [retained, keepFrame] = useState(false);
   const [passage, setPassage] = useState(null);
+  const [readerRequest, setReaderRequest] = useState(0);
   const [resuming, setResuming] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [stacked, setStacked] = useState(() => matchMedia('(max-width: 740px)').matches);
-  const outer = useRef(null);
+  const [singlePane, setSinglePane] = useState(() => matchMedia(singlePaneQuery).matches);
+  const outer = useRef(split);
+  const dashboardFailed = useRef(false);
+  useLayoutEffect(() => {
+    legacy.hidden = dashboard;
+    split.dataset.single = String(singlePane);
+    const primary = split.querySelector('.orbit-split-primary');
+    primary.inert = singlePane && dock.visible;
+    split.dataset.dock = String(dock.visible);
+    split.dataset.left = String(dock.left);
+    split.dataset.dragging = String(dragging);
+    split.dataset.resuming = String(resuming);
+    split.style.setProperty('--orbit-dock-size', (dock.expanded ? 66 : dock.width) + '%');
+  }, [dashboard, dock.visible, dock.left, dock.expanded, dock.width, dragging, resuming, split, legacy, singlePane]);
   const pointer = useRef(null);
   const dashboardRef = useRef(null);
   const hasSession = Boolean(dock.tabs.length && !dock.visible);
+  useLayoutEffect(() => {
+    if (singlePane && dock.visible && !split.querySelector('.orbit-split-remote').contains(document.activeElement)) {
+      split.querySelector('.orbit-remote-return')?.focus({ preventScroll: true });
+    }
+  }, [singlePane, dock.visible, split]);
 
   // A history entry keeps its view in memory until the dock is saved or copied.
   function withViews(state) {
@@ -66,6 +118,16 @@ export function App({ workspace, bridge }) {
     renderDock(next);
   }, []);
 
+  const pauseBrowser = useCallback(() => {
+    if (!dockRef.current.visible) return;
+    // Resume only the source here. Restoring an older workspace checkpoint
+    // would overwrite the chat the user just selected.
+    checkpoint.current = null;
+    save(RESUME_STORAGE, null);
+    keepFrame(Boolean(split.querySelector('.orbit-remote-frame[data-loaded=true]')));
+    setDock(current => ({ ...current, visible: false }));
+  }, [setDock, split]);
+
   function sources() {
     const current = dockRef.current;
     return current.tabs.map(tab => {
@@ -93,10 +155,20 @@ export function App({ workspace, bridge }) {
 
   function openSource(value) {
     if (!sourceEntry(value)) return false;
+    const active = dockRef.current.tabs.find(tab => tab.id === dockRef.current.activeId);
+    const previous = currentSource(active);
     if (!openMany([value])) return false;
     const { activeId, tabs } = dockRef.current;
     const entry = currentSource(tabs.find(tab => tab.id === activeId));
-    if (value.quote && entry) setPassage({ id: activeId, quote: value.quote, url: entry.url });
+    // An explicit request for a saved reading must replace even a live page
+    // at the very same URL. Leave ordinary tab switches and forms alone.
+    const samePassageView = value.quote && !value.saved && activeId === active?.id &&
+      previous?.url === entry?.url && previous?.view?.mode === 'reader';
+    if (value.view?.mode === 'reader' && !samePassageView) {
+      pages.current.delete(activeId);
+      setReaderRequest(count => count + 1);
+    }
+    setPassage(value.quote && entry ? { id: activeId, quote: value.quote, url: entry.url } : null);
     return true;
   }
 
@@ -165,11 +237,13 @@ export function App({ workspace, bridge }) {
   // The dashboard chunk can load after an early ask, focus call, page attach or
   // restored conversation. Keep those calls in one queue, in arrival order.
   function callDashboard(method, ...args) {
+    if (dashboardFailed.current) return;
     if (dashboardRef.current && !pendingCalls.current.length) dashboardRef.current[method]?.(...args);
     else pendingCalls.current.push([method, args]);
   }
 
   function showDashboard(workflow) {
+    if (singlePane) pauseBrowser();
     // Keep the dashboard in the history, so Back closes it instead of leaving Orbit.
     if (location.hash.toLowerCase() !== '#orbit-dashboard') history.pushState(null, '', location.pathname + location.search + '#orbit-dashboard');
     setDashboard(true);
@@ -200,6 +274,7 @@ export function App({ workspace, bridge }) {
   // The on-device ranker lives in the AI chunk. Search by meaning asks before
   // that chunk may be loaded, so mount it and wait instead of returning nothing.
   function related(docs, query, signal) {
+    if (dashboardFailed.current) return Promise.resolve([]);
     if (dashboardRef.current) return dashboardRef.current.related(docs, query, signal);
     setDashboardMounted(true);
     return new Promise(resolve => {
@@ -213,27 +288,6 @@ export function App({ workspace, bridge }) {
       readyWaiters.current.push(done);
     });
   }
-
-  // The AI chunk is large, so it loads only when the visitor shows interest:
-  // a hover or focus on an AI entry, or Ctrl+K. A click opens it at once.
-  useEffect(() => {
-    if (dashboardMounted) return;
-    // Do not spend a data-saver plan or a slow link on the AI chunk.
-    const connection = navigator.connection;
-    if (connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType || '')) return;
-    const mount = () => setDashboardMounted(true);
-    const nearAI = node => Boolean(node?.closest?.('#open-turbo-ai, [data-action="turbo-ai"], .today-asks, .hero-turbo-actions'));
-    const onNode = event => { if (nearAI(event.target)) mount(); };
-    const onKey = event => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') mount(); };
-    document.addEventListener('pointerover', onNode, true);
-    document.addEventListener('focusin', onNode, true);
-    document.addEventListener('keydown', onKey, true);
-    return () => {
-      document.removeEventListener('pointerover', onNode, true);
-      document.removeEventListener('focusin', onNode, true);
-      document.removeEventListener('keydown', onKey, true);
-    };
-  }, [dashboardMounted]);
 
   useEffect(() => {
     const onKey = event => {
@@ -288,17 +342,25 @@ export function App({ workspace, bridge }) {
     return () => breakpoint.removeEventListener('change', update);
   }, []);
   useLayoutEffect(() => {
-    const events = {
-      'orbit:show-dashboard': () => showDashboard(),
-      'orbit:open-source': event => openSource(event.detail),
-      'orbit:ask-dashboard': event => ask(event.detail),
-      hashchange: () => setDashboard(location.hash.toLowerCase() === '#orbit-dashboard'),
+    const compact = matchMedia(singlePaneQuery);
+    const onResize = () => {
+      // A virtual keyboard may shrink a split view mid-sentence.
+      if (compact.matches && split.querySelector('.orbit-split-primary').contains(document.activeElement)) pauseBrowser();
+      setSinglePane(compact.matches);
     };
-    for (const [name, handler] of Object.entries(events)) window.addEventListener(name, handler);
+    const onHash = () => {
+      const hash = location.hash.toLowerCase();
+      if (compact.matches && chatRoutes.has(hash)) pauseBrowser();
+      setDashboard(hash === '#orbit-dashboard');
+    };
+    if (compact.matches && chatRoutes.has(location.hash.toLowerCase())) pauseBrowser();
+    compact.addEventListener('change', onResize);
+    window.addEventListener('hashchange', onHash);
     return () => {
-      for (const [name, handler] of Object.entries(events)) window.removeEventListener(name, handler);
+      compact.removeEventListener('change', onResize);
+      window.removeEventListener('hashchange', onHash);
     };
-  }, []);
+  }, [pauseBrowser, split, setDashboard]);
 
   function resize(width) {
     setDock(current => ({ ...current, width: Math.max(28, Math.min(66, width)), expanded: false }));
@@ -334,6 +396,14 @@ export function App({ workspace, bridge }) {
   }
 
   function close() {
+    if (singlePane) {
+      pauseBrowser();
+      requestAnimationFrame(() => {
+        const resume = split.querySelector(dashboard ? '#orbit-dashboard [data-resume-browser]' : '.orbit-return-source');
+        resume?.focus({ preventScroll: true });
+      });
+      return;
+    }
     const place = { activeId: dockRef.current.activeId, dashboard, workspace: workspace.capture(),
       conversation: dashboard ? dashboardRef.current?.position() : undefined };
     checkpoint.current = place;
@@ -352,62 +422,61 @@ export function App({ workspace, bridge }) {
     resize((dock.expanded ? 66 : dock.width) + direction * (dock.left ? 3 : -3));
   }
 
-  return <div ref={outer} className="orbit-split" data-dock={dock.visible} data-left={dock.left} data-dragging={dragging} data-resuming={resuming} style={{ '--orbit-dock-size': (dock.expanded ? 66 : dock.width) + '%' }}>
-    <div className="orbit-split-primary">
-      {/* The shell skip link sits in the hidden page, so the open dashboard needs its own. */}
-      {dashboard && <a className="skip-link" href="#orbit-dashboard" onClick={event => {
-        event.preventDefault();
-        const box = document.getElementById('orbit-dashboard-query');
-        if (box) box.focus();
-        else skipPending.current = true;
-      }}>Skip to the question box</a>}
-      <div className="orbit-legacy" id="app" hidden={dashboard} />
-      {!dashboard && hasSession && <button type="button" className="orbit-return-source" onClick={reopen}>Resume browser</button>}
-      {dashboardMounted && <Suspense fallback={null}>
-        <AgentDashboard controller={dashboardRef} active={dashboard} onOpenSource={openSource} openMany={openMany} preparePage={preparePage}
-          onWorkspace={showWorkspace} hasSession={hasSession} onReopen={reopen} snapshot={snapshot} onReady={dashboardReady}
-          onTab={openWorkspaceTab} onSelectSource={selectSource} saveNote={workspace.saveNote} notify={workspace.notify} />
-      </Suspense>}
-    </div>
-    <div className="orbit-divider" role="separator" aria-label="Resize browser pane" aria-orientation={stacked ? 'horizontal' : 'vertical'} aria-controls="orbit-remote-view" aria-valuemin={28} aria-valuemax={66} aria-valuenow={Math.round(dock.expanded ? 66 : dock.width)} tabIndex={dock.visible ? 0 : -1} aria-hidden={!dock.visible}
-      onKeyDown={dividerKey} onPointerDown={event => { if (event.button !== 0) return; pointer.current = event.pointerId; event.currentTarget.setPointerCapture(event.pointerId); setDragging(true); }} onPointerMove={moveDivider} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} />
-    <div className="orbit-split-remote" aria-hidden={!dock.visible} inert={!dock.visible}>
-      {(dock.visible || retained && dock.tabs.length > 0) && <RemoteView dock={dock} onSelect={selectSource} restorePage={restorePage}
-        passage={passage} onLocated={() => setPassage(null)}
-        onAskPage={selection => {
-          const current = snapshot().page;
-          if (!current) return;
-          showDashboard('auto');
-          callDashboard('attachPage', current, selection);
-          if (stacked) {
-            // Keep the tab and its scroll position. Give the question and
-            // keyboard the whole phone screen until the user resumes reading.
-            checkpoint.current = null;
-            save(RESUME_STORAGE, null);
-            setDock(state => ({ ...state, visible: false }));
-          }
-        }}
-        onRemove={id => {
-          pages.current.delete(id);
-          setDock(current => closeSourceTab(withViews(current), id));
-        }}
-        onDuplicate={id => setDock(current => {
-          const next = duplicateSourceTab(withViews(current), id);
-          if (next === current) workspace.notify('Close a source tab to make room for more pages.', 'error');
-          return next;
-        })}
-        onPin={id => setDock(current => togglePinSourceTab(current, id))}
-        onNavigate={navigate} onBack={() => move(-1)} onForward={() => move(1)} onPage={rememberPage}
-        onSummarize={source => ask({ question: 'Summarize ' + source.title, workflow: 'summarize', source })}
-        onSwap={() => setDock(current => ({ ...current, left: !current.left }))}
-        onExpand={() => setDock(current => ({ ...current, expanded: !current.expanded }))} onClose={close} />}
-    </div>
-  </div>;
+  return <>
+    {/* The shell skip link sits in the hidden page, so the open dashboard needs its own. */}
+    {dashboard && <a className="skip-link" href="#orbit-dashboard" onClick={event => {
+      event.preventDefault();
+      const box = document.getElementById('orbit-dashboard-query');
+      if (box) box.focus();
+      else skipPending.current = true;
+    }}>Skip to the question box</a>}
+    {!dashboard && hasSession && <button type="button" className="orbit-return-source" onClick={reopen}>Resume browser</button>}
+    {dashboardMounted && <DashboardBoundary active={dashboard} onWorkspace={showWorkspace} onFailure={() => {
+      dashboardFailed.current = true;
+      pendingCalls.current = [];
+      for (const done of readyWaiters.current.splice(0)) done();
+    }}>
+      <DashboardPanel controller={dashboardRef} active={dashboard} onOpenSource={openSource} openMany={openMany} preparePage={preparePage}
+        onWorkspace={showWorkspace} hasSession={hasSession} onReopen={reopen} snapshot={snapshot} onReady={dashboardReady}
+        onTab={openWorkspaceTab} onSelectSource={selectSource} saveNote={workspace.saveNote} notify={workspace.notify} />
+    </DashboardBoundary>}
+    {createPortal(<>
+      <div className="orbit-divider" role="separator" aria-label="Resize browser pane" aria-orientation={stacked ? 'horizontal' : 'vertical'} aria-controls="orbit-remote-view" aria-valuemin={28} aria-valuemax={66} aria-valuenow={Math.round(dock.expanded ? 66 : dock.width)} tabIndex={dock.visible ? 0 : -1} aria-hidden={!dock.visible}
+        onKeyDown={dividerKey} onPointerDown={event => { if (event.button !== 0) return; pointer.current = event.pointerId; event.currentTarget.setPointerCapture(event.pointerId); setDragging(true); }} onPointerMove={moveDivider} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} />
+      <div className="orbit-split-remote" aria-hidden={!dock.visible} inert={!dock.visible}>
+        {(dock.visible || retained && dock.tabs.length > 0) && <RemoteView dock={dock} singlePane={singlePane} readerRequest={readerRequest} onSelect={selectSource} restorePage={restorePage}
+          passage={passage} onLocated={() => setPassage(null)}
+          onAskPage={selection => {
+            const current = snapshot().page;
+            if (!current) return;
+            showDashboard('auto');
+            callDashboard('attachPage', current, selection);
+            if (stacked) pauseBrowser();
+          }}
+          onRemove={id => {
+            pages.current.delete(id);
+            setDock(current => closeSourceTab(withViews(current), id));
+          }}
+          onDuplicate={id => setDock(current => {
+            const next = duplicateSourceTab(withViews(current), id);
+            if (next === current) workspace.notify('Close a source tab to make room for more pages.', 'error');
+            return next;
+          })}
+          onPin={id => setDock(current => togglePinSourceTab(current, id))}
+          onNavigate={navigate} onBack={() => move(-1)} onForward={() => move(1)} onPage={rememberPage}
+          onSummarize={source => ask({ question: 'Summarize ' + source.title, workflow: 'summarize', source })}
+          onSwap={() => setDock(current => ({ ...current, left: !current.left }))}
+          onExpand={() => setDock(current => ({ ...current, expanded: !current.expanded }))} onClose={close} />}
+      </div>
+    </>, split)}
+  </>;
 }
 
-export function mountOrbitApp(host, workspace) {
-  const root = createRoot(host);
+export function mountOrbitPanels(host, workspace) {
+  const root = createRoot(host.querySelector('#orbit-panels'));
   const bridge = React.createRef();
-  flushSync(() => root.render(<App workspace={workspace} bridge={bridge} />));
-  return { legacy: host.querySelector('#app'), ...bridge.current };
+  const split = host.querySelector('.orbit-split');
+  const legacy = host.querySelector('#app');
+  flushSync(() => root.render(<App workspace={workspace} bridge={bridge} split={split} legacy={legacy} />));
+  return bridge.current;
 }

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { preview } from 'vite';
 import { chromium } from 'playwright';
+import { waitForBrowserCheck, waitForOfflineShell } from './browser-checks.mjs';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, strictPort: false }, logLevel: 'error' });
 let browser;
@@ -32,7 +33,7 @@ try {
     }));
   });
   await page.goto(origin + '/#orbit-dashboard');
-  await page.waitForFunction(async () => Boolean(await caches.match('/.orbit-shell-current')));
+  await waitForOfflineShell(page);
   await button('Semantic search').click();
   await button('Enable · up to 46 MB').click();
   await page.locator('.or-local-state, .or-meaning [role=alert]').first().waitFor({ timeout: 135000 });
@@ -72,8 +73,9 @@ try {
   await button('Orbit home').click();
   await button('Ask Turbo AI').click();
   await button('Semantic search').click();
+  assert.ok(await page.evaluate(() => caches.has('orbit-minilm-v1')), 'The model was never cached');
   await button('Turn off and remove model').click();
-  await page.waitForFunction(async () => !await caches.has('orbit-minilm-v1'));
+  await waitForBrowserCheck(page, async () => !await caches.has('orbit-minilm-v1'), 'the semantic model cache to be removed');
   assert.deepEqual(errors, []);
   assert.deepEqual(apiRequests, []);
   console.log('Verified semantic lookup, offline reload, both search fields, highlighting and model removal.');

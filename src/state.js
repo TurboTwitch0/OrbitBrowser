@@ -1,3 +1,5 @@
+import { hasCredentialLink } from './private-input.js';
+
 export function read(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
   catch { return fallback; }
@@ -25,7 +27,7 @@ const specialHosts = new Set([
 export function parseWebAddress(value) {
   if (typeof value !== 'string' || value.length > 2048 || /[\p{Cc}\p{Cf}\\]/u.test(value)) return null;
   const address = value.trim().replace(/^\/\//, 'https://');
-  if (!address || /\s/.test(address)) return null;
+  if (!address || /\s/.test(address) || hasCredentialLink(address)) return null;
   const scheme = /^https?:\/\//i.test(address);
   if (!scheme && !/^(?:localhost|(?:[\p{L}\p{N}-]+\.)+[\p{L}\p{N}-]{1,63}\.?|\[[a-f0-9:]+\])(?=[:/?#]|$)/iu.test(address)) return null;
   if (!/^[^/?#@]+(?:[/?#]|$)/.test(address.replace(/^https?:\/\//i, ''))) return null;

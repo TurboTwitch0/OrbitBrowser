@@ -1,4 +1,5 @@
 import { fold } from './match.js';
+import { sourceEntry } from './browser-tabs.js';
 
 // Portable note templates, Markdown export and validated JSON import.
 const clean = (value, limit) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, limit);
@@ -45,7 +46,7 @@ export function noteToMarkdown(note) {
   if (folder) meta.push('Folder: ' + folder);
   if (tags.length) meta.push('Tags: ' + tags.join(', '));
   if (meta.length) lines.push(...meta.flatMap(line => ['_' + line + '_']), '');
-  const sources = Array.isArray(note?.sources) ? note.sources.filter(source => typeof source?.url === 'string' && /^https?:\/\//.test(source.url)) : [];
+  const sources = noteSources(note?.sources);
   if (sources.length) {
     lines.push('## Sources', '');
     for (const source of sources.slice(0, 12)) {
@@ -54,8 +55,8 @@ export function noteToMarkdown(note) {
     }
     lines.push('');
   }
-  lines.push(String(note?.text ?? '').trim());
-  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+  const body = String(note?.text ?? '');
+  return lines.join('\n') + '\n' + body + (body.endsWith('\n') ? '' : '\n');
 }
 
 export function canvasToMarkdown(spaceList) {
@@ -76,64 +77,98 @@ export function canvasToMarkdown(spaceList) {
   return lines.join('\n').trimEnd() + '\n';
 }
 
+const noteId = /^note-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+const targetId = /^[a-z0-9][\w:-]{0,99}$/i;
+export const MAX_BACKUP_BYTES = 16 * 1024 * 1024;
+
+function noteSources(sources) {
+  return Array.isArray(sources) ? sources.slice(0, 12).map(sourceEntry).filter(Boolean).slice(0, 8) : [];
+}
+
+function backupTasks(tasks, spaceId) {
+  if (!Array.isArray(tasks)) return [];
+  return tasks.slice(0, 40).flatMap(task => {
+    if (typeof task?.title !== 'string' || !task.title.trim()) return [];
+    const source = sourceEntry(task.source);
+    const link = sourceEntry(task.url);
+    const tabId = typeof task.tabId === 'string' && targetId.test(task.tabId) ? task.tabId : '';
+    return [{
+      title: clean(task.title, 260), detail: clean(task.detail, 220), done: task.done === true,
+      tabId, spaceId: spaces.has(task.spaceId) ? task.spaceId : spaceId,
+      ...(source ? { source } : {}),
+      ...(link && typeof task.sourceId === 'string' && targetId.test(task.sourceId) ? { url: link.url, sourceId: task.sourceId } : {}),
+      ...(typeof task.quote === 'string' && task.quote ? { quote: task.quote.slice(0, 420) } : {}),
+      ...(Number.isSafeInteger(task.minutes) && task.minutes > 0 && task.minutes <= 1440 ? { minutes: task.minutes } : {}),
+    }];
+  });
+}
+
+// Compare the actual content, including its Space, metadata and plan progress.
+// Folding whitespace or case here can silently discard distinct notes or code.
+function portableFields(note, fallback = 'home') {
+  const spaceId = spaces.has(note.spaceId) ? note.spaceId : fallback;
+  const text = note.text.replace(/\u0000/g, '');
+  const title = clean(note.title, 72) || clean(text.split(/\r?\n/, 1)[0], 72) || 'Imported note';
+  return {
+    title, spaceId, category: categories.has(note.category) ? note.category : 'answer-note', text,
+    tags: parseTags(note.tags), folder: normalizeFolder(note.folder),
+    sources: noteSources(note.sources), tasks: backupTasks(note.tasks, spaceId),
+    origin: note.origin === 'assistant' ? 'assistant' : 'user',
+  };
+}
+
 export function exportNotesJson(notes) {
   const safe = (Array.isArray(notes) ? notes : []).filter(note => typeof note?.text === 'string' && typeof note?.title === 'string').map(note => ({
-    title: clean(note.title, 72) || 'Untitled note',
-    spaceId: spaces.has(note.spaceId) ? note.spaceId : 'home',
-    category: categories.has(note.category) ? note.category : 'answer-note',
-    text: note.text.slice(0, 20000),
-    tags: parseTags(note.tags),
-    folder: normalizeFolder(note.folder),
-    sources: (Array.isArray(note.sources) ? note.sources : []).filter(source => typeof source?.url === 'string' && /^https?:\/\//.test(source.url))
-      .slice(0, 12).map(source => ({ title: clean(source.title, 160), url: source.url.slice(0, 2048) })),
-    tasks: (Array.isArray(note.tasks) ? note.tasks : []).filter(task => task && typeof task.title === 'string').slice(0, 60).map(task => ({
-      title: clean(task.title, 260), detail: clean(task.detail, 220), done: task.done === true,
-      ...(Number.isSafeInteger(task.minutes) && task.minutes > 0 && task.minutes <= 1440 ? { minutes: task.minutes } : {}),
-    })),
-    ...(note.origin === 'user' || note.origin === 'assistant' ? { origin: note.origin } : {}),
+    ...(noteId.test(note.id) ? { id: note.id } : {}),
+    ...portableFields(note),
     ...(Number.isFinite(note.createdAt) ? { createdAt: note.createdAt } : {}),
     ...(Number.isFinite(note.updatedAt) ? { updatedAt: note.updatedAt } : {}),
   }));
   return JSON.stringify({ app: 'Orbit Browser', kind: 'orbit-notes', version: 1, exportedAt: new Date().toISOString(), notes: safe }, null, 2);
 }
 
-export function importNotesJson(payload, { targetSpaceId = 'home', existing = [], newId = () => 'note-' + (globalThis.crypto?.randomUUID?.() ?? Date.now() + '-' + Math.random().toString(36).slice(2)), now = Date.now() } = {}) {
+export function importNotesJson(payload, { targetSpaceId = 'home', existing = [], newId = () => 'note-' + crypto.randomUUID(), now = Date.now() } = {}) {
   let data;
-  try { data = typeof payload === 'string' ? JSON.parse(payload) : payload; } catch { return { ok: false, error: 'That file is not valid JSON.' }; }
+  try { data = typeof payload === 'string' ? JSON.parse(payload) : payload; }
+  catch { return { ok: false, error: 'That file is not valid JSON.' }; }
   const rows = Array.isArray(data) ? data : data?.kind === 'orbit-notes' ? data.notes : null;
   if (!Array.isArray(rows)) return { ok: false, error: 'This file does not contain Orbit notes.' };
   if (rows.length > 500) return { ok: false, error: 'Import up to 500 notes at a time.' };
+  const own = data.kind === 'orbit-notes' && data.version === 1;
   const current = Array.isArray(existing) ? existing : [];
-  const room = Math.max(0, 300 - current.length);
-  const seen = new Set(current.map(note => fold(note.title) + '|' + fold(note.text)));
+  const ids = new Set(current.map(note => note.id));
+  const seen = new Map(current.map(note => [JSON.stringify(portableFields(note)), note.id]));
+  const targets = new Map();
   const added = [];
   let skipped = 0;
   for (const row of rows) {
-    if (!row || typeof row !== 'object') { skipped += 1; continue; }
-    const body = typeof row.text === 'string' ? row.text.replace(/\u0000/g, '').slice(0, 20000) : '';
-    const title = clean(row.title, 72) || clean(body.split(/\r?\n/)[0], 72) || 'Imported note';
-    if (!body.trim()) { skipped += 1; continue; }
-    const key = fold(title) + '|' + fold(body);
-    if (seen.has(key) || added.length >= room) { skipped += 1; continue; }
-    seen.add(key);
-    const spaceId = spaces.has(row.spaceId) ? row.spaceId : (spaces.has(targetSpaceId) ? targetSpaceId : 'home');
-    const category = categories.has(row.category) ? row.category : 'answer-note';
-    const id = newId();
-    const tags = parseTags(row.tags);
-    const folder = normalizeFolder(row.folder);
-    const sources = (Array.isArray(row.sources) ? row.sources : []).filter(source => typeof source?.url === 'string' && /^https?:\/\//.test(source.url))
-      .slice(0, 8).map(source => ({ title: clean(source.title, 160) || 'Source', url: source.url.slice(0, 2048) }));
-    const tasks = (Array.isArray(row.tasks) ? row.tasks : []).filter(task => task && typeof task.title === 'string').slice(0, 60).map(task => ({
-      title: clean(task.title, 260), detail: clean(task.detail, 220), tabId: 'imported', spaceId, done: task.done === true,
-      ...(Number.isSafeInteger(task.minutes) && task.minutes > 0 && task.minutes <= 1440 ? { minutes: task.minutes } : {}),
-    }));
-    const created = Number.isFinite(row.createdAt) && row.createdAt > 0 ? row.createdAt : now;
+    if (typeof row?.text !== 'string' || (!row.text.trim() && !(own && typeof row.title === 'string' && row.title.trim()))) {
+      skipped++;
+      continue;
+    }
+    const fields = portableFields(row, spaces.has(targetSpaceId) ? targetSpaceId : 'home');
+    const key = JSON.stringify(fields);
+    const original = own && typeof row.id === 'string' && noteId.test(row.id) ? row.id : null;
+    if (seen.has(key)) {
+      if (original) targets.set(original, seen.get(key));
+      skipped++;
+      continue;
+    }
+    const id = original && !ids.has(original) ? original : newId();
+    ids.add(id);
+    if (original) targets.set(original, id);
+    seen.set(key, id);
+    const { title, spaceId, text, tags, folder } = fields;
     added.push({
-      id, spaceId, category, ...(row.origin === 'user' || row.origin === 'assistant' ? { origin: row.origin } : {}),
-      url: 'orbit://' + spaceId + '/' + id, title, text: body, tags, folder, sources, tasks,
-      createdAt: created, updatedAt: Number.isFinite(row.updatedAt) && row.updatedAt > 0 ? row.updatedAt : now,
-      searchText: [title, body, tags.join(' '), folder].join('\n'),
+      id, ...fields, url: 'orbit://' + spaceId + '/' + id,
+      createdAt: Number.isFinite(row.createdAt) && row.createdAt >= 0 ? row.createdAt : now,
+      updatedAt: Number.isFinite(row.updatedAt) && row.updatedAt >= 0 ? row.updatedAt : now,
+      searchText: [title, text, tags.join(' '), folder].filter(Boolean).join('\n'),
     });
+  }
+  // A plan may precede its target in the file or point to a duplicate already here.
+  for (const note of added) {
+    for (const task of note.tasks) if (targets.has(task.tabId)) task.tabId = targets.get(task.tabId);
   }
   return { ok: true, added, skipped, total: added.length };
 }

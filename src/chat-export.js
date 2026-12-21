@@ -1,4 +1,5 @@
 import { publicAddress } from './state.js';
+import { retainedMessages, retainedTurn } from './private-input.js';
 
 // Build a portable Markdown copy of a conversation. Only public HTTPS source
 // links are included, and empty conversations produce no file.
@@ -29,8 +30,7 @@ function sourceLinks(sources) {
 }
 
 export function chatTranscript(turns, { now = new Date() } = {}) {
-  const rows = Array.isArray(turns) ? turns.filter(turn =>
-    typeof turn?.question === 'string' && typeof turn?.result?.text === 'string') : [];
+  const rows = Array.isArray(turns) ? turns.filter(retainedTurn) : [];
   if (!rows.length) return '';
   const date = chatDate(now);
   const lines = ['# Orbit chat', '', `_Exported ${date} · ${rows.length} ${rows.length === 1 ? 'question' : 'questions'}_`, ''];
@@ -47,9 +47,8 @@ export function chatTranscript(turns, { now = new Date() } = {}) {
 
 /** Export one standalone Turbo AI thread with its source links. */
 export function threadTranscript(thread, { now = new Date() } = {}) {
-  if (!thread || !Array.isArray(thread.messages)) return '';
-  const messages = thread.messages.filter(message =>
-    (message?.role === 'user' || message?.role === 'assistant') && typeof message?.text === 'string' && message.text.trim());
+  if (!thread || thread.private || !Array.isArray(thread.messages)) return '';
+  const messages = retainedMessages(thread.messages).filter(message => message.text.trim());
   if (!messages.length) return '';
   const title = oneLine(messages.find(message => message.role === 'user')?.text, 100) || 'Turbo AI chat';
   const date = chatDate(now);

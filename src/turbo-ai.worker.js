@@ -15,7 +15,7 @@ function error(id, code, message, resetModel = false) {
 
 async function loadModel(id) {
   if (!navigator.gpu) {
-    error(id, 'webgpu', 'WebGPU is not available inside this browser’s background worker.');
+    error(id, 'webgpu', 'WebGPU is unavailable in this worker. Choose Lite to use the CPU.');
     return;
   }
   send(id, 'progress', { progress: 0, text: 'Checking graphics support…', timeElapsed: 0 });
@@ -23,11 +23,11 @@ async function loadModel(id) {
   try {
     adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   } catch {
-    error(id, 'adapter', 'The browser could not access a compatible graphics device.');
+    error(id, 'adapter', 'This browser could not access your graphics device. Try Lite.');
     return;
   }
   if (!adapter) {
-    error(id, 'adapter', 'No compatible graphics device was found. Check your browser’s graphics acceleration settings.');
+    error(id, 'adapter', 'No compatible graphics device was found. Choose Lite to use the CPU.');
     return;
   }
   const urls = turboModelRecord(turboVariant(adapter));
@@ -101,7 +101,7 @@ self.addEventListener('message', async (event) => {
       if (/quota/i.test(hint)) {
         error(id, 'load', 'The browser has too little storage space for the model. Free some space and try again.');
       } else if (/gpu|shader|device|buffer/i.test(hint) && !/failed to fetch|network|HTTP/i.test(hint)) {
-        error(id, 'adapter', 'The graphics device could not load the model. Check graphics acceleration or try another browser.');
+        error(id, 'adapter', 'The graphics device could not load Standard. Check graphics acceleration or choose Lite.');
       } else if (navigator.onLine === false) {
         error(id, 'offline-model', 'The model files are not fully saved on this device. Reconnect to finish the download.');
       } else {

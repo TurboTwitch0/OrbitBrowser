@@ -1,0 +1,186 @@
+// Production-only integration test. No external API calls or model downloads.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { gzipSync } from 'node:zlib';
+import { chromium } from 'playwright';
+import { preview } from 'vite';
+import { waitForOfflineShell } from './browser-checks.mjs';
+
+const server = await preview({ preview: { host: '127.0.0.1', port: 0, strictPort: false }, logLevel: 'error' });
+let browser;
+try {
+  const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+  const errors = [];
+  const posts = [];
+  page.on('pageerror', error => errors.push(error.message));
+  context.on('request', request => {
+    if (request.method() === 'POST') posts.push(new URL(request.url()).pathname);
+  });
+  const enter = async (selector, text) => {
+    await page.locator(selector).fill(text);
+    await page.locator(selector).press('Enter');
+  };
+
+  await page.goto(origin);
+  await page.locator('.shell').waitFor();
+  // Wait for an actual committed cache, including every deferred chunk.
+  await waitForOfflineShell(page);
+  const assets = await page.evaluate(() => performance.getEntriesByType('resource')
+    .map(entry => new URL(entry.name).pathname).filter(name => name.startsWith('/assets/') && name.endsWith('.js')));
+  assert.ok(assets.some(name => name.startsWith('/assets/index-')));
+  assert.deepEqual(assets.filter(name => /\/(?:react-vendor|App|AgentDashboard|turbo|canvas)-/.test(name)), []);
+  const scripts = await Promise.all([...new Set(assets)].map(name => readFile(new URL('../dist' + name, import.meta.url))));
+  const bytes = scripts.reduce((n, file) => n + file.length, 0);
+  const gzip = scripts.reduce((n, file) => n + gzipSync(file).length, 0);
+  console.log('Home scripts excluding background offline cache', bytes, 'bytes,', gzip, 'bytes gzip');
+
+  await page.evaluate(() => localStorage.setItem('orbit.saved-readings.v1', JSON.stringify([{
+    url: 'https://example.org/saved', title: 'Garden pages', paragraphs: ['A chapter about growing cilantro.'],
+  }])));
+  await context.setOffline(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('#command-input').fill('cilantro');
+  await page.getByRole('option', { name: /Garden pages/ }).click();
+  await page.locator('.orbit-remote-reader').waitFor();
+  assert.match(await page.locator('.orbit-remote-excerpt').first().innerText(), /growing cilantro/);
+  await page.getByRole('button', { name: 'Close browser', exact: true }).click();
+  await page.goto(origin + '/#orbit-dashboard');
+  await enter('#orbit-dashboard-query', 'What is 5 × 7?');
+  assert.match(await page.locator('.orbit-agent-turn').first().innerText(), /\b35\b/);
+  await page.goto(origin + '/orbitbrowser/#turbo-ai');
+  await enter('#turbo-input', 'What is 9 × 8?');
+  assert.match(await page.locator('.turbo-message[data-role=assistant]:not([aria-busy=true])').first().innerText(), /\b72\b/);
+  console.log('Verified offline reload, saved Reader, dashboard and standalone chat.');
+
+  // Partial files are removable even when no GPU is available. A rejected
+  // deletion must leave a retry path in the dashboard and standalone chat.
+  const button = name => page.getByRole('button', { name, exact: true });
+  for (const target of ['lite', 'standard', 'dashboard']) {
+    const dashboard = target === 'dashboard';
+    const key = target === 'standard' ? 'webllm/model' : 'orbit-turbo-lite-model-v1';
+    await page.evaluate(async key => {
+      await (await caches.open(key)).put('/test-file', new Response('sample'));
+      if (key === 'webllm/model') await (await caches.open('webllm/config')).put('/test-config', new Response('config'));
+    }, key);
+    await page.goto(origin + (dashboard ? '/#orbit-dashboard' : '/orbitbrowser/#turbo-ai'));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    if (dashboard) await button('Off').click();
+    else await page.locator('#turbo-model-select').selectOption(target === 'standard' ? 'gpu' : 'lite');
+    const message = page.locator(dashboard ? '.orbit-agent-notice' : '#turbo-model-status');
+    await button('Remove download').waitFor();
+    await page.evaluate(key => {
+      const remove = CacheStorage.prototype.delete;
+      CacheStorage.prototype.delete = function (name) {
+        if (name === key) return Promise.reject(new DOMException('Blocked', 'SecurityError'));
+        return remove.call(this, name);
+      };
+      window.restoreRemoval = () => { CacheStorage.prototype.delete = remove; };
+    }, key);
+    await button('Remove download').click();
+    await button('Confirm remove').click();
+    await message.filter({ hasText: /could not.*remove/i }).waitFor({ timeout: 6000 });
+    assert.ok(await page.evaluate(key => caches.has(key), key));
+    await page.evaluate(() => window.restoreRemoval());
+    await button('Remove download').click();
+    await button('Confirm remove').click();
+    await message.filter({ hasText: /downloaded model removed/i }).waitFor();
+    assert.equal(await page.evaluate(key => caches.has(key), key), false);
+    await button('Remove download').waitFor({ state: 'hidden' });
+  }
+  await waitForOfflineShell(page);
+  console.log('Verified failed model removal, retry and preservation of the offline app.');
+
+  // OCR assets are bundled separately and fetched from this preview on demand.
+  await context.setOffline(false);
+  await page.goto(origin + '/orbitbrowser/#turbo-ai');
+  await page.locator('#turbo-screen').click();
+  const png = await page.evaluate(() => {
+    const sample = document.createElement('canvas');
+    sample.width = 1000;
+    sample.height = 300;
+    const pen = sample.getContext('2d');
+    pen.fillStyle = 'white';
+    pen.fillRect(0, 0, sample.width, sample.height);
+    pen.fillStyle = 'black';
+    pen.font = '52px sans-serif';
+    pen.fillText('Project Lantern', 48, 104);
+    pen.fillText('Meeting at noon on Friday', 48, 185);
+    return sample.toDataURL().split(',')[1];
+  });
+  await page.locator('#turbo-screen-file').setInputFiles({
+    name: 'sample.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64'),
+  });
+  await page.locator('#turbo-screen-text').waitFor({ timeout: 48000 });
+  assert.match(await page.locator('#turbo-screen-text').inputValue(), /Project Lantern/i);
+  await page.locator('#turbo-screen-use').click();
+  await page.locator('#turbo-input').fill('Review Project Lantern');
+  await page.locator('#turbo-private-end').click();
+  await page.locator('#turbo-computer').click();
+  await page.locator('#turbo-computer-file').setInputFiles({
+    name: 'private.txt', mimeType: 'text/plain', buffer: Buffer.from('Project Lantern\nBring the financial report.'),
+  });
+  const previewText = page.locator('#turbo-computer-document');
+  await previewText.waitFor();
+  await previewText.evaluate(el => el.setSelectionRange(0, 'Project Lantern'.length));
+  await page.locator('#turbo-computer-select').click();
+  const passage = page.locator('#turbo-computer-passage');
+  assert.equal(await passage.inputValue(), 'Project Lantern');
+  await page.locator('#turbo-computer-use').click();
+  await page.locator('#turbo-input').fill('Summarize the financial report');
+  await page.locator('#turbo-private-end').click();
+  await page.locator('#turbo-computer').click();
+  assert.equal(await passage.inputValue(), '');
+  assert.equal(await previewText.inputValue(), '');
+  assert.doesNotMatch(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])), /Lantern|financial report/i);
+  assert.deepEqual(posts, []);
+  assert.deepEqual(errors, []);
+  console.log('Verified screenshot OCR, file selection and private draft cleanup.');
+
+  // A new, disposable profile on the loopback preview keeps quota pressure
+  // separate from the offline and model-cache checks. Never fill user storage.
+  const notes = await browser.newPage({ serviceWorkers: 'block' });
+  notes.on('pageerror', error => errors.push(error.message));
+  await notes.goto(origin);
+  assert.equal(new URL(notes.url()).origin, origin);
+  await notes.getByRole('button', { name: 'New note', exact: true }).click();
+  await notes.locator('#note-title').fill('Quota check');
+  await notes.locator('#note-body').fill('Last saved version');
+  await notes.getByRole('button', { name: 'Create note', exact: true }).click();
+  const body = notes.getByRole('textbox', { name: 'Note text' });
+  await body.waitFor();
+  await notes.evaluate(() => {
+    for (const size of [128 * 1024, 4096]) {
+      const block = 'x'.repeat(size);
+      try {
+        for (let i = 0; i < 80; i++) localStorage.setItem('quota-test-' + size + '-' + i, block);
+        throw new Error('The test reached its storage safety limit.');
+      } catch (error) {
+        if (error.name !== 'QuotaExceededError') throw error;
+      }
+    }
+  });
+  const savedBody = () => notes.evaluate(() => JSON.parse(localStorage.getItem('orbit.answer-notes.v1'))[0].text);
+  const status = notes.locator('.orbit-answer-note [role=status]');
+  await body.fill('Edit '.repeat(2000));
+  await body.blur();
+  await status.filter({ hasText: 'only available for this session' }).waitFor();
+  assert.equal(await savedBody(), 'Last saved version');
+  await notes.evaluate(() => {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('quota-test-')) localStorage.removeItem(key);
+  });
+  await body.fill('Saved after making space');
+  await body.blur();
+  await status.filter({ hasText: 'Saved on this device' }).waitFor();
+  assert.equal(await savedBody(), 'Saved after making space');
+  assert.deepEqual(errors, []);
+  await notes.close();
+  console.log('Verified note safety and recovery at the actual localStorage quota.');
+} finally {
+  await browser?.close();
+  await server.close();
+}

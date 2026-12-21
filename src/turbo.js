@@ -1,7 +1,9 @@
+import './answer-controls.css';
 import './turbo.css';
 import './turbo-screen.css';
 import { icon } from './icons.js';
 import { read, save } from './state.js';
+import { chatStorage, chatVersions, reconcileChats } from './chat-storage.js';
 import { TURBO_APPS as UNIVERSE_APPS, EXTERNAL_APPS, TURBO_AI_DESTINATIONS, TURBO_UNIVERSE_URL } from './turbo-catalog.js';
 import { createTurboAI, getTurboOfflineStatus, removeTurboAiModel, TURBO_AI_MODEL_DOWNLOAD_MB } from './turbo-ai.js';
 import { createTurboLite, getTurboLiteOfflineStatus, removeTurboLiteModel, TURBO_LITE_MODEL_DOWNLOAD_MB } from './turbo-lite.js';
@@ -16,6 +18,7 @@ import { workspaceRequest } from './workspace-answers.js';
 import { copyAnswer } from './copy-answer.js';
 import { buildLocalContext, searchFollowupQuery } from './turbo-context.js';
 import { memoryCommandAnswer, assistantMemoryPrompt, rememberedName } from './memory.js';
+import { hasCredentials, isPrivatePrompt, privacyNotice, retainedMessages } from './private-input.js';
 import { recallAnswer } from './recall.js';
 import { studyCoachAnswer } from './study-coach.js';
 import { helpAnswer } from './help.js';
@@ -60,13 +63,16 @@ const modelOptions = {
 function readDrafts() {
   try {
     const value = JSON.parse(sessionStorage.getItem(DRAFTS));
-    return value && typeof value === 'object' && !Array.isArray(value) ? new Map(Object.entries(value).filter(([, text]) => typeof text === 'string')) : new Map();
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return new Map();
+    const drafts = new Map(Object.entries(value).filter(([, text]) => typeof text === 'string' && !isPrivatePrompt(text)));
+    if (drafts.size !== Object.keys(value).length) saveDrafts(drafts);
+    return drafts;
   } catch { return new Map(); }
 }
 
 function saveDrafts(drafts) {
   try {
-    const recent = [...drafts.entries()].slice(-MAX_THREADS * 2);
+    const recent = [...drafts.entries()].filter(([, text]) => !isPrivatePrompt(text)).slice(-MAX_THREADS * 2);
     if (recent.length) sessionStorage.setItem(DRAFTS, JSON.stringify(Object.fromEntries(recent)));
     else sessionStorage.removeItem(DRAFTS);
   } catch { /* Drafts remain until this workspace is closed. */ }
@@ -192,17 +198,17 @@ function renderReferencePassage(question, searchQuery, references) {
   </figure>`;
 }
 
-function restoreChats() {
-  const value = read(STORAGE, null);
+function normalizeChats(value) {
   const list = Array.isArray(value?.threads) ? value.threads : [];
-  const threads = list.filter(thread => typeof thread?.id === 'string' && Object.hasOwn(AGENTS, thread.agent) && Array.isArray(thread.messages))
+  const threads = list.filter(thread => typeof thread?.id === 'string' && !thread.private && Object.hasOwn(AGENTS, thread.agent) && Array.isArray(thread.messages))
     .slice(0, MAX_THREADS).map(thread => ({
       id: thread.id, agent: thread.agent,
       provider: typeof thread.provider === 'string' && hostedIds.test(thread.provider) ? thread.provider : LOCAL,
       created: Number.isFinite(thread.created) ? thread.created : Date.now(),
       updated: Number.isFinite(thread.updated) ? thread.updated : Date.now(),
-      messages: thread.messages.filter(message => ['user', 'assistant'].includes(message?.role) && typeof message.text === 'string').slice(-MAX_MESSAGES).map(message => ({
+      messages: retainedMessages(thread.messages).slice(-MAX_MESSAGES).map(message => ({
         role: message.role, text: message.text.slice(0, 7000), directory: message.directory === true,
+        ...(Number.isFinite(message.when) ? { when: message.when } : {}),
         apps: Array.isArray(message.apps) ? message.apps.filter(id => catalogById.has(id)).slice(0, 8) : [],
         ...(thread.agent === SEARCH && message.role === 'assistant' ? {
           references: safeReferences(message.references),
@@ -259,7 +265,9 @@ export function mountTurbo(root, {
   webSearch = text => 'https://duckduckgo.com/?q=' + encodeURIComponent(text),
   navigation = {}
 } = {}) {
-  const state = restoreChats();
+  const storage = chatStorage(STORAGE, normalizeChats);
+  const state = storage.initial;
+  let versions = chatVersions(state.threads);
   if (Object.hasOwn(AGENTS, initialAgent) && (state.threads.find(item => item.id === state.active)?.agent ?? state.agent) !== initialAgent) {
     state.active = null;
     state.agent = initialAgent;
@@ -276,7 +284,7 @@ export function mountTurbo(root, {
   let modelStatus = 'idle';
   let modelKind = read(MODEL_PREFERENCE, 'lite') === 'gpu' ? 'gpu' : 'lite';
   let modelText = '';
-  const modelHint = () => `About ${modelOptions[modelKind].size} MB the first time. ${modelOptions[modelKind].capability}`;
+  const modelHint = () => `About ${modelOptions[modelKind].size} MB the first time.`;
   let modelProgress = 0;
   let modelRun;
   let removingModel = false;
@@ -284,6 +292,7 @@ export function mountTurbo(root, {
   let removeTimer;
   let threadToDelete;
   let offlineState;
+  let lastOfflineCheck;
   let providerStatus = 'idle';
   let providers = [];
   let statusRequest;
@@ -318,23 +327,28 @@ export function mountTurbo(root, {
       <p id="turbo-answer-announcement" class="turbo-sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
       <div class="turbo-scroll" role="region" aria-label="Conversation" tabindex="0"></div>
       <div class="turbo-bottom">
-        <div class="turbo-provider" hidden>
-          <label for="turbo-provider-select">Reply mode</label>
-          <select id="turbo-provider-select"></select>
-          <button type="button" id="turbo-access" hidden>Set access code</button>
-          <p class="turbo-provider-note" role="status"></p>
-        </div>
-        <div class="turbo-model" hidden>
-          <div class="turbo-model-copy">
-            <strong id="turbo-model-status" role="status"></strong>
-            <p class="turbo-model-subtitle"></p>
-            <progress max="1" value="0" hidden aria-label="Local model load progress"></progress>
+        <button type="button" id="turbo-setup" aria-label="Model and reply settings" aria-expanded="false" aria-controls="turbo-options" aria-describedby="turbo-setup-state">
+          ${icon('settings', 15)}<span class="turbo-setup-mode"></span><span id="turbo-setup-state" class="turbo-setup-summary"></span>${icon('down', 14)}
+        </button>
+        <div id="turbo-options">
+          <div class="turbo-provider" hidden>
+            <label for="turbo-provider-select">Reply mode</label>
+            <select id="turbo-provider-select"></select>
+            <button type="button" id="turbo-access" hidden>Set access code</button>
+            <p class="turbo-provider-note" role="status"></p>
           </div>
-          <div class="turbo-model-controls">
-            <label class="turbo-model-variant"><span class="turbo-sr-only">Local model</span><select id="turbo-model-select">${Object.entries(modelOptions).map(([key, item]) => `<option value="${key}">${item.label}</option>`).join('')}</select></label>
-            <button type="button" id="turbo-load-model">Download model</button>
-            <button type="button" id="turbo-remove-model" hidden>Remove download</button>
-            <button type="button" id="turbo-search-draft" hidden>Search with sources</button>
+          <div class="turbo-model" hidden>
+            <div class="turbo-model-copy">
+              <strong id="turbo-model-status" role="status"></strong>
+              <p class="turbo-model-subtitle"></p>
+              <progress max="1" value="0" hidden aria-label="Local model load progress"></progress>
+            </div>
+            <div class="turbo-model-controls">
+              <label class="turbo-model-variant"><span class="turbo-sr-only">Local model</span><select id="turbo-model-select">${Object.entries(modelOptions).map(([key, item]) => `<option value="${key}">${item.label}</option>`).join('')}</select></label>
+              <button type="button" id="turbo-load-model">Download model</button>
+              <button type="button" id="turbo-remove-model" hidden>Remove download</button>
+              <button type="button" id="turbo-search-draft" hidden>Search with sources</button>
+            </div>
           </div>
         </div>
         <div class="turbo-private-chat" hidden>
@@ -404,6 +418,8 @@ export function mountTurbo(root, {
   const input = query('#turbo-input');
   const send = query('#turbo-send');
   const scroll = query('.turbo-scroll');
+  const setup = query('#turbo-setup');
+  const settings = query('#turbo-options');
   const drawer = query('.turbo-directory');
   const confirm = query('.turbo-confirm');
   const accessDialog = query('.turbo-access-dialog');
@@ -442,7 +458,8 @@ export function mountTurbo(root, {
   const agent = () => thread()?.agent ?? state.agent;
   const provider = () => thread()?.provider ?? state.provider;
   const providerName = id => providerLabels.get(id) || 'Online AI';
-  const threadTitle = item => item.messages.find(message => message.role === 'user')?.text.replace(/\s+/g, ' ').slice(0, 68) || 'New chat';
+  const threadTitle = item => item.messages.find(message => message.role === 'user' && !message.local)?.text.replace(/\s+/g, ' ').slice(0, 68)
+    || (item.messages.length ? 'This visit only' : 'New chat');
   let storageFailed = false;
 
   const draftKey = () => thread()?.private ? `private:${state.active}`
@@ -479,20 +496,61 @@ export function mountTurbo(root, {
   });
   let mentionDraft;
 
-  function persist() {
-    if (thread()?.private) return;
-    // Answers made on this device inside an online chat are not saved to disk,
-    // so recall cannot read them and the provider never receives them later.
-    const stored = { ...state, threads: state.threads.flatMap(item => {
-      if (item.private || item.provider === LOCAL || !item.messages.some(message => message.local)) return [item];
+  function receiveChanges() {
+    const fresh = storage.changes();
+    if (!fresh) return;
+    const active = thread();
+    const previousKey = draftKey();
+    const merged = reconcileChats(state.threads, versions, fresh.threads);
+    versions = chatVersions(fresh.threads);
+    if (merged === state.threads) return;
+    state.threads = merged.sort((a, b) => b.updated - a.updated).slice(0, MAX_THREADS);
+    if (active && active !== thread()) {
+      const removed = !thread();
+      const text = draft || pending?.prompt || '';
+      if (pending?.id === active.id) {
+        pending.superseded = true;
+        pending.controller.abort();
+      }
+      if (removed) {
+        clearComputerAction();
+        rememberDraft('', previousKey);
+        state.active = null;
+        if (text) rememberDraft(text);
+        else recallDraft();
+      } else if (text) rememberDraft(text);
+      notify(removed ? 'This chat was deleted in another tab.' : 'This chat was updated in another tab.');
+      render();
+    } else {
+      renderHistory();
+    }
+  }
+
+  window.addEventListener('storage', event => {
+    if (event.key === STORAGE || event.key === null) receiveChanges();
+  }, options);
+
+  function persist(removeId) {
+    if (thread()?.private && !removeId) return;
+    receiveChanges();
+    const threads = removeId ? state.threads.filter(item => item.id !== removeId) : state.threads;
+    // Private turns stay ephemeral in both on-device and hosted chats.
+    const stored = { ...state, threads: threads.flatMap(item => {
+      if (item.private) return [];
+      if (!item.messages.some(message => message.local)) return [item];
       const messages = item.messages.filter(message => !message.local);
       return messages.length ? [{ ...item, messages }] : [];
     }) };
     if (stored.active && !stored.threads.some(item => item.id === stored.active)) stored.active = null;
-    const success = save(STORAGE, stored);
-    query('.turbo-rail-foot').lastChild.textContent = success ? ' Chats are stored on this device' : ' Chat history lasts for this visit';
+    const success = storage.write(stored);
+    if (success) {
+      versions = chatVersions(stored.threads);
+      if (removeId) state.threads = threads;
+    }
+    query('.turbo-rail-foot').lastChild.textContent = success ? ' Chats are stored on this device' : ' Could not save chat changes';
     if (!success && !storageFailed) notify('Chat history can’t be saved in this browser.', 'error');
     storageFailed = !success;
+    return success;
   }
 
   function renderHistory() {
@@ -514,7 +572,22 @@ export function mountTurbo(root, {
     container.innerHTML = show ? webLink(searchFallback.text) : '';
   }
 
-  function renderTranscript({ scrollToEnd = true } = {}) {
+  let alignedAt = 0;
+  function showLatestAnswer() {
+    const latest = scroll.querySelector('.turbo-message:last-child');
+    if (!latest || !scroll.clientHeight) return;
+    // Start at the answer when it is taller than the pane. Short answers
+    // naturally clamp to the bottom with their question still in view.
+    const top = latest.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+    scroll.scrollTop = pending ? scroll.scrollHeight : Math.max(0, scroll.scrollTop + top - 4);
+    alignedAt = scroll.scrollTop;
+  }
+  const resizeChat = new ResizeObserver(() => {
+    if (Math.abs(scroll.scrollTop - alignedAt) < 2) showLatestAnswer();
+  });
+  resizeChat.observe(scroll);
+
+  function renderTranscript() {
     const active = thread();
     const transcript = active?.messages ?? [];
     const streaming = pending && (pending.id === active?.id || pending.id === state.active) ? pending : null;
@@ -527,7 +600,7 @@ export function mountTurbo(root, {
       <article class="turbo-message" data-role="${message.role}">
         <span class="turbo-message-icon" aria-hidden="true">${message.role === 'assistant' ? '✦' : 'Y'}</span>
         <div class="turbo-message-content"><strong>${message.role === 'assistant' ? escape(AGENTS[active.agent].label) : 'You'}</strong>
-        ${active.agent === SEARCH && message.role === 'assistant' ? renderSearchReply(message, transcript[index - 1])
+        ${active.agent === SEARCH && message.role === 'assistant' && !message.local ? renderSearchReply(message, transcript[index - 1])
           : message.role === 'assistant' ? renderMarkdown(message.text) : `<p>${escape(message.text)}</p>`}
         ${message.role === 'user' && !active.private && active.agent !== ACTIONS && !message.local ? `<button type="button" class="turbo-edit-message" data-edit-message="${index}" title="Edit this prompt in a new branch">Edit prompt</button>` : ''}
         ${message.apps?.length ? `<div class="turbo-result-apps">${message.apps.map(id => catalogById.get(id)).filter(Boolean).map(appCard).join('')}</div>` : ''}
@@ -547,7 +620,7 @@ export function mountTurbo(root, {
         query('.turbo-messages').insertBefore(provisional, query('[aria-busy="true"]'));
       }
     }
-    if (scrollToEnd) scroll.scrollTop = scroll.scrollHeight;
+    showLatestAnswer();
   }
 
   function answerActions(index, hasSources, active, isLast = false) {
@@ -568,7 +641,7 @@ export function mountTurbo(root, {
     if (!source || source.private || pending || index < 0) return;
     const branched = {
       id: uuid(), agent: source.agent, provider: source.provider, created: Date.now(), updated: Date.now(),
-      messages: source.messages.slice(0, index + 1).map(message => ({ ...message })),
+      messages: source.messages.slice(0, index + 1).filter(message => !message.local).map(message => ({ ...message })),
     };
     state.threads = [branched, ...state.threads.filter(item => item.id !== branched.id)].slice(0, MAX_THREADS);
     state.active = branched.id;
@@ -588,7 +661,7 @@ export function mountTurbo(root, {
     if (!source || source.private || pending || message?.role !== 'user') return;
     const branched = {
       id: uuid(), agent: source.agent, provider: source.provider, created: Date.now(), updated: Date.now(),
-      messages: source.messages.slice(0, index).map(item => ({ ...item })),
+      messages: source.messages.slice(0, index).filter(item => !item.local).map(item => ({ ...item })),
     };
     state.threads = [branched, ...state.threads.filter(item => item.id !== branched.id)].slice(0, MAX_THREADS);
     state.active = branched.id;
@@ -619,8 +692,8 @@ export function mountTurbo(root, {
     }
     const previousDraftKey = draftKey();
     const fallbackAssistant = { ...assistant };
+    // Keep the old answer on disk until regeneration completes.
     item.messages.splice(index, 1);
-    persist();
     render();
     await streamReply(item, user.text, previousDraftKey, { appendUser: false, fallbackAssistant });
   }
@@ -673,17 +746,28 @@ export function mountTurbo(root, {
     model.dataset.model = modelKind;
     model.dataset.cached = String(Boolean(offlineState?.ready));
     const progress = model.querySelector('progress');
-    model.hidden = !needsModel(agent()) || provider() !== LOCAL;
+    setup.hidden = !needsModel(agent());
+    model.hidden = setup.hidden || provider() !== LOCAL;
     model.dataset.status = modelStatus;
+    query('.turbo-setup-mode').textContent = provider() === LOCAL ? modelOptions[modelKind].label : providerName(provider());
+    query('.turbo-setup-summary').textContent = provider() === LOCAL ? modelText || 'Set up local AI' : 'Online AI';
     if (!model.hidden) {
       modelSelect.value = modelKind;
       modelSelect.disabled = Boolean(pending && pending.mode === LOCAL) || removingModel;
-      query('#turbo-model-status').textContent = modelText || 'Set up local AI';
-      query('.turbo-model-subtitle').textContent = modelStatus === 'idle' && !offlineState?.ready && navigator.onLine ? modelHint() : '';
-      load.disabled = removingModel || (!navigator.onLine && modelStatus !== 'ready' && modelStatus !== 'loading' && !offlineState?.ready);
+      const checking = modelKind === 'gpu' && !offlineState;
+      const inactive = modelStatus === 'idle' || modelStatus === 'error';
+      const unavailable = inactive && offlineState?.graphics === 'unavailable';
+      const hint = modelStatus === 'idle' && !offlineState?.ready && navigator.onLine && !unavailable ? modelHint() : '';
+      const advice = offlineState?.graphics === 'software' && modelStatus !== 'error'
+        ? 'Software WebGPU can be very slow. Try Lite for CPU chat.' : hint ? modelOptions[modelKind].capability : '';
+      query('#turbo-model-status').textContent = removeArmed
+        ? 'Select Confirm remove to delete these model files. Your chats and notes stay.'
+        : checking ? 'Checking WebGPU…' : modelText || 'Set up local AI';
+      query('.turbo-model-subtitle').textContent = checking || removeArmed ? '' : [hint, advice].filter(Boolean).join(' ');
+      load.disabled = checking || removingModel || (!navigator.onLine && inactive && !offlineState?.ready && !unavailable);
       progress.hidden = modelStatus !== 'loading';
       progress.value = Number.isFinite(modelProgress) ? modelProgress : 0;
-      load.textContent = modelStatus === 'loading' ? 'Cancel download' : modelStatus === 'ready' ? 'Unload model' : modelStatus === 'error' ? 'Try model again' : offlineState?.ready ? 'Load offline model' : 'Download model';
+      load.textContent = checking || unavailable ? 'Check WebGPU' : modelStatus === 'loading' ? 'Cancel download' : modelStatus === 'ready' ? 'Unload model' : modelStatus === 'error' ? 'Try model again' : offlineState?.ready ? 'Load offline model' : 'Download model';
       const remove = query('#turbo-remove-model');
       const canRemove = !removingModel && modelStatus !== 'loading' && Boolean(offlineState?.modelCached || offlineState?.modelPartial || modelStatus === 'ready');
       if (!canRemove) {
@@ -736,14 +820,14 @@ export function mountTurbo(root, {
     input.readOnly = Boolean(pending && pending.id === state.active);
     input.value = draft;
     renderHistory();
-    renderTranscript();
     renderComputerAction();
     renderModel();
     renderSearchFallback();
+    renderTranscript();
     const active = thread();
     const exportButton = query('#turbo-export');
     const exportable = Boolean(active && !active.private && active.messages.some(message =>
-      (message?.role === 'user' || message?.role === 'assistant') && typeof message?.text === 'string' && message.text.trim()));
+      !message.local && (message?.role === 'user' || message?.role === 'assistant') && typeof message?.text === 'string' && message.text.trim()));
     exportButton.hidden = !exportable;
     exportButton.disabled = Boolean(pending);
   }
@@ -796,9 +880,10 @@ export function mountTurbo(root, {
   }
 
   function saveMessage(item, ...messages) {
-    item.messages.push(...messages);
+    const now = Date.now();
+    item.messages.push(...messages.map(message => ({ when: now, ...message })));
     if (item.messages.length > MAX_MESSAGES) item.messages.splice(0, item.messages.length - MAX_MESSAGES);
-    item.updated = Date.now();
+    item.updated = Math.max(now, item.updated + 1);
     if (item.private) return;
     state.threads = [item, ...state.threads.filter(candidate => candidate.id !== item.id)].slice(0, MAX_THREADS);
     persist();
@@ -939,10 +1024,13 @@ export function mountTurbo(root, {
 
   async function refreshOffline() {
     const checking = modelKind;
+    const check = lastOfflineCheck = {};
     const stored = await modelOptions[checking].check();
-    if (disposed || checking !== modelKind) return;
+    if (disposed || checking !== modelKind || check !== lastOfflineCheck) return;
     offlineState = stored;
-    if (modelStatus === 'idle') modelText = stored.ready ? 'Offline model saved. Load it to chat on this device.'
+    if (modelStatus === 'idle' && !removeArmed) modelText = stored.graphics === 'unavailable'
+      ? 'WebGPU is unavailable. Choose Lite to use the CPU.'
+      : stored.ready ? 'Offline model saved. Load it to chat on this device.'
       : navigator.onLine ? 'Set up local AI' : 'No offline copy is ready on this browser. Connect once to download the model.';
     if (modelStatus === 'ready') modelText = stored.ready ? 'Local AI is ready and saved for offline use.' : 'Local AI is ready. Offline copy is not confirmed.';
     renderModel();
@@ -968,6 +1056,13 @@ export function mountTurbo(root, {
     if (removingModel) return;
     clearTimeout(removeTimer);
     removeArmed = false;
+    if (offlineState?.graphics === 'unavailable' && modelStatus !== 'ready' && modelStatus !== 'loading') {
+      offlineState = undefined;
+      modelStatus = 'idle';
+      renderModel();
+      await refreshOffline();
+      return;
+    }
     if (modelStatus === 'loading' || modelStatus === 'ready') {
       modelRun = null;
       if (pending) pending.controller.abort();
@@ -1011,10 +1106,8 @@ export function mountTurbo(root, {
       clearTimeout(removeTimer);
       removeTimer = setTimeout(() => {
         removeArmed = false;
-        if (!disposed) void refreshOffline();
+        if (!disposed) renderModel();
       }, 10000);
-      modelText = 'Select Confirm remove again to delete the ' + modelOptions[modelKind].size +
-        ' MB model from this browser. Your chats and notes stay.';
       renderModel();
       return;
     }
@@ -1036,7 +1129,9 @@ export function mountTurbo(root, {
         if (disposed || modelRun !== run) return;
         modelRun = undefined;
         removingModel = false;
-        modelText = 'The saved model could not be removed. Check browser storage.';
+        modelStatus = 'error';
+        offlineState = { ...offlineState, ready: false, modelCached: false, modelPartial: true };
+        modelText = 'Could not remove all model files. Check browser storage and try again.';
         renderModel();
         return;
       }
@@ -1237,7 +1332,9 @@ export function mountTurbo(root, {
     }
     const text = input.value.trim();
     if (!text) return;
-    const route = mentions.agent || (workspaceRequest(text) ? 'tabs' : null);
+    if (hasCredentials(text)) { notify(privacyNotice, 'error'); return; }
+    const privatePrompt = isPrivatePrompt(text);
+    const route = privatePrompt ? null : mentions.agent || (workspaceRequest(text) ? 'tabs' : null);
     if (route && canMention() && navigation.ask) {
       rememberDraft('');
       input.value = '';
@@ -1245,7 +1342,7 @@ export function mountTurbo(root, {
       navigation.ask(text, route);
       return;
     }
-    const tool = agent() === ACTIONS ? null : detectTurboToolCommand(text);
+    const tool = privatePrompt || agent() === ACTIONS ? null : detectTurboToolCommand(text);
     if (tool) {
       if (displayTool(tool.id, tool.input, true)) {
         rememberDraft('');
@@ -1259,7 +1356,7 @@ export function mountTurbo(root, {
     }
     const currentAgent = agent();
     const activeThread = thread();
-    if (currentAgent === ACTIONS) {
+    if (currentAgent === ACTIONS && !privatePrompt) {
       const plan = planTurboComputerAction(text);
       if (plan) return proposeComputerAction(plan);
       clearComputerAction();
@@ -1278,20 +1375,24 @@ export function mountTurbo(root, {
     const mode = needsModel(currentAgent) ? provider() : LOCAL;
     const normalized = normalizeQuestion(text);
     // Deterministic answers stay on this device, even when the chat's reply mode is online.
-    const calculation = currentAgent === 'general' && !activeThread?.private ? answerTurboCalculation(text) : null;
-    const instant = !calculation && currentAgent === 'general' && !activeThread?.private ? instantText(instantPreview(text).answer) : '';
-    const help = currentAgent === 'general' && !activeThread?.private ? helpAnswer(text, { standalone: true }) ?? highlightRecallAnswer(text) ?? noteQuizChatAnswer(text) ?? highlightQuizChatAnswer(text) : null;
-    const localAssistant = help ?? (currentAgent === 'general' && !activeThread?.private && calculation === null
-      ? smallTalkAnswer(normalized, { name: rememberedName() }) ?? codeHelpAnswer(normalized) ?? freshnessChatAnswer(normalized) ??
-        memoryCommandAnswer(text) ?? recallAnswer(text) ?? reviewChatAnswer(text) ?? explainMistakeChatAnswer(text) ??
+    const general = currentAgent === 'general' && !activeThread?.private;
+    const command = !activeThread?.private && privatePrompt ? memoryCommandAnswer(text) ?? recallAnswer(text) : null;
+    if (privatePrompt && !command && !activeThread?.private) { notify('Add a word or phrase to your memory command.', 'error'); return; }
+    const calculation = !command && general ? answerTurboCalculation(text) : null;
+    const instant = !command && !calculation && general ? instantText(instantPreview(text).answer) : '';
+    const localAssistant = command ?? (general && calculation === null
+      ? helpAnswer(text, { standalone: true }) ?? highlightRecallAnswer(text) ?? noteQuizChatAnswer(text) ?? highlightQuizChatAnswer(text) ??
+        smallTalkAnswer(normalized, { name: rememberedName() }) ?? codeHelpAnswer(normalized) ?? freshnessChatAnswer(normalized) ??
+        memoryCommandAnswer(text) ?? reviewChatAnswer(text) ?? explainMistakeChatAnswer(text) ??
         noteSearchAnswer(text) ?? studyReportAnswer(text) ?? studyCoachAnswer(text) : null);
-    if (currentAgent === SEARCH && !navigator.onLine) {
+    if (currentAgent === SEARCH && !navigator.onLine && !localAssistant) {
       notify('Connect to the internet to search. Your question is still here.', 'error');
       return;
     }
     if (needsModel(currentAgent) && mode === LOCAL && modelStatus !== 'ready' && calculation === null && !instant && !localAssistant) {
       notify('Load the local model first. Your draft is still here.', 'error');
-      if (!query('#turbo-load-model').disabled) query('#turbo-load-model').focus();
+      if (setup.offsetHeight && setup.getAttribute('aria-expanded') === 'false') setup.focus();
+      else if (!query('#turbo-load-model').disabled) query('#turbo-load-model').focus();
       return;
     }
     if (mode !== LOCAL && calculation === null && !instant && !localAssistant) {
@@ -1309,11 +1410,11 @@ export function mountTurbo(root, {
     const previousDraftKey = draftKey();
     state.active = item.id;
     draft = '';
-    // A local answer inside an online chat stays out of storage and provider context.
+    // Never retain private replies or send them as context for a later question.
     const localPair = answer => {
       const user = { role: 'user', text };
       const assistant = { role: 'assistant', text: answer };
-      return mode === LOCAL ? [user, assistant] : [{ ...user, local: true }, { ...assistant, local: true }];
+      return mode === LOCAL && !localAssistant?.private ? [user, assistant] : [{ ...user, local: true }, { ...assistant, local: true }];
     };
     if (calculation !== null) {
       rememberDraft('', previousDraftKey);
@@ -1403,7 +1504,7 @@ export function mountTurbo(root, {
   async function streamReply(item, text, previousDraftKey, { appendUser = true, fallbackAssistant = null } = {}) {
     const mode = item.provider;
     const directed = parseAnswerStyle(text).prompt;
-    const history = appendUser ? item.messages : item.messages.slice(0, -1);
+    const history = (appendUser ? item.messages : item.messages.slice(0, -1)).filter(message => !message.local);
     const request = { id: item.id, mode, prompt: appendUser ? text : '', text: '', controller: new AbortController() };
     pending = request;
     const signal = request.controller.signal;
@@ -1440,33 +1541,32 @@ export function mountTurbo(root, {
       }
     } catch (error) {
       failure = error;
-      reply = request.text;
     } finally {
       clearTimeout(timeout);
     }
     if (disposed) return;
-    if (item.private && privateThread !== item) {
+    if (request.superseded || (item.private && privateThread !== item)) {
       pending = null;
       render();
       return;
     }
 
-    // Stop restores the prompt, so a partial reply is discarded like an empty one.
-    const stopped = failure?.name === 'AbortError';
-    const finalReply = stopped ? '' : reply;
+    // Only a completed stream belongs in chat history and future model context.
+    const finalReply = failure ? '' : reply;
     if (finalReply.trim()) {
       rememberDraft('', previousDraftKey);
-      if (appendUser) saveMessage(item, { role: 'user', text });
-      saveMessage(item, { role: 'assistant', text: finalReply.trim() });
+      const answer = { role: 'assistant', text: finalReply.trim() };
+      if (appendUser) saveMessage(item, { role: 'user', text }, answer);
+      else saveMessage(item, answer);
     } else {
       if (fallbackAssistant) saveMessage(item, fallbackAssistant);
       else if (state.active === item.id && !thread()) state.active = null;
       if (!fallbackAssistant) rememberDraft(text, previousDraftKey);
     }
     if (failure?.status === 401 || failure?.status === 403) cloudAccessCode = '';
-    if (failure && mode === LOCAL && !engine.modelId) {
-      modelStatus = 'idle';
-      modelText = 'Set up local AI';
+    if (failure && mode === LOCAL && !engine.modelId && modelStatus === 'ready') {
+      modelStatus = failure.name === 'AbortError' ? 'idle' : 'error';
+      modelText = failure.message || 'The model stopped responding. Try loading it again.';
       void refreshOffline();
     }
     if (failure && failure.name !== 'AbortError') notify(failure.message || 'The reply was interrupted.', 'error');
@@ -1571,11 +1671,13 @@ export function mountTurbo(root, {
       notify('Stop the reply before deleting this chat.', 'error');
       return;
     }
-    state.threads = state.threads.filter(item => item.id !== threadToDelete);
+    if (!persist(threadToDelete)) {
+      notify('Could not delete this chat. Check site storage and try again.', 'error');
+      return;
+    }
     rememberDraft('', `thread:${threadToDelete}`);
     if (state.active === threadToDelete) beginChat(state.agent);
     else {
-      persist();
       renderHistory();
       query('#turbo-new').focus();
     }
@@ -1645,6 +1747,21 @@ export function mountTurbo(root, {
     showToolResult();
   }, options);
   toolSelect.addEventListener('change', () => displayTool(toolSelect.value), options);
+  function showSettings(open) {
+    setup.setAttribute('aria-expanded', String(open));
+    if (open) settings.scrollTop = 0;
+    else if (setup.offsetHeight) showLatestAnswer();
+  }
+  setup.addEventListener('click', () => showSettings(setup.getAttribute('aria-expanded') !== 'true'), options);
+  query('.turbo-bottom').addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !setup.offsetHeight || setup.getAttribute('aria-expanded') !== 'true') return;
+    event.stopPropagation();
+    showSettings(false);
+    setup.focus();
+  }, options);
+  input.addEventListener('focus', () => {
+    if (setup.getAttribute('aria-expanded') === 'true') showSettings(false);
+  }, options);
   modelSelect.addEventListener('change', () => {
     const next = modelSelect.value;
     if (next === modelKind || !Object.hasOwn(modelOptions, next) || pending) return;
@@ -1681,13 +1798,15 @@ export function mountTurbo(root, {
     void sendMessage();
   }, options);
   render();
-  if (initialAgent) persist();
+  // Rewrite legacy records through the current privacy filter on chat startup.
+  if (initialAgent || state.threads.length) persist();
   if (needsModel(agent())) {
     void refreshProviders();
     void refreshOffline();
   }
   return () => {
     disposed = true;
+    resizeChat.disconnect();
     mentions.dispose();
     screen.dispose();
     clearComputerAction();

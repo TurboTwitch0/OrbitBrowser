@@ -11,7 +11,7 @@ test('removing a downloaded model deletes only its saved model files', async t =
     else globalThis.caches = original;
   });
   const deleted = [];
-  globalThis.caches = { delete: async name => { deleted.push(name); return true; } };
+  globalThis.caches = { delete: async name => { deleted.push(name); return true; }, keys: async () => [] };
   assert.equal(await removeTurboLiteModel(), true);
   assert.deepEqual(deleted, [TURBO_LITE_MODEL_CACHE]);
   deleted.length = 0;
@@ -50,4 +50,34 @@ test('partial model caches are detected so a cancelled or failed download can be
   delete globalThis.caches;
   assert.equal(await hasAnyTurboModelFiles(), false);
   assert.equal(await hasAnyTurboLiteModelFiles(), false);
+});
+
+test('refused, partial and silently blocked cache removal leave an explicit retry path', async t => {
+  const original = globalThis.caches;
+  t.after(() => {
+    if (original === undefined) delete globalThis.caches;
+    else globalThis.caches = original;
+  });
+  const saved = new Set(['orbit-shell-meta-v1', ...TURBO_AI_MODEL_CACHES, TURBO_LITE_MODEL_CACHE]);
+  let denied = 'webllm/model';
+  globalThis.caches = {
+    keys: async () => [...saved],
+    open: async () => ({ keys: async () => [{ url: 'https://example.test/file' }] }),
+    delete: async name => {
+      if (name === denied) throw new DOMException('Blocked', 'SecurityError');
+      if (name === TURBO_LITE_MODEL_CACHE && denied) return false;
+      return saved.delete(name);
+    },
+  };
+  await assert.rejects(removeTurboAiModel(), /remove/i);
+  assert.deepEqual([...saved], ['orbit-shell-meta-v1', 'webllm/model', TURBO_LITE_MODEL_CACHE]);
+  await assert.rejects(removeTurboLiteModel(), /remove/i);
+  denied = TURBO_LITE_MODEL_CACHE;
+  await assert.rejects(removeTurboLiteModel(), /remove/i);
+  denied = '';
+  assert.equal(await removeTurboLiteModel(), true);
+  assert.equal(await removeTurboAiModel(), true);
+  assert.deepEqual([...saved], ['orbit-shell-meta-v1']);
+  assert.equal(await removeTurboAiModel(), false);
+  assert.equal(await removeTurboLiteModel(), false);
 });

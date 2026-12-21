@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { AGENT_MENU } from '../src/intent.js';
+import { waitForBrowserCheck } from '../scripts/browser-checks.mjs';
 
 let browser;
 let server;
@@ -52,6 +53,7 @@ function mockTurboCloud() {
       const stream = new ReadableStream({
         start(controller) {
           controller.enqueue(encoder.encode(JSON.stringify({ delta: 'Partial chunk.' }) + '\n'));
+          if (window.__turboDisconnect) { controller.close(); return; }
           init.signal?.addEventListener('abort', () => {
             try { controller.error(new DOMException('Stopped', 'AbortError')); } catch { /* already closed */ }
           });
@@ -146,6 +148,23 @@ test('both search bars group results, switch spaces and tabs, and reject unsafe 
   assert.match(await current.innerText(), /Ask Turbo AI/);
 });
 
+test('both search inputs allow public book and post identifiers and reject private URL fields', async t => {
+  const { page, calls, enter } = await launch(t);
+  for (const selector of ['#hero-search-input', '#command-input']) {
+    const input = page.locator(selector);
+    const menu = page.locator(selector + '-suggestions');
+    for (const url of ['openlibrary.org/isbn/9780140328721', 'https://example.org/news/status/1782891234567891234']) {
+      await input.fill(url);
+      await menu.getByRole('option', { name: /Open in Orbit/ }).waitFor();
+      await enter(selector, url + '?card=4111%201111%201111%201111');
+      await menu.getByRole('alert').filter({ hasText: /privacy/i }).waitFor();
+      await input.press('Escape');
+    }
+  }
+  assert.deepEqual(calls, []);
+  assert.doesNotMatch(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])), /4111(?:%20| )?1111/);
+});
+
 test('typed and clicked mentions route private workspace lookups and follow-ups without HTTP', async t => {
   const { page, calls, button } = await launch(t);
   const input = page.locator('#hero-search-input');
@@ -233,7 +252,7 @@ test('blocked sites stay in the tab and support retry, Reader, external open, su
   assert.match(await page.locator('.or-kind-digest').innerText(), /the atmosphere/);
   assert.equal(calls.length, 2);
   await button('Copy').click();
-  await page.waitForFunction(async () => (await navigator.clipboard.readText()).includes('the atmosphere'));
+  await waitForBrowserCheck(page, async () => (await navigator.clipboard.readText()).includes('the atmosphere'), 'the summary on the clipboard');
   await button('Save to Notes').click();
   await button('View note').click();
   const editor = page.getByRole('textbox', { name: 'Note text' });
@@ -395,8 +414,21 @@ test('the existing TurboAgents screen handles source actions and shares the ment
   await enter('#turbo-input', 'Photosynthesis');
   await page.locator('.turbo-search-card').first().waitFor();
   assert.equal(await page.locator('.turbo-search-card').count(), 3);
-  await page.locator('[data-reply="open"]').click();
-  assert.equal(await page.locator('.orbit-source-tab').count(), 3);
+  // First use loads the source pane on demand. Hold that import and make
+  // sure one click is enough to open the whole set when the pane is ready.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/App.jsx*', async route => { await held; await route.continue(); });
+  const requested = page.waitForRequest('**/App.jsx*');
+  try {
+    await page.locator('[data-reply="open"]').click();
+    await requested;
+    assert.equal(await page.locator('.orbit-source-tab').count(), 0);
+  } finally { release(); }
+  const tabs = page.locator('.orbit-source-tab');
+  await tabs.nth(2).waitFor({ state: 'attached' });
+  assert.equal(await tabs.count(), 3);
+  for (const ref of references) assert.ok((await tabs.allTextContents()).some(title => title.includes(ref.title)));
   await page.locator('[data-reply="save"]').click();
   assert.equal(await page.locator('[data-reply="save"]').innerText(), 'Saved');
   await page.locator('.turbo-compose [data-mention]').click();
@@ -535,6 +567,8 @@ test('the start page loads the AI chunk only after the visitor shows interest', 
   const ai = () => requested.filter(url => /AgentDashboard/.test(url));
   await page.waitForTimeout(2500);
   assert.deepEqual(ai(), [], 'an untouched start page must not download the AI chunk');
+  assert.deepEqual(requested.filter(url => /\/(?:App|RemoteView)\.jsx|\/react-dom[_./]/.test(url)), [],
+    'the source pane and React renderer should not block a fresh start page');
   await page.locator('#open-turbo-ai').hover();
   await page.waitForTimeout(800);
   assert.equal(ai().length >= 1, true, 'a hover on Ask Turbo AI must start the download');
@@ -844,7 +878,7 @@ test('clean fields keep their geometry, show first-row previews, and stay local 
   const hero = page.locator('#hero-search-input');
   await hero.fill('python for loop');
   await button('Copy instant answer').click();
-  await page.waitForFunction(async () => (await navigator.clipboard.readText()).includes('range(5)'));
+  await waitForBrowserCheck(page, async () => (await navigator.clipboard.readText()).includes('range(5)'), 'the code snippet on the clipboard');
   await hero.fill('12 kg in g');
   await hero.press('Enter');
   await page.locator('.or-formatted').waitFor();
@@ -2600,4 +2634,624 @@ test('Stop restores the prompt in an online standalone reply and blocks stranded
   const posts = await page.evaluate(() => window.__turboCalls.filter(call => call.method === 'POST'));
   assert.equal(posts.length, 2);
   assert.deepEqual(posts[1].body.messages, [{ role: 'user', content: 'Second hosted question' }]);
+});
+
+test('private commands never become drafts, chat history, recalled text or exports', async t => {
+  const { page, enter, calls } = await launch(t, '/#turbo-ai');
+  const storedIn = marker => page.evaluate(value => [localStorage, sessionStorage].flatMap(storage =>
+    Object.keys(storage).filter(key => storage[key].includes(value))), marker);
+  const chat = page.locator('#turbo-input');
+  const assistant = page.locator('.turbo-message[data-role="assistant"]');
+  const blocked = 'Remember that my password is DemoInput677';
+  await chat.fill(blocked);
+  assert.deepEqual(await storedIn('DemoInput677'), []);
+  await chat.press('Enter');
+  await page.getByText(/For privacy, remove passwords/).first().waitFor();
+  assert.deepEqual(await storedIn('DemoInput677'), []);
+  const ask = async text => {
+    const count = await assistant.count();
+    await enter('#turbo-input', text);
+    await assistant.nth(count).waitFor();
+    return assistant.nth(count).innerText();
+  };
+  await ask('What is 12 × 7?');
+  await ask('What is 13 × 9?');
+  await ask('Remember that I am learning the oboe this month.');
+  assert.deepEqual(await storedIn('oboe'), ['orbit.memory.v1']);
+  assert.match(await ask('What do you remember?'), /oboe/);
+  assert.match(await ask('Forget about oboe'), /Removed 1 memory/);
+  assert.deepEqual(await storedIn('oboe'), []);
+  assert.match(await ask('What were we talking about?'), /13 × 9/);
+  assert.deepEqual(await storedIn('What were we talking about?'), []);
+  const download = page.waitForEvent('download');
+  await page.locator('#turbo-export').click();
+  const text = await readFile(await (await download).path(), 'utf8');
+  assert.doesNotMatch(text, /oboe|DemoInput677|What were we talking/);
+  assert.match(text, /13 × 9/);
+  await page.reload();
+  await assistant.nth(1).waitFor();
+  assert.equal(await assistant.count(), 2);
+
+  await page.goto(origin + '/#orbit-dashboard');
+  const field = page.locator('#orbit-dashboard-query');
+  await field.fill(blocked);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  assert.deepEqual(await storedIn('DemoInput677'), []);
+  await field.press('Enter');
+  await page.locator('.orbit-agent-notice').filter({ hasText: /For privacy/ }).waitFor();
+  assert.deepEqual(await storedIn('DemoInput677'), []);
+  assert.deepEqual(calls, []);
+});
+
+test('memory controls and errors remain reachable on a small phone with full storage', async t => {
+  const { page, button } = await launch(t, '/#orbit-dashboard', { viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
+  await page.locator('.orbit-memory-open').click();
+  const modal = page.getByRole('dialog', { name: 'Memory settings' });
+  const input = modal.getByLabel('New memory');
+  const status = modal.getByRole('status');
+  await input.fill('Example number 4111 1111 1111 1111');
+  await button('Add').click();
+  assert.match(await status.innerText(), /For privacy/);
+  for (const memory of ['I prefer short answers', 'I am learning chemistry', 'My project is a garden']) {
+    await input.fill(memory);
+    await modal.getByRole('button', { name: 'Add', exact: true }).click();
+  }
+  assert.equal(await modal.locator('article').count(), 3);
+  const toggle = modal.getByRole('checkbox');
+  await toggle.uncheck();
+  assert.equal(await toggle.isChecked(), false);
+  await toggle.check();
+  await page.evaluate(() => {
+    const put = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('orbit.memory')) throw new DOMException('Full', 'QuotaExceededError');
+      put.call(this, key, value);
+    };
+  });
+  await toggle.click();
+  assert.equal(await toggle.isChecked(), true);
+  assert.match(await status.innerText(), /Could not change/);
+  await modal.locator('article').last().getByRole('button', { name: 'Delete' }).tap();
+  assert.match(await status.innerText(), /Could not delete this memory/);
+  await button('Delete all').tap();
+  await button('Delete all memories').tap();
+  assert.match(await status.innerText(), /Could not delete all/);
+  assert.equal(await modal.locator('article').count(), 3);
+  await page.setViewportSize({ width: 568, height: 320 });
+  await modal.locator('article').last().getByRole('button', { name: 'Edit' }).tap();
+  await modal.getByLabel('Edit memory').fill('I prefer examples');
+  await modal.getByRole('button', { name: 'Save', exact: true }).tap();
+  assert.match(await status.innerText(), /could not update/);
+  assert.ok(await modal.evaluate(element => element.scrollWidth <= element.clientWidth));
+});
+
+test('two Orbit tabs keep independent notes and a stale edit cannot replace a newer one', async t => {
+  const { page } = await launch(t);
+  const other = await page.context().newPage();
+  await other.goto(origin);
+  await other.locator('.shell').waitFor();
+  const add = async (target, title) => {
+    await target.getByRole('button', { name: 'New note', exact: true }).click();
+    await target.locator('#note-title').fill(title);
+    await target.getByRole('button', { name: 'Create note', exact: true }).click();
+    await target.locator('.orbit-answer-note').waitFor();
+  };
+  const edit = async (target, text) => {
+    await target.getByRole('textbox', { name: 'Note text' }).fill(text);
+    await target.locator('[data-note-tags]').click();
+  };
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.answer-notes.v1')));
+  await add(page, 'Title only');
+  await add(other, 'In another tab');
+  assert.deepEqual((await stored()).map(item => item.title), ['Title only', 'In another tab']);
+  await page.reload();
+  await page.locator('.orbit-answer-note h1').filter({ hasText: 'In another tab' }).waitFor();
+  const long = 'Details '.repeat(3000) + 'Preserve the end.';
+  await edit(other, long);
+  assert.equal((await stored())[1].text, long);
+  assert.equal((await stored())[1].searchText, undefined);
+  await edit(page, 'Keep this conflict copy');
+  await page.locator('.orbit-answer-note [role=status]').filter({ hasText: /Another tab changed/ }).waitFor();
+  assert.equal((await stored())[1].text, long);
+  assert.equal(await page.getByRole('textbox', { name: 'Note text' }).inputValue(), 'Keep this conflict copy');
+  await page.locator('#settings-toggle').click();
+  const download = page.waitForEvent('download');
+  await page.locator('#export-notes').click();
+  const bytes = await readFile(await (await download).path());
+  assert.deepEqual(JSON.parse(bytes.toString()).notes.map(note => note.text), ['', long, 'Keep this conflict copy']);
+  await other.close();
+
+  // Restore the file using the actual import control in an empty test notebook.
+  await page.evaluate(() => localStorage.removeItem('orbit.answer-notes.v1'));
+  await page.reload();
+  await page.locator('#settings-toggle').click();
+  const restore = () => page.locator('#import-notes-file').setInputFiles({
+    name: 'orbit-notes.json', mimeType: 'application/json', buffer: bytes,
+  });
+  await restore();
+  await page.locator('#settings-dialog[open]').waitFor({ state: 'detached' });
+  assert.deepEqual((await stored()).map(item => item.text), ['', long, 'Keep this conflict copy']);
+  await page.locator('#settings-toggle').click();
+  await restore();
+  await page.locator('#notes-backup-status').filter({ hasText: /No new notes/ }).waitFor();
+  assert.equal((await stored()).length, 3);
+});
+
+test('a late saved-reading match opens the exact passage offline even over an existing web tab', async t => {
+  const { page, calls, button } = await launch(t);
+  await page.evaluate(() => {
+    const paragraphs = Array.from({ length: 78 }, (_, i) => i === 72
+      ? 'In the café a sapphire telescope stood by the window.'
+      : 'Section ' + i + '. ' + 'A story about the night sky. '.repeat(32));
+    localStorage.setItem('orbit.saved-readings.v1', JSON.stringify([{
+      url: 'https://example.com/saved', title: 'Night sky', paragraphs, savedAt: Date.now(),
+    }]));
+  });
+  const find = async () => {
+    await page.locator('#command-input').fill('cafe a sapphire telescope');
+    await page.locator('#command-input-suggestions').getByRole('option', { name: /Night sky.*Saved reading/ }).click();
+    await page.waitForFunction(() => document.querySelector('.orbit-remote-reader')?.scrollTop > 100 &&
+      CSS.highlights.get('orbit-reader-hit')?.values().next().value.toString() === 'café a sapphire telescope');
+    assert.match(await page.locator('.orbit-remote-reader').innerText(), /sapphire telescope/);
+  };
+  await find();
+  assert.equal(calls.length, 0);
+  await button('Web page').click();
+  await button('Open in Reader View').waitFor();
+  assert.equal(calls.length, 1);
+  await page.context().setOffline(true);
+  await find();
+  assert.equal(await page.locator('.orbit-source-tab').count(), 1);
+  assert.equal(calls.length, 1);
+});
+
+test('short phones can switch between a saved passage and chat without hiding the answer or losing a draft', async t => {
+  const { page, button, calls, enter } = await launch(t, '/', { viewport: { width: 568, height: 320 }, hasTouch: true });
+  await page.evaluate(() => {
+    const paragraphs = Array.from({ length: 78 }, (_, i) => i === 73
+      ? 'Sapphire telescope by the apple trees.' : 'Chapter ' + i + '. ' + 'The garden guide. '.repeat(29));
+    localStorage.setItem('orbit.saved-readings.v1', JSON.stringify([{
+      url: 'https://example.org/guide', title: 'Garden guide', paragraphs,
+    }]));
+  });
+  await page.locator('#command-input').fill('sapphire telescope');
+  await page.getByRole('option', { name: /Garden guide.*Saved reading/ }).click();
+  const reader = page.locator('.orbit-remote-reader');
+  await page.waitForFunction(() => document.querySelector('.orbit-remote-reader')?.scrollTop > 100);
+  const offset = await reader.evaluate(el => el.scrollTop);
+  const article = await reader.boundingBox();
+  assert.ok(article.height > 140);
+  const progress = await page.getByRole('progressbar', { name: 'Reading progress' }).boundingBox();
+  assert.ok(Math.abs(progress.y - article.y) <= 1, 'progress must stay at the edge instead of crossing text');
+  assert.equal(await page.locator('.orbit-split-primary').evaluate(el => el.inert), true);
+  await page.keyboard.press('Control+k');
+  assert.ok(await page.getByRole('textbox', { name: 'Source address' }).evaluate(el => el === document.activeElement));
+  await page.goto(origin + '/#turbo-ai');
+  await enter('#turbo-input', 'What is 21 × 2?');
+  const answer = page.locator('.turbo-message[data-role=assistant] p').first();
+  await answer.filter({ hasText: '42' }).waitFor();
+  await page.waitForFunction(() => {
+    const pane = document.querySelector('.turbo-scroll')?.getBoundingClientRect();
+    const text = document.querySelector('.turbo-message[data-role=assistant] p')?.getBoundingClientRect();
+    return text && pane && text.y >= pane.y && text.bottom <= pane.bottom + 1;
+  });
+  const draft = page.locator('#turbo-input');
+  await draft.fill('My unsent question');
+  const resume = button('Resume browser');
+  assert.ok((await resume.boundingBox()).y >= (await draft.boundingBox()).y + (await draft.boundingBox()).height);
+  await resume.click();
+  await page.waitForFunction(top => Math.abs((document.querySelector('.orbit-remote-reader')?.scrollTop ?? 0) - top) < 2, offset);
+  await button('Back to workspace').click();
+  await page.waitForFunction(() => document.activeElement?.classList.contains('orbit-return-source'));
+  assert.equal(await draft.inputValue(), 'My unsent question');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await resume.click();
+  await button('Swap panes').waitFor();
+  await draft.focus();
+  await page.setViewportSize({ width: 390, height: 370 });
+  await resume.waitFor();
+  assert.equal(await draft.inputValue(), 'My unsent question');
+  assert.ok(await draft.evaluate(el => el === document.activeElement));
+  assert.equal(calls.length, 0);
+});
+
+test('compact Reader can hand a blocked page to the dashboard and return to the same source', async t => {
+  const { page, button, enter, calls } = await launch(t, '/', { viewport: { width: 320, height: 568 }, hasTouch: true });
+  await enter('#hero-search-input', 'example.com');
+  const back = button('Back to workspace');
+  await back.waitFor();
+  const header = page.locator('.orbit-remote-header');
+  assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await button('Summarize with Turbo AI').click();
+  await page.locator('.or-kind-digest').waitFor();
+  assert.match(await page.locator('.or-kind-digest').innerText(), /the atmosphere/);
+  await button('Resume browser').click();
+  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-reader').waitFor();
+  const beforeResume = calls.length;
+  await back.click();
+  await page.waitForFunction(() => document.activeElement?.hasAttribute('data-resume-browser'));
+  assert.ok(await page.locator('.or-kind-digest').isVisible());
+  await button('Resume browser').click();
+  await page.locator('.orbit-remote-reader').waitFor();
+  assert.equal(calls.length, beforeResume, 'resuming Reader should reuse the loaded page');
+});
+
+test('a failed panel download leaves the workspace and open editor usable', async t => {
+  const { page, button } = await launch(t);
+  await button('New note').click();
+  await page.locator('#note-title').fill('Before going offline');
+  await button('Create note').click();
+  const editor = page.getByRole('textbox', { name: 'Note text' });
+  await editor.fill('Keep my text');
+  await page.route('**/App.jsx*', route => route.abort('failed'));
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('orbit:show-dashboard')));
+  await page.locator('.toast-message').filter({ hasText: /Could not load the browser tools/ }).waitFor();
+  assert.equal(await editor.inputValue(), 'Keep my text');
+  assert.ok(await editor.isVisible());
+  assert.equal(new URL(page.url()).hash, '');
+  await editor.fill('I can still write');
+  await page.locator('[data-note-tags]').click();
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.answer-notes.v1'))[0].text), 'I can still write');
+});
+
+test('a failed AI download has a working way back to the workspace', async t => {
+  const { page, button } = await launch(t);
+  await page.route('**/AgentDashboard.jsx*', route => route.abort('failed'));
+  await page.locator('#open-turbo-ai').click();
+  await page.getByRole('alert').filter({ hasText: /Turbo AI couldn’t load/ }).waitFor();
+  await button('Back to workspace').click();
+  await page.locator('#command-input').fill('12 + 5');
+  await page.locator('#command-input-suggestions').getByText('17', { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).hash, '');
+});
+
+test('a delayed browser tools download cannot reopen the dashboard after Back', async t => {
+  const { page } = await launch(t);
+  let resume;
+  const hold = new Promise(resolve => { resume = resolve; });
+  await page.route('**/App.jsx*', async route => { await hold; await route.continue(); });
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('orbit:ask-dashboard', { detail: 'What is 3 + 4?' })));
+  await page.waitForURL(/#orbit-dashboard/);
+  await page.goBack();
+  await page.locator('#command-input').waitFor();
+  const loaded = page.waitForResponse('**/App.jsx*');
+  resume();
+  await loaded;
+  await page.locator('.orbit-divider').waitFor({ state: 'attached' });
+  assert.ok(await page.locator('#command-input').isVisible());
+  assert.equal(await page.locator('.orbit-agent-turn').count(), 0);
+});
+
+test('failed deletion leaves saved chats and Reader highlights visible with an error', async t => {
+  const { page, button, enter } = await launch(t, '/#orbit-dashboard', { init: () => {
+    localStorage.setItem('orbit.agent-workspace.v1', JSON.stringify({
+      turns: [{ id: 'saved', question: 'What is a prism?', result: { kind: 'digest', text: 'A transparent optical element.', sources: [] } }],
+    }));
+    const original = Storage.prototype.setItem;
+    window.denyKey = '';
+    Storage.prototype.setItem = function (key, value) {
+      if (key === window.denyKey) throw new DOMException('Storage is full', 'QuotaExceededError');
+      original.call(this, key, value);
+    };
+  } });
+  const deny = key => page.evaluate(key => { window.denyKey = key; }, key);
+  const clear = async () => {
+    await button('Clear chat').click();
+    await page.locator('.orbit-agent-confirm').getByRole('button', { name: 'Clear chat' }).click();
+  };
+  await deny('orbit.agent-workspace.v1');
+  await clear();
+  await page.getByText(/Could not clear the saved chat/).waitFor();
+  assert.equal(await page.locator('.orbit-agent-turn').count(), 1);
+  await deny('');
+  await clear();
+  await page.locator('.orbit-agent-turn').waitFor({ state: 'detached' });
+
+  await button('Workspaces').click();
+  await enter('#command-input', 'example.com');
+  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-excerpt').first().evaluate(node => getSelection().selectAllChildren(node));
+  await button('Highlight selected text').click();
+  await page.locator('.orbit-reader-highlights summary').click();
+  await deny('orbit.reader-highlights.v1');
+  await page.locator('.orbit-highlight-remove').click();
+  await page.getByText(/Could not remove this highlight/).waitFor();
+  assert.equal(await page.locator('.orbit-highlight-quote').count(), 1);
+  await deny('');
+  await page.locator('.orbit-highlight-remove').click();
+  await page.getByText('Highlight removed.').waitFor();
+  await button('Close browser').click();
+
+  await page.goto(origin + '/#turbo-ai');
+  await enter('#turbo-input', 'What is 21 × 2?');
+  await page.locator('.turbo-message[data-role=assistant]').waitFor();
+  const remove = async () => {
+    await page.locator('.turbo-thread-delete').first().click();
+    await page.locator('.turbo-confirm').getByRole('button', { name: 'Delete chat' }).click();
+  };
+  await deny('orbit.turbo.conversations.v1');
+  await remove();
+  await page.getByText(/Could not delete this chat/).waitFor();
+  assert.equal(await page.locator('.turbo-thread-delete').count(), 1);
+  assert.equal(await page.locator('.turbo-message[data-role=assistant]').count(), 1);
+  await deny('');
+  await remove();
+  await page.locator('.turbo-thread-delete').waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.turbo.conversations.v1')).threads.length), 0);
+});
+
+test('a disconnected reply restores the draft and stays out of conversation and provider history', async t => {
+  const { page, enter, button } = await launch(t, '/#turbo-ai', { init: mockTurboCloud });
+  await page.locator('.turbo-provider').waitFor({ state: 'visible' });
+  await page.locator('#turbo-provider-select').selectOption('groq');
+  await page.locator('#turbo-access').click();
+  await page.locator('#turbo-access-code').fill('local-test-access-code-123456');
+  await button('Use access code').click();
+  await page.evaluate(() => { window.__turboDisconnect = true; });
+  const prompt = 'Explain ocean tides briefly.';
+  await enter('#turbo-input', prompt);
+  await page.locator('.toast-message').filter({ hasText: /reply was interrupted/ }).waitFor();
+  assert.equal(await page.locator('#turbo-input').inputValue(), prompt);
+  assert.equal(await page.locator('.turbo-message').count(), 0);
+  assert.doesNotMatch(await page.evaluate(() => localStorage.getItem('orbit.turbo.conversations.v1') || ''), /Partial chunk|ocean tides/);
+  await page.evaluate(() => { window.__turboSlow = false; });
+  await page.locator('#turbo-input').press('Enter');
+  await page.getByText('Second reply.', { exact: true }).waitFor();
+  const posts = await page.evaluate(() => window.__turboCalls.filter(call => call.method === 'POST'));
+  assert.equal(posts[0].body.messages.length, 1);
+  assert.equal(posts[0].body.messages[0].role, 'user');
+  assert.ok(posts[0].body.messages[0].content.startsWith(prompt));
+  assert.deepEqual(posts[1].body.messages, posts[0].body.messages);
+});
+
+test('Standard checks graphics before download and keeps the draft when switching to Lite', async t => {
+  const requests = [];
+  const { page, button } = await launch(t, '/#turbo-ai', {
+    viewport: { width: 390, height: 712 }, requests,
+    init: () => {
+      Object.defineProperty(navigator, 'gpu', { value: {
+        requestAdapter: async () => window.__softwareGPU
+          ? { info: { isFallbackAdapter: true }, features: new Set() } : null,
+      } });
+    },
+  });
+  const models = page.locator('#turbo-model-select');
+  const prompt = 'Write a haiku about rain';
+  await page.locator('#turbo-input').fill(prompt);
+  await models.selectOption('gpu');
+  await page.locator('#turbo-model-status').filter({ hasText: /WebGPU is unavailable.*Lite/ }).waitFor();
+  assert.equal(await button('Download model').count(), 0);
+  await page.evaluate(() => { window.__softwareGPU = true; });
+  await button('Check WebGPU').click();
+  await page.locator('.turbo-model-subtitle').filter({ hasText: /Software WebGPU.*Lite/ }).waitFor();
+  await button('Download model').waitFor();
+  assert.equal(requests.some(url => /turbo-ai\.worker|huggingface\.co/.test(url)), false);
+  await models.selectOption('lite');
+  assert.doesNotMatch(await page.locator('#turbo-model-status').innerText(), /WebGPU/);
+  assert.equal(await page.locator('#turbo-input').inputValue(), prompt);
+});
+
+test('a stalled Standard worker times out, leaves no partial history and offers Lite with the prompt intact', async t => {
+  const { page, button, enter } = await launch(t, '/#turbo-ai', { init: () => {
+    Object.defineProperty(navigator, 'gpu', { value: {
+      requestAdapter: async () => ({ info: { isFallbackAdapter: false }, features: new Set() }),
+    } });
+    const OriginalWorker = window.Worker;
+    window.Worker = class extends EventTarget {
+      constructor(url, options) {
+        super();
+        if (options?.name !== 'orbit-turbo-ai') return new OriginalWorker(url, options);
+      }
+      postMessage({ id, kind }) {
+        const data = kind === 'load' ? { id, kind: 'done', payload: { modelId: 'test-standard' } }
+          : { id, kind: 'chunk', payload: 'Interrupted response' };
+        queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', { data })));
+      }
+      terminate() { window.__modelTerminated = true; }
+    };
+  } });
+  const select = page.locator('#turbo-model-select');
+  await page.clock.install();
+  await select.selectOption('gpu');
+  await button('Download model').click();
+  await button('Unload model').waitFor();
+  const prompt = 'Write a haiku about rain';
+  await enter('#turbo-input', prompt);
+  await page.locator('#turbo-stream').filter({ hasText: 'Interrupted response' }).waitFor();
+  await page.clock.fastForward(121000);
+  await page.locator('#turbo-model-status').filter({ hasText: /stopped responding.*Lite/ }).waitFor();
+  assert.ok(await page.evaluate(() => window.__modelTerminated));
+  assert.equal(await page.locator('.turbo-message').count(), 0);
+  assert.doesNotMatch(await page.evaluate(() => localStorage.getItem('orbit.turbo.conversations.v1') || ''), /Interrupted response/);
+  await select.selectOption('lite');
+  assert.equal(await page.locator('#turbo-input').inputValue(), prompt);
+});
+
+for (const dashboard of [true, false]) {
+  test((dashboard ? 'dashboard' : 'standalone') + ' chat deletion survives edits and blur in a second window', async t => {
+    const path = dashboard ? '/#orbit-dashboard' : '/#turbo-ai';
+    const key = dashboard ? 'orbit.agent-workspace.v1' : 'orbit.turbo.conversations.v1';
+    const selector = dashboard ? '#orbit-dashboard-query' : '#turbo-input';
+    const messages = dashboard ? '.orbit-agent-turn[data-turn]' : '.turbo-message[data-role=assistant]';
+    const { page, button, enter } = await launch(t, path);
+    await enter(selector, 'What is 21 × 2?');
+    await page.locator(messages).waitFor();
+    const other = await page.context().newPage();
+    other.setDefaultTimeout(6000);
+    await other.goto(origin + path);
+    await other.locator(messages).waitFor();
+    const editor = other.locator(selector);
+    await editor.fill('Unsent question in the second window');
+    if (dashboard) {
+      await button('Clear chat').click();
+      await page.locator('.orbit-agent-confirm').getByRole('button', { name: 'Clear chat' }).click();
+    } else {
+      await page.locator('.turbo-thread-delete').click();
+      await page.locator('.turbo-confirm').getByRole('button', { name: 'Delete chat' }).click();
+    }
+    await page.locator(messages).waitFor({ state: 'detached' });
+    await other.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await other.locator(messages).waitFor({ state: 'detached' });
+    assert.equal(await editor.inputValue(), 'Unsent question in the second window');
+    await editor.fill('What is 19 × 3?');
+    await editor.press('Enter');
+    await other.locator(messages).waitFor();
+    if (!dashboard) await other.locator('#turbo-new').click();
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    const stored = await page.evaluate(key => localStorage.getItem(key), key);
+    assert.doesNotMatch(stored, /21 × 2/);
+    assert.match(stored, /19 × 3/);
+    await page.reload();
+    const saved = page.locator(dashboard ? messages : '.turbo-thread-delete');
+    await saved.waitFor();
+    assert.equal(await saved.count(), 1);
+  });
+}
+
+test('deleting an online chat elsewhere cancels its pending reply and keeps the unsent prompt', async t => {
+  const { page, button, enter } = await launch(t, '/#turbo-ai', { init: mockTurboCloud });
+  await page.locator('.turbo-provider').waitFor();
+  await page.locator('#turbo-provider-select').selectOption('groq');
+  await page.locator('#turbo-access').click();
+  await page.locator('#turbo-access-code').fill('local-test-access-code-123456');
+  await button('Use access code').click();
+  await page.evaluate(() => { window.__turboSlow = false; });
+  await enter('#turbo-input', 'Describe the height of ocean tides.');
+  await page.getByText('Second reply.', { exact: true }).waitFor();
+  const other = await page.context().newPage();
+  await other.addInitScript(mockTurboCloud);
+  await other.goto(origin + '/#turbo-ai');
+  await other.locator('.turbo-thread-delete').waitFor({ timeout: 6000 });
+  await page.evaluate(() => { window.__turboSlow = true; });
+  const prompt = 'What changes during a storm?';
+  await enter('#turbo-input', prompt);
+  await page.locator('#turbo-stream').filter({ hasText: 'Partial chunk.' }).waitFor();
+  await other.locator('.turbo-thread-delete').click();
+  await other.locator('.turbo-confirm').getByRole('button', { name: 'Delete chat' }).click();
+  await page.waitForFunction(() => !document.querySelector('#turbo-new').disabled);
+  assert.equal(await page.locator('#turbo-input').inputValue(), prompt);
+  assert.equal(await page.locator('.turbo-message').count(), 0);
+  await page.evaluate(() => { window.__turboSlow = false; });
+  await page.locator('#turbo-input').press('Enter');
+  await page.getByText('Second reply.', { exact: true }).waitFor();
+  const last = await page.evaluate(() => window.__turboCalls.filter(call => call.method === 'POST').at(-1).body);
+  assert.deepEqual(last.messages, [{ role: 'user', content: prompt }]);
+  assert.doesNotMatch(await page.evaluate(() => localStorage.getItem('orbit.turbo.conversations.v1')), /ocean tides|Partial chunk/);
+});
+
+test('reload during regeneration preserves the previous complete chat', async t => {
+  const { page, button, enter } = await launch(t, '/#turbo-ai', { init: mockTurboCloud });
+  await page.locator('.turbo-provider').waitFor();
+  await page.locator('#turbo-provider-select').selectOption('groq');
+  await page.locator('#turbo-access').click();
+  await page.locator('#turbo-access-code').fill('local-test-access-code-123456');
+  await button('Use access code').click();
+  await page.evaluate(() => { window.__turboSlow = false; });
+  await enter('#turbo-input', 'Explain ocean tides.');
+  await page.getByText('Second reply.', { exact: true }).waitFor();
+  await page.evaluate(() => { window.__turboSlow = true; });
+  await page.locator('[data-reply="regenerate"]').click();
+  await page.locator('#turbo-stream').filter({ hasText: 'Partial chunk.' }).waitFor();
+  await page.reload();
+  await page.getByText('Second reply.', { exact: true }).waitFor();
+  assert.equal(await page.locator('.turbo-message').count(), 2);
+  assert.equal(await page.locator('#turbo-stream').count(), 0);
+});
+
+test('short screens show the reply above the composer and let users expand model settings', async t => {
+  const { page, enter, button } = await launch(t, '/#turbo-ai', {
+    viewport: { width: 568, height: 320 }, isMobile: true, hasTouch: true,
+  });
+  const setup = button('Model and reply settings');
+  const scroll = page.locator('.turbo-scroll');
+  const answer = page.locator('.turbo-message[data-role=assistant] p').first();
+  const input = page.locator('#turbo-input');
+  const models = page.locator('#turbo-model-select');
+  for (const [width, height] of [[568, 320], [390, 370], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await enter('#turbo-input', 'What is 21 × 2?');
+    await answer.waitFor();
+    assert.match(await answer.innerText(), /42/);
+    const result = page.locator('.turbo-message[data-role=assistant]').last().locator('p').first();
+    await page.waitForFunction(() => {
+      const pane = document.querySelector('.turbo-scroll').getBoundingClientRect();
+      const text = [...document.querySelectorAll('.turbo-message[data-role=assistant]')].at(-1)?.querySelector('p')?.getBoundingClientRect();
+      return text && text.top >= pane.top && text.top + 20 <= pane.bottom;
+    });
+    assert.match(await result.innerText(), /42/);
+    assert.ok((await scroll.boundingBox()).height >= 66);
+    assert.ok((await input.boundingBox()).y + (await input.boundingBox()).height <= height);
+    assert.equal(await setup.getAttribute('aria-expanded'), 'false');
+    assert.equal(await models.isVisible(), false);
+    await setup.click();
+    assert.equal(await setup.getAttribute('aria-expanded'), 'true');
+    await models.focus();
+    await page.keyboard.press('Escape');
+    assert.equal(await setup.getAttribute('aria-expanded'), 'false');
+    assert.ok(await setup.evaluate(node => node === document.activeElement));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await models.waitFor();
+  assert.equal(await setup.isVisible(), false);
+  const copy = page.locator('.or-answer-actions [data-reply=copy]').last();
+  assert.ok((await copy.boundingBox()).height >= 32, 'standalone actions need their shared touch styles before the dashboard opens');
+});
+
+test('bookmarks reject token links, preserve other windows and keep edits visible on failure', async t => {
+  const { page, button } = await launch(t);
+  const other = await page.context().newPage();
+  other.setDefaultTimeout(6000);
+  await other.goto(origin);
+  await other.locator('.shell').waitFor();
+  const names = () => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.links') || '[]').map(row => row.title));
+  const add = async (target, title, url) => {
+    await target.locator('#add-link').click();
+    await target.locator('#link-url').fill(url);
+    await target.locator('#link-title').fill(title);
+    await target.locator('#link-form button[type=submit]').click();
+  };
+  await add(page, 'Private URL', 'example.com/?access%5Ftoken=ExampleDummy');
+  await page.locator('#link-error').filter({ hasText: /remove passwords, tokens/ }).waitFor();
+  assert.doesNotMatch(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])), /ExampleDummy/);
+  await page.locator('#link-url').fill('https://example.org/garden');
+  await page.locator('#link-title').fill('Garden');
+  await button('Save link').click();
+  await add(other, 'Reading list', 'https://example.org/library');
+  assert.deepEqual(await names(), ['Garden', 'Reading list']);
+  await page.reload();
+  await page.locator('#command-input').fill('is:bookmark reading list');
+  await page.getByRole('option', { name: /Reading list/ }).first().click();
+  await page.locator('#edit-link').click();
+  await other.locator('#edit-link').click();
+  await page.locator('#link-title').fill('Library');
+  await button('Save link').click();
+  await other.locator('#link-title').fill('Discarded version');
+  await other.locator('#link-form button[type=submit]').click();
+  await other.locator('#link-error').filter({ hasText: /Another tab changed/ }).waitFor();
+  assert.equal(await other.locator('#link-title').inputValue(), 'Discarded version');
+  await other.keyboard.press('Escape');
+  await other.locator('#remove-link').click();
+  await other.locator('#confirm-remove-link').click();
+  await other.getByText(/Another tab changed/, { exact: false }).filter({ visible: true }).waitFor();
+  assert.deepEqual(await names(), ['Garden', 'Library']);
+  await page.evaluate(() => {
+    const put = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'orbit.links') throw new DOMException('Full', 'QuotaExceededError');
+      return put.call(this, key, value);
+    };
+    window.allowBookmarks = () => { Storage.prototype.setItem = put; };
+  });
+  await add(page, 'Map', 'example.org/map');
+  await page.locator('#link-error').filter({ hasText: /Check site storage/ }).waitFor();
+  assert.equal(await page.locator('#link-title').inputValue(), 'Map');
+  assert.deepEqual(await names(), ['Garden', 'Library']);
+  await page.evaluate(() => window.allowBookmarks());
+  await button('Save link').click();
+  assert.deepEqual(await names(), ['Garden', 'Library', 'Map']);
+  await page.locator('#remove-link').click();
+  await page.locator('#confirm-remove-link').click();
+  assert.deepEqual(await names(), ['Garden', 'Library']);
 });

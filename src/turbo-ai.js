@@ -65,9 +65,29 @@ export function registerTurboOffline() {
   return registeringOffline;
 }
 
-/** Check what the browser still has on disk without fetching anything. */
+// Check Standard only when selected. A stalled driver must not prevent the
+// user from inspecting or removing their files, even with no network.
+async function probeGraphics() {
+  let timer;
+  try {
+    const adapter = await Promise.race([
+      globalThis.navigator?.gpu?.requestAdapter?.({ powerPreference: 'high-performance' }),
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), 3000); }),
+    ]);
+    if (!adapter) return { graphics: 'unavailable' };
+    const software = adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter;
+    return { graphics: software ? 'software' : 'available', variant: turboVariant(adapter) };
+  } catch {
+    return { graphics: 'unavailable' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Check compatibility and the local files without fetching anything. */
 export async function getTurboOfflineStatus() {
-  const status = { supported: offlineSupported(), shellReady: false, workerCached: false, modelCached: false, modelPartial: false, ready: false };
+  const { graphics, variant } = await probeGraphics();
+  const status = { graphics, supported: offlineSupported(), shellReady: false, workerCached: false, modelCached: false, modelPartial: false, ready: false };
   if (!status.supported) return status;
   try {
     await preparingOfflineWorker;
@@ -87,10 +107,7 @@ export async function getTurboOfflineStatus() {
       const paths = new Set((await (await caches.open(cacheName)).keys()).map(request => new URL(request.url).pathname));
       status.shellReady = paths.has('/index.html') && metadata.assets.every(path => paths.has(path));
     }
-    if (status.workerCached && navigator.gpu) {
-      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-      if (adapter) status.modelCached = await hasTurboModelFiles(turboVariant(adapter));
-    }
+    if (variant && status.workerCached) status.modelCached = await hasTurboModelFiles(variant);
     if (status.modelCached) status.modelPartial = false;
     status.ready = status.shellReady && status.workerCached && status.modelCached;
   } catch {
@@ -99,14 +116,22 @@ export async function getTurboOfflineStatus() {
   return status;
 }
 
-/** Delete the saved Standard model files from this browser. */
-export async function removeTurboAiModel() {
+// A single model can span several caches. Attempt each deletion and check
+// for remaining files before reporting success, even if one delete succeeded.
+export async function removeModelCaches(names) {
   if (!globalThis.caches) return false;
-  let removed = false;
-  for (const name of TURBO_AI_MODEL_CACHES) {
-    try { if (await caches.delete(name)) removed = true; } catch { /* Try the remaining caches. */ }
+  const results = await Promise.allSettled(names.map(async name => caches.delete(name)));
+  const failure = new TurboAIError('storage', 'Could not remove all model files. Check browser storage and try again.');
+  if (results.some(result => result.status === 'rejected')) throw failure;
+  const remaining = new Set(await caches.keys());
+  for (const name of names) {
+    if (remaining.has(name) && (await (await caches.open(name)).keys()).length) throw failure;
   }
-  return removed;
+  return results.some(result => result.value === true);
+}
+
+export function removeTurboAiModel() {
+  return removeModelCaches(TURBO_AI_MODEL_CACHES);
 }
 
 async function keepOfflineWorker() {
@@ -198,7 +223,7 @@ export function createTurboAI({ onProgress } = {}) {
     if (job.kind === 'load') {
       refreshTimeout(job, LOAD_TIMEOUT, new TurboAIError('timeout', 'The model took too long to load. Check your connection and try again.'));
     } else {
-      refreshTimeout(job, STREAM_TIMEOUT, new TurboAIError('timeout', 'The model stopped responding. Turn it on again to retry.'));
+      refreshTimeout(job, STREAM_TIMEOUT, new TurboAIError('timeout', 'Standard stopped responding. Retry or choose Lite to use the CPU.'));
     }
   }
 
@@ -245,7 +270,7 @@ export function createTurboAI({ onProgress } = {}) {
       throw new TurboAIError('secure-context', 'TurboAgents needs an HTTPS or localhost page.');
     }
     if (!globalThis.navigator?.gpu?.requestAdapter) {
-      throw new TurboAIError('webgpu', 'This browser does not expose WebGPU. Try a current browser with graphics acceleration enabled.');
+      throw new TurboAIError('webgpu', 'WebGPU is unavailable. Choose Lite to use the CPU.');
     }
     if (typeof Worker !== 'function') {
       throw new TurboAIError('worker', 'This browser cannot start the background worker TurboAgents needs.');

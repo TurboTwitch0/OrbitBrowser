@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
     <meta name="theme-color" content="#0d0e16">
     <link rel="icon" href="/orbit.svg" type="image/svg+xml">
     <link rel="preload" as="font" type="font/woff2" href="/node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2" crossorigin>
@@ -17,7 +17,14 @@
     <title>Orbit Browser</title>
   </head>
   <body>
-    <div id="orbit-root"></div>
+    <div id="orbit-root">
+      <div class="orbit-split" data-dock="false">
+        <div class="orbit-split-primary">
+          <div id="orbit-panels"></div>
+          <div class="orbit-legacy" id="app"></div>
+        </div>
+      </div>
+    </div>
     <div id="toast" class="toast" hidden>
       <span class="toast-icon" aria-hidden="true"></span>
       <span class="toast-message" role="status" aria-live="polite"></span>

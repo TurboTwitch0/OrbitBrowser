@@ -12,7 +12,7 @@
   --turbo-ease: cubic-bezier(.22, 1, .36, 1);
   position: relative;
   isolation: isolate;
-  container-type: inline-size;
+  container: turbo / size;
   display: grid;
   grid-template-columns: clamp(165px, 21cqw, 236px) minmax(0, 1fr);
   min-width: 0;
@@ -1252,3 +1252,52 @@
 .turbo-md-table-wrap th, .turbo-md-table-wrap td { padding: 7px 10px; text-align: left; border-bottom: 1px solid rgba(255,255,255,.08); vertical-align: top; }
 .turbo-md-table-wrap th { background: rgba(255,255,255,.05); font-weight: 600; color: #fff3e6; white-space: nowrap; }
 .turbo-md-table-wrap tr:last-child td { border-bottom: 0; }
+
+/* A keyboard, a split pane or landscape rotation can leave only a few
+   hundred pixels for the chat. Keep model settings reachable on demand. */
+#turbo-setup { display: none; }
+@container turbo (max-height: 446px) {
+  .turbo-top { min-height: 46px; padding-block: 4px; }
+  .turbo-bottom { min-width: 0; padding-block: 4px; }
+  #turbo-setup {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 34px;
+    margin-bottom: 4px;
+    padding: 4px 10px;
+    border: 1px solid var(--turbo-border);
+    border-radius: 9px;
+    background: #282338;
+    color: var(--turbo-ink);
+    font-size: 12px;
+    font-weight: 530;
+    text-align: left;
+    white-space: nowrap;
+  }
+  #turbo-setup svg { flex: none; color: #e0c3ea; }
+  #turbo-setup .turbo-setup-summary {
+    margin-left: auto;
+    overflow: hidden;
+    color: #d7c5e2;
+    font-weight: 440;
+    text-overflow: ellipsis;
+  }
+  #turbo-setup[aria-expanded="false"] + #turbo-options { display: none; }
+  #turbo-setup[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+  #turbo-options {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    max-height: clamp(60px, 100cqh - 164px, 244px);
+    scrollbar-width: thin;
+  }
+  .turbo-model { padding: 4px 6px; gap: 3px 7px; margin-bottom: 3px; }
+  .turbo-model .turbo-model-copy { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; }
+  .turbo-model .turbo-model-subtitle { flex: 1 1 160px; }
+  .turbo-messages { padding-block: 4px; }
+  .turbo-message-content { padding-block: 7px; }
+  .turbo-compose { padding: 4px; }
+  .turbo-compose textarea { max-height: clamp(39px, 20cqh, 68px); font-size: 16px; }
+  .turbo-caption { margin-top: 4px; }
+}
