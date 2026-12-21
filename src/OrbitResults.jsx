@@ -411,6 +411,7 @@ function Answer({ result, sources, onOpenSource }) {
         : result.points?.length ? <p>{point(result.points[0], 0)}</p> : !result.caveat && !result.table && <FormattedText text={withoutLeadingHeading(result)} />}
       {result.table && <ResultTable table={result.table} />}
       {result.caveat && <p className="or-credit">{result.caveat}</p>}
+      {result.confidence?.note && <p className="or-confidence" data-level={result.confidence.level}>{result.confidence.note}</p>}
     </section>
     <Sources sources={sources} onOpenSource={onOpenSource} />
   </>;

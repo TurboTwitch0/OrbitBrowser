@@ -36,6 +36,24 @@ export function clarificationFor(question, { previous, pageScope, source } = {})
     return make('I didn’t understand that. Try a full question, such as “What is photosynthesis?” or “Explain gravity simply”.');
   }
   const hasPrevious = Boolean(previous?.result);
+  if (!hasPrevious && /^convert(?:\s+(?:it|that|this))?[?.!]*$/i.test(text)) {
+    return make('What value and unit should I convert? For example “Convert 5 km to miles”.');
+  }
+  if (!hasPrevious && /^(?:what about|how about) the (?:other|first|second|third|last) (?:one|option|source|article)[?.!]*$/i.test(text)) {
+    return make('Which options or topics are you comparing? Name at least two, for example “Compare Earth and Mars”.');
+  }
+  if (!hasPrevious && /^which (?:one|option|choice) is (?:better|best|cheaper|faster)[?.!]*$/i.test(text)) {
+    return make('Which options are you comparing, and what matters most? List them and I can help you weigh them.');
+  }
+  if (!hasPrevious && /^explain (?:the )?(?:first|second|third|last) (?:one|source|article|option)[?.!]*$/i.test(text)) {
+    return make('Which list or topic should I use? Name the source or ask a full question first.');
+  }
+  if (!hasPrevious && /^(?:do|try|run) (?:that|it|this)[?.!]*$/i.test(text)) {
+    return make('What should I do? Tell me the task, such as “Summarize this text” or “Solve 2x + 3 = 11”.');
+  }
+  if (!hasPrevious && /^how (?:much|many)[?.!]*$/i.test(text)) {
+    return make('How much or how many of what? Give me the item and any numbers you already have.');
+  }
   for (const [pattern, answer] of rules) {
     if (pageScope || source) {
       if (!/summari[sz]e/.test(pattern.source)) continue;

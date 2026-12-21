@@ -1544,6 +1544,26 @@ export function mountTurbo(root, {
     } finally {
       clearTimeout(timeout);
     }
+    // Online providers can fail without warning. If a local model is ready,
+    // answer with it instead of losing the user's question. The fallback keeps
+    // the same history and never sends private text to a network.
+    if (failure && failure.name !== 'AbortError' && mode !== LOCAL && !item.private &&
+      modelStatus === 'ready' && engine?.modelId) {
+      try {
+        request.text = '';
+        reply = '';
+        const remembered = assistantMemoryPrompt(directed);
+        const question = remembered ? `${directed}\n\n${remembered}` : directed;
+        const context = buildLocalContext(history, question, modelKind === 'lite'
+          ? { maxBytes: 2100, maxMessages: 7 } : { maxBytes: 2400, maxMessages: 9 });
+        context.unshift({ role: 'system', content: agentSystemPrompt(item.agent) });
+        reply = await engine.stream(context, { signal, onChunk });
+        failure = undefined;
+        notify('Online AI failed. The on-device model answered instead.', 'info');
+      } catch (fallbackError) {
+        failure = fallbackError;
+      }
+    }
     if (disposed) return;
     if (request.superseded || (item.private && privateThread !== item)) {
       pending = null;

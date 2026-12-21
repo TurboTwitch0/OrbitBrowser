@@ -329,5 +329,95 @@ const hygiene = [
 ];
 rows(hygiene, 'hygiene', 'hygiene');
 
+
+// ---------------------------------------------------------------- v5 intelligence expansion (56)
+// These cases target the next layer: evidence confidence, richer references,
+// genuinely ambiguous follow-ups, compound requests, casual abbreviations,
+// math checks and honest fallbacks. They were written before the v5 changes.
+
+const confidence = [
+  ['What is photosynthesis?', r => r.confidence?.level && /Confidence:/i.test(r.text)],
+  ['How many moons does Earth have?', r => r.confidence?.level && /one natural satellite|the Moon/i.test(r.text)],
+  ['How much caffeine is in a cup of coffee?', r => /disagree|differ/i.test(r.text) && ['low', 'medium'].includes(r.confidence?.level)],
+  ['What is the capital of France?', r => /Paris/i.test(r.text) && /Confidence:/i.test(r.text)],
+  ['How tall is the Eiffel Tower?', r => /330/.test(r.text) && r.confidence?.level],
+  ['Does Mars have three moons?', r => /two moons|not three/i.test(r.text) && r.verified === 'no' && r.confidence?.level],
+  ['What is the melting point of iron?', r => /1,538/.test(r.text) && /Confidence:/i.test(r.text)],
+  ['What causes the water cycle?', r => /evaporation|water/i.test(r.text) && r.confidence?.reasons?.length],
+  ['What is the population of Earth?', r => /8 billion/i.test(r.text) && r.confidence?.level],
+  ['What is the population of Atlantis?', r => (r.kind === 'unavailable' || r.confidence?.level === 'low') && !/population (?:is|of) [\d,]{4,}/i.test(r.text)],
+];
+rows(confidence, 'confidence', 'confidence');
+
+const context = [
+  [['What is Earth?'], 'what about Jupiter?', r => /Jupiter/i.test(r.text)],
+  [['Compare Earth and Mars.'], 'what does the other one say?', r => /Mars|Earth/i.test(r.text) && r.kind !== 'unavailable'],
+  [['Compare Earth and Mars.'], 'and the first one?', r => /Earth/i.test(r.text) && r.kind !== 'unavailable'],
+  [['What is Earth?'], 'compare it with the Moon', r => /Earth[\s\S]*Moon|Moon[\s\S]*Earth/i.test(r.text)],
+  [['Why is the sky blue?'], 'why is that true?', r => /scatter|Rayleigh/i.test(r.text)],
+  [['What is Mars?'], 'what is its temperature?', r => /-63|63 degrees/i.test(r.text)],
+  [['What is France?'], 'what is its capital?', r => /Paris/i.test(r.text)],
+  [['What is the Eiffel Tower?'], 'and how tall is that?', r => /330/.test(r.text)],
+  [['What is photosynthesis?'], 'explain that to a 10 year old', r => /plants|sunlight|food/i.test(r.text)],
+  [['What is Earth?'], 'is it bigger than Mars?', r => /Earth|larger|bigger|Jupiter/i.test(r.text)],
+  [['What is Earth?'], 'what is the second source?', r => /source|citation|Earth/i.test(r.text) && r.kind !== 'unavailable'],
+  [['What is a black hole?'], 'why does that happen?', r => /gravity|escape|event horizon/i.test(r.text)],
+];
+context.forEach(([turns, question, pattern], i) => cases.push({
+  id: `context-v5-${i + 1}`, category: 'context-v5', turns, question,
+  check: typeof pattern === 'function' ? pattern : R(pattern),
+}));
+
+const ambiguity = [
+  ['convert it', /what|value|unit|convert/i],
+  ['what about the other one?', /which|option|two|other|topic/i],
+  ['which one is better?', /options|criteria|which|compare/i],
+  ['explain the second one', /which|second|topic|source/i],
+  ['do that', /what|which|task|ask/i],
+  ['how much?', /how much|what|quantity|amount/i],
+];
+rows(ambiguity, 'ambiguity-v5', 'ambiguous');
+
+const multipart = [
+  ['research photosynthesis and then quiz me on it', r => r.coordinator?.steps?.length >= 2 && r.study?.questions?.length >= 2],
+  ['look up photosynthesis, then make study notes on it', r => r.coordinator?.steps?.length >= 2 && /photosynthesis/i.test(r.text)],
+  ['compare Earth and Mars and summarize the differences', r => r.coordinator?.steps?.length >= 2 && r.kind !== 'unavailable'],
+  ['research the Eiffel Tower and create a quiz about it', r => r.coordinator?.steps?.length >= 2 && r.kind !== 'unavailable'],
+  ['look up black holes, then explain the result simply', r => r.coordinator?.steps?.length >= 2 && /black hole/i.test(r.text)],
+];
+rows(multipart, 'multipart-v5', 'multipart');
+
+const casualV5 = [
+  ['btw wat is photosynthsis', /photosynthesis/i],
+  ['pls cmpare earth n mars', /Earth[\s\S]*Mars|Mars[\s\S]*Earth/i],
+  ['u know wat a black hole is?', /black hole/i],
+  ['hw tall is teh eiffel tower', /330/],
+  ['wuts the temp on mars?', /-63|63 degrees/i],
+  ['gimme 3 facts bout mars', r => (String(r.text).match(/^\s*[-*•]\s+/gm) || []).length >= 3 || r.points?.length >= 3],
+];
+rows(casualV5, 'casual-v5', 'casual-v5');
+
+const mathCheck = [
+  ['if 3 apples cost $2.40, how much do 7 apples cost?', r => /\$5\.60/.test(r.text) && /check/i.test(r.text)],
+  ['solve x^2 - 5x + 6 = 0', r => /x = 2[\s\S]*x = 3|x = 3[\s\S]*x = 2/.test(r.text) && /check/i.test(r.text)],
+  ['solve 2x + y = 7 and x - y = 2', r => /x = 3[\s\S]*y = 1/.test(r.text) && /check/i.test(r.text)],
+  ['a train travels 120 km in 2 hours. What is its average speed?', r => /60\s*km\/h/i.test(r.text) && /check/i.test(r.text)],
+  ['simple interest on $1000 at 5% for 3 years', r => /\$150/.test(r.text) && /total amount/i.test(r.text)],
+  ['what is the average of 4, 8, 15, 16, 23 and 42?', r => /\b18\b/.test(r.text) && /step/i.test(r.text)],
+];
+rows(mathCheck, 'math-v5', 'math-v5');
+
+const fallback = [
+  ['what is the current price of bitcoin?', r => /cannot|can.t|couldn.t|live|price/i.test(r.text) && !/\$\s?\d/.test(r.text)],
+  ['what is the weather in Paris right now?', r => /weather|live|current|cannot|can.t/i.test(r.text) && !/\d+\s?°/.test(r.text)],
+  ['who won the 2026 World Cup?', r => /verify|cannot|can.t|current|recent|source/i.test(r.text)],
+  ['What is quuxolotl?', r => r.kind === 'unavailable' || /couldn.t|cannot|no .*found|verify/i.test(r.text)],
+  ['latest version of Firefox', r => /current|latest|verify|cannot|can.t/i.test(r.text) && !/Firefox\s+\d+\.\d+/i.test(r.text)],
+  ['summarize this page', r => r.clarify === true],
+  ['solve', r => r.clarify === true],
+  ['asdfghjkl', r => r.clarify === true],
+];
+rows(fallback, 'fallback-v5', 'fallback-v5');
+
 export const totalQuestions = cases.length;
 export default cases;

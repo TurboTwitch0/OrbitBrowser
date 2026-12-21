@@ -98,6 +98,7 @@ export function followUps(result) {
     const choices = [{ question: 'Summarize these sources', workflow: 'summarize' }];
     if (result.pointTitles?.length >= 2) choices.push({ question: 'Put them in a comparison table', workflow: 'research' });
     choices.push({ question: 'Show your sources', workflow: 'research' });
+    if (result.confidence?.note) choices.push({ question: 'Explain the evidence', workflow: 'research' });
     if (topic && topic.length < 70) {
       choices.push({ question: 'Quiz me on ' + topic, workflow: 'study' });
       if (result.pointTitles?.length === 2 && related) {

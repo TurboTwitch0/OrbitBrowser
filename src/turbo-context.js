@@ -5,6 +5,13 @@ function messageText(message) {
 }
 
 /** Keep the current question and as many recent, complete exchanges as the local model can use. */
+function fit(text, maxBytes) {
+  if (maxBytes <= 0) return '';
+  const bytes = encoder.encode(text);
+  if (bytes.byteLength <= maxBytes) return text;
+  return new TextDecoder().decode(bytes.subarray(0, maxBytes)).replace(/\uFFFD$/, '').trimEnd();
+}
+
 export function buildLocalContext(messages, currentText, { maxBytes = 2400, maxMessages = 9 } = {}) {
   const history = Array.isArray(messages) ? messages : [];
   const context = [{ role: 'user', content: currentText }];
@@ -15,10 +22,14 @@ export function buildLocalContext(messages, currentText, { maxBytes = 2400, maxM
     const reply = messageText(answer);
     const prompt = messageText(question);
     if (answer?.role !== 'assistant' || question?.role !== 'user' || typeof reply !== 'string' || typeof prompt !== 'string' || !reply.trim() || !prompt.trim()) break;
-    const cost = encoder.encode(prompt).byteLength + encoder.encode(reply).byteLength + 40;
-    if (cost > remaining) break;
-    context.unshift({ role: 'user', content: prompt }, { role: 'assistant', content: reply });
-    remaining -= cost;
+    const promptCost = encoder.encode(prompt).byteLength + 20;
+    if (promptCost + 80 > remaining) break;
+    // Keep the latest exchange even when its answer is long. A clipped answer
+    // is more useful for a pronoun or follow-up than no history at all.
+    const clipped = fit(reply, remaining - promptCost - 24);
+    if (!clipped) break;
+    context.unshift({ role: 'user', content: prompt }, { role: 'assistant', content: clipped });
+    remaining -= promptCost + encoder.encode(clipped).byteLength + 20;
   }
   return context;
 }

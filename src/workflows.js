@@ -20,6 +20,8 @@ import { solveAdvancedMath, looksLikeMath } from './math-reason.js';
 import { codeHelpAnswer } from './code-help.js';
 import { applyAnswerStyle, applyMemoryStyle, resolveFollowupQuestion, contextualFollowUp, styleRequest } from './answer-style.js';
 import { rememberedName, memoryAnswerStyle } from './memory.js';
+import { explainConfidence } from './confidence.js';
+import { planCoordinator, runCoordinator } from './agent-coordinator.js';
 
 const localResult = (text, heading = 'Answer') => ({ kind: 'local', agent: 'general', label: 'Turbo AI', heading, text, sources: [] });
 const failure = (text, label) => ({ kind: 'unavailable', label, text, sources: [] });
@@ -395,6 +397,7 @@ async function runWorkflowCore(question, {
 // tools, and response style on top of the core multi-agent workflow.
 export async function runWorkflow(question, options = {}) {
   const { workflow = 'auto', context, previous, source, browse = 'auto', signal, pageScope,
+    semantic, answerLocal, localReady, skipCoordinator = false,
     onStep = () => {}, onPartial = () => {} } = options;
   if (typeof signal?.throwIfAborted === 'function') signal.throwIfAborted();
   const rawQuestion = typeof question === 'string' ? question : '';
@@ -423,6 +426,7 @@ export async function runWorkflow(question, options = {}) {
     }
     out = applyMemoryStyle(out, memoryAnswerStyle());
     out = applyAnswerStyle(out, rawQuestion);
+    out = explainConfidence(out);
     return out;
   };
 
@@ -448,6 +452,19 @@ export async function runWorkflow(question, options = {}) {
         return finish({ ...last, heading, repeat: true, points: [point],
           text: `You asked this just now. Here is the short version:\n\n${heading}\n\n- ${point}` }, null);
       }
+    }
+  }
+
+  // A request with two clear actions is planned and run in order. Each step
+  // uses the real workflow and the sources collected by earlier steps.
+  if (!source && !pageScope && !skipCoordinator && ['auto', 'study', 'research', 'ask', 'web'].includes(workflow)) {
+    const steps = planCoordinator(text);
+    if (steps?.length) {
+      const planned = await runCoordinator(steps, {
+        runWorkflow: (next, nextOptions = {}) => runWorkflow(next, { ...nextOptions, skipCoordinator: true }),
+        context, previous, browse, signal, semantic, answerLocal, localReady, onStep,
+      });
+      return finish(planned, freshInfo);
     }
   }
 

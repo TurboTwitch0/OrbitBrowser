@@ -2,6 +2,7 @@
 // Every sentence in a styled answer comes from the supplied source text.
 
 import { normalizeQuestion } from './language.js';
+import { fold } from './match.js';
 import { keywords } from './passages.js';
 import { digest } from './evidence.js';
 
@@ -46,6 +47,22 @@ export function resolveFollowupQuestion(question, previous) {
       return `What is ${next}?`;
     }
   }
+  const titles = (Array.isArray(previous.result.pointTitles) && previous.result.pointTitles.length
+    ? previous.result.pointTitles
+    : (previous.result.sources || []).map(source => source?.title).filter(Boolean))
+    .map(title => String(title).replace(/\s*\([^()]*\)\s*$/, '').trim()).filter(Boolean);
+  if (titles.length) {
+    const ordinal = /^(?:what about|what does|what is|which is|tell me about|and)\s+(?:the\s+)?(first|second|third|last)\s+(?:one|source|article|result)[?.!]*$/i.exec(text)
+      || /^(?:and\s+)?the (first|second|third|last) (?:one|source|article|result)[?.!]*$/i.exec(text);
+    if (ordinal) {
+      const index = { first: 0, second: 1, third: 2, last: titles.length - 1 }[ordinal[1].toLowerCase()];
+      if (titles[index]) return `What is ${titles[index]}?`;
+    }
+    if (/^(?:what does|what about|how about|tell me about)\s+the other (?:one|source|article|result)(?: say)?[?.!]*$/i.test(text)) {
+      const other = titles.find(title => !fold(title).includes(fold(topic)) && !fold(topic).includes(fold(title))) || titles[1];
+      if (other) return `What is ${other}?`;
+    }
+  }
   const about = /^(?:and\s+|so\s+|also\s+)?what about\s+(?:a\s+|an\s+|the\s+)?(.+?)[?.!]*$/i.exec(text);
   if (about && !/^(?:its|their|it|that|this)\b/i.test(about[1])) {
     return `What is ${about[1].replace(/[?.!]+$/, '')}?`;
@@ -74,7 +91,7 @@ export function styleRequest(question) {
   const text = String(question || '');
   const lower = text.toLowerCase();
   const style = {};
-  if (/\beli5\b|explain like (?:i['’]?m|i am) (?:five|5|10|ten|a kid|a child)|for a (?:10|five|5)[- ]year[- ]old|like i['’]?m (?:five|5|10)|five[- ]year[- ]old|in simple (?:words|terms)|simply put|plain english|simplify(?: that| this| it)?|explain (?:that|it|this) simply/i.test(text)) style.simple = true;
+  if (/\beli5\b|explain like (?:i['’]?m|i am) (?:five|5|10|ten|a kid|a child)|for a (?:10|five|5)[- ]year[- ]old|like i['’]?m (?:five|5|10)|five[- ]year[- ]old|in simple (?:words|terms)|simply put|plain english|simplify(?: that| this| it)?|explain (?:that|it|this) simply|explain (?:that|it|this) to (?:a )?(?:5|five|10|ten)[- ]year[- ]old/i.test(text)) style.simple = true;
   if (/\bin one sentence\b|\bone[- ]sentence\b|\baccept one sentence\b|\bsingle sentence\b|\bin one line\b/i.test(text)) style.oneSentence = true;
   if (/\b(?:be concise|briefly|short answer|keep it short|in a nutshell|concise)\b|^answer briefly\b/i.test(lower)) style.concise = true;
   const count = /\b(\d{1,2})\s+(?:bullet points?|facts?|points?|things?|items?|sentences?)\b/i.exec(text);
@@ -154,6 +171,16 @@ export function contextualFollowUp(question, previous) {
   if (!result) return null;
   if (Array.isArray(result.pointTitles) && result.pointTitles.length >= 2) return null;
   const text = String(question || '').trim();
+  if (/^(?:explain|show) (?:the )?evidence|how (?:sure|confident)|confidence|why (?:should i )?trust|can i trust/i.test(text)) {
+    const confidence = result.confidence;
+    if (!confidence?.note) return null;
+    const sources = (result.sources || []).filter(source => source?.title || source?.url);
+    const heading = 'Evidence for ' + (topicFrom(previous) || result.heading || 'this answer');
+    const lines = [confidence.note, '', ...confidence.reasons.map(reason => '- ' + reason)];
+    if (sources.length) lines.push('', 'Sources: ' + sources.map(source => source.title || source.url).join('; '));
+    return { kind: 'local', label: result.label || 'Turbo AI', agent: result.agent || 'general', private: true,
+      heading, sources, confidence, text: lines.join('\n') };
+  }
   if (/\b(?:how many more|which one has|difference between|comparison table|put them in a table)\b/i.test(text)) return null;
   if (/^how (?:many|much)\b/i.test(text)) return null;
   // These follow-ups have dedicated handlers in the core workflow.
@@ -196,7 +223,8 @@ export function contextualFollowUp(question, previous) {
     }
   }
   const terms = keywords(text);
-  if (wantsWhy) terms.push('because', 'important', 'matter', 'helps', 'allows', 'used', 'energy', 'food', 'oxygen', 'releases', 'stores', 'needs');
+  if (wantsWhy) terms.push('because', 'important', 'matter', 'helps', 'allows', 'used', 'energy', 'food', 'oxygen', 'releases', 'stores', 'needs',
+    'cause', 'causes', 'gravity', 'strong', 'escape', 'boundary', 'therefore', 'means', 'results');
   if (wantsExample) terms.push('example', 'sunflower', 'such as');
   if (/\bfall|inside|into\b/i.test(text)) terms.push('fall', 'falling', 'stretched', 'squeezed', 'spaghettification');
   if (/\b(?:biggest|largest|smallest|hottest|coldest)\b/i.test(text)) terms.push('largest', 'largest planet', 'biggest', 'smallest');
@@ -212,6 +240,12 @@ export function contextualFollowUp(question, previous) {
   // the same sentence from the cited passage when no unseen sentence matches.
   if (!hit && !wantsMore && !wantsExample) {
     hit = findSentence(sources, terms.length ? terms : keywords(topic), []);
+  }
+  // A causal follow-up such as "why does that happen?" can use the sentence
+  // that explains a mechanism, even when it has no word from the question.
+  if (!hit && wantsWhy) {
+    hit = sources.flatMap(source => sentencesOf(source.excerpt).map(sentence => ({ sentence, source })))
+      .find(item => /\b(?:because|so|causes?|due to|means|results?|therefore|allows?|makes?|gravity|strong|escape)\b/i.test(item.sentence));
   }
   if (!hit && (wantsMore || wantsExample)) {
     const generic = sources.flatMap(source => sentencesOf(source.excerpt).map(sentence => ({ sentence, source })))

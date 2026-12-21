@@ -360,6 +360,10 @@ export function chooseWorkflow(question, selected = 'auto', context) {
     if (asksWriter) return 'write';
     if (isCodeQuestion(text)) return 'code';
     if (looksLikeMath(text)) return 'math';
+    if (/\b(?:fractions?|algebra|geometry|calculus|trigonometry|probability|statistics|equations?|percentages?)\b/i.test(text)
+      && /\b(?:explain|help|understand|walk|teach|learn|what is|how do|how does)\b/i.test(text)) return 'math';
+    if (/\b(?:plan|schedule|organi[sz]e|prioriti[sz]e)\b/i.test(text)
+      && /\b(?:week|day|today|tomorrow|tasks?|session|project|study)\b/i.test(text)) return 'tabs';
   }
   if (selected === 'tabs' || selected === 'planner' || workspaceRequest(text, context)) return 'tabs';
   if (selected === 'summarize' || summaryCommand.test(text)) return 'summarize';

@@ -73,7 +73,10 @@ const responseGuidance = [
   'Avoid adult sexual content, dangerous instructions, and requests for sensitive data.',
   'Never claim to browse, access private accounts, or take actions.',
   'Answer the latest question first. Use relevant chat history for follow-ups.',
-  'Match the requested format and detail. Be kind. State uncertainty and avoid guessing.'
+  'When the user says it, that, they or the other one, use the most recent matching topic in the chat. If no topic matches, ask one short question instead of guessing.',
+  'Match the requested format and detail. Be kind. State uncertainty and avoid guessing.',
+  'Separate facts from guesses. Do not invent citations, measurements, live data or sources. If evidence is missing, say what is missing.',
+  'For math, show the main steps and check the result. For a factual claim, say how the answer can be checked.'
 ].join(' ');
 
 export function agentSystemPrompt(agent) {

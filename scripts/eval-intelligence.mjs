@@ -197,7 +197,9 @@ for (const item of cases.filter(entry => !only || only.has(entry.id))) {
       }
     }
     const pass = Boolean(await item.check(result));
-    if (verbose) console.log('\n=== ' + item.id + ' | ' + item.question + ' | pass=' + pass + '\n' + String(result?.text || '').slice(0, 900));
+    if (verbose) console.log('\n=== ' + item.id + ' | ' + item.question + ' | pass=' + pass +
+      '\n' + JSON.stringify({ kind: result?.kind, coordinator: result?.coordinator?.steps?.map(step => step.kind), confidence: result?.confidence?.level, verified: result?.verified }) +
+      '\n' + String(result?.text || '').slice(0, 900));
     results.push({ id: item.id, category: item.category, question: item.question, pass, usefulness: usefulness(result, item.question),
       ms: Math.round((performance.now() - started) * 100) / 100, kind: result?.kind || '', error });
   } catch (caught) {

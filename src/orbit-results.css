@@ -177,6 +177,9 @@
 .or-source-copy > strong { color: #f5eff6; font-weight: 570; }
 .or-source-excerpt { color: #c5bbcf; font-size: 12px; line-height: 1.5; }
 .or-credit { margin: 9px 0 0; color: #bdb2c9; font-size: 11px; line-height: 1.5; }
+.or-confidence { margin: 9px 0 0; color: #d9cddf; font-size: 11px; line-height: 1.5; }
+.or-confidence[data-level="high"] { color: #c9e6cf; }
+.or-confidence[data-level="low"] { color: #ffc6b0; }
 .or-credit a { text-decoration: underline; text-underline-offset: 2px; }
 .orbit-results .or-footnote {
   display: inline-grid;

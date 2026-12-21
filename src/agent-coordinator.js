@@ -45,6 +45,10 @@ function classify(clause) {
     const topic = topicFrom(text);
     return { kind: 'quiz', label: 'Quiz', workflow: 'study', question: 'Quiz me on ' + (topic || '{topic}'), topic };
   }
+  if (/^(?:explain|describe|clarify)\b/i.test(text)) {
+    const rest = stripTopic(text.replace(/^(?:explain|describe|clarify)\s+/i, '').replace(/^(?:the\s+)?(?:result|answer|it|that)\b/i, ''));
+    return { kind: 'explain', label: 'Explain', workflow: 'auto', question: text, topic: rest };
+  }
   if (/\bsummari[sz]e\b/i.test(text)) {
     const topic = topicFrom(text);
     const prior = /^summari[sz]e$/i.test(text) || /\bsummari[sz]e\s+(?:it|that|this|them|those|these|the\s+(?:results?|sources?|findings|answer|comparison|passages?))\b/i.test(text);
@@ -100,12 +104,31 @@ export async function runCoordinator(steps, {
         kind: 'study', agent: 'study', label: 'Study', query: subject, private: false,
         heading: (step.kind === 'quiz' ? 'Quiz: ' : 'Study guide: ') + subject,
       }, ordered.slice(0, 3));
+      if (step.kind === 'quiz') {
+        const questions = result.study?.questions || [];
+        const notes = result.study?.notes || [];
+        result = {
+          ...result,
+          heading: 'Quiz: ' + subject,
+          study: result.study,
+          text: [
+            'Quiz: ' + subject,
+            ...questions.map((item, index) => `${index + 1}. ${item.question}`),
+            'Answer key',
+            ...notes.map((note, index) => `${index + 1}. ${note.text} · ${subject}`),
+          ].join('\n\n'),
+        };
+      }
     } else if (step.kind === 'summarize' && collected.length) {
       const summary = previous?.result && previous.result.kind !== 'unavailable'
         ? await runWorkflow('Summarize those sources', { ...options, workflow: 'summarize' })
         : null;
       result = summary && summary.kind !== 'unavailable' ? summary : citationFallback(topic, collected) ||
         await runWorkflow(question, { ...options, workflow: 'summarize' });
+    } else if (step.kind === 'explain' && previous?.result && previous.result.kind !== 'unavailable' && topic) {
+      result = await runWorkflow('Explain ' + topic + ' in simple words', {
+        ...options, previous: null, workflow: 'auto', skipCoordinator: true,
+      });
     } else if (step.kind === 'compare' && step.vague) {
       const priorSources = collected.filter(source => source?.url && /^wikipedia:/.test(source.id || ''));
       asked = priorSources.length >= 2 ? 'Compare those two' : (topic ? `Compare ${topic}` : step.question);
