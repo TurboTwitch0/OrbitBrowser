@@ -304,11 +304,12 @@ export function memoryCommandAnswer(text) {
         'Everything stays on this device.\n\n' + body, sources: [], memory: { action: 'list' } };
   }
   if (command.action === 'forget') {
-    if (!memoryEnabled()) return { kind: 'local', label, agent: 'general', private: true, heading: 'Memory', sources: [],
+    if (!memoryEnabled()) return { kind: 'unavailable', label, agent: 'general', private: true, heading: 'Memory', sources: [],
       text: 'Memory is off. You can manage saved items in Memory settings.' };
     if (/^(?:everything|all|all memories|all my memories|it all|them all)$/i.test(command.query.trim())) {
       const count = listMemories().length;
-      clearMemories();
+      if (!clearMemories()) return { kind: 'unavailable', label, private: true, heading: 'Nothing deleted', sources: [],
+        text: 'This browser could not clear memory. Check site storage.' };
       return { kind: 'local', label, agent: 'general', private: true, heading: 'Memory cleared', sources: [],
         text: count ? `Cleared all ${count} saved ${count === 1 ? 'memory' : 'memories'} on this device.` : 'There were no saved memories to clear.', memory: { action: 'clear' } };
     }

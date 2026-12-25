@@ -47,7 +47,7 @@ export function freshnessAnswer(text) {
   const info = currentInfo(text);
   if (!info) return null;
   return {
-    kind: 'local', label: 'Turbo AI', agent: 'general', private: true, fresh: true, heading: 'Current information',
+    kind: 'local', label: 'Turbo AI', agent: 'general', private: true, fresh: true, limitation: true, heading: 'Current information',
     sources: [], text: messages[info.kind] || messages.current,
   };
 }

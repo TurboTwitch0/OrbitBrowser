@@ -200,9 +200,9 @@ export async function searchReferences(query, { signal } = {}) {
     if (signal?.aborted || controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
     if (!response.ok) {
       try { await response.body?.cancel(); } catch { /* No response text is exposed. */ }
-      throw new ReferenceSearchError('unavailable', response.status === 429 || response.status === 503
+      throw Object.assign(new ReferenceSearchError('unavailable', response.status === 429 || response.status === 503
         ? 'Reference search is busy. Please try again in a moment.'
-        : 'Wikipedia reference search is unavailable from this connection. Please try again later.');
+        : 'Wikipedia reference search is unavailable from this connection. Please try again later.'), { status: response.status });
     }
     if (response.url) {
       const destination = new URL(response.url);

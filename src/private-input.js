@@ -103,5 +103,6 @@ export function retainedMessages(messages) {
 
 export function retainedTurn(turn) {
   return typeof turn?.question === 'string' && typeof turn.result?.text === 'string' &&
+    turn.result.kind !== 'unavailable' && !turn.result.error && !turn.result.partial && !turn.result.coordinator?.failed &&
     !turn.result.private && !isPrivatePrompt(turn.question);
 }

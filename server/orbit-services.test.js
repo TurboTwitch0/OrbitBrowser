@@ -132,3 +132,17 @@ test('instant data accepts only one public word or the shared daily feed', async
   assert.equal(JSON.parse(response.body).definition.text, 'Meaning of starlight');
   assert.equal(lookup.mock.callCount(), 1);
 });
+
+test('source terminal events distinguish provider rate limits, partial coverage and valid empty results', async () => {
+  const limited = async () => { throw Object.assign(new Error('private provider details'), { status: 429 }); };
+  for (const [overview, lookup, expected] of [
+    [async () => [], limited, { failed: true, reason: 'rate-limit', partial: false, count: 0 }],
+    [async () => [result(1)], limited, { failed: false, reason: 'rate-limit', partial: true, count: 1 }],
+    [async () => [], async () => [], { failed: false, count: 0 }],
+  ]) {
+    const response = await run(createSourcesHandler({ overview, lookup }), { query: 'Earth', kind: 'reference' });
+    const done = JSON.parse(response.body.trim().split('\n').at(-1));
+    assert.deepEqual(done, { type: 'done', ...expected });
+    assert.doesNotMatch(response.body, /private provider details/);
+  }
+});

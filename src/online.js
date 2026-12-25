@@ -1,5 +1,6 @@
 import { publicAddress } from './state.js';
 import { normalizeQuery, searchReferences } from './turbo-search.js';
+import { referenceError, referenceIssue } from './reference-issue.js';
 
 const cache = new Map();
 
@@ -31,28 +32,28 @@ const pendingPages = new Map();
 // Share one request between the two mounts a view switch can create. A request
 // stops only after every caller has cancelled, so one tab cannot abort another.
 async function sharedPageRequest(url, signal, timeout) {
+  signal?.throwIfAborted();
   const key = url.href;
   let entry = pendingPages.get(key);
-  if (!entry) {
+  if (!entry || entry.controller.signal.aborted) {
     const controller = new AbortController();
     entry = { controller, waiters: 0, promise: null };
     entry.promise = request('/api/orbit-reader', { url: key }, controller.signal, timeout)
       .then(response => response.json())
-      .finally(() => pendingPages.delete(key));
+      .finally(() => { if (pendingPages.get(key) === entry) pendingPages.delete(key); });
     pendingPages.set(key, entry);
   }
   entry.waiters++;
-  const stop = () => { entry.waiters--; if (!entry.waiters) entry.controller.abort(); };
-  if (!signal) return entry.promise;
-  signal.throwIfAborted();
-  const abort = () => stop();
-  signal.addEventListener('abort', abort, { once: true });
+  let abort;
   try {
+    if (!signal) return await entry.promise;
     return await Promise.race([entry.promise, new Promise((_, reject) => {
-      signal.addEventListener('abort', () => reject(Object.assign(new Error('Loading stopped.'), { name: 'AbortError' })), { once: true });
+      abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
     })]);
   } finally {
-    signal.removeEventListener('abort', abort);
+    if (abort) signal.removeEventListener('abort', abort);
+    if (--entry.waiters === 0 && pendingPages.get(key) === entry) entry.controller.abort();
   }
 }
 
@@ -101,13 +102,13 @@ function safeResult(source, code) {
   if (!url || typeof source.id !== 'string' || typeof source.title !== 'string' || typeof source.excerpt !== 'string') return null;
   const valid = code ? url.hostname === 'developer.mozilla.org' && url.pathname.startsWith('/en-US/docs/')
     : url.hostname === 'en.wikipedia.org' && /^wikipedia:\d+$/.test(source.id);
-  if (!valid || !source.title.trim()) return null;
+  if (!valid || !source.title.trim() || !source.excerpt.trim()) return null;
   return { url: url.href, id: source.id.slice(0, 620), title: source.title.slice(0, 300), excerpt: source.excerpt.slice(0, 1100) };
 }
 
 async function consumeSources(response, onEvent) {
   if (!response.headers.get('content-type')?.includes('application/x-ndjson') || !response.body) {
-    throw new Error('Source streaming is unavailable.');
+    throw referenceError('invalid-response');
   }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = '';
@@ -115,30 +116,31 @@ async function consumeSources(response, onEvent) {
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > 64 * 1024) throw new Error('Source response too large.');
-      pending += value;
+      size += value?.length || 0;
+      if (size > 64 * 1024) throw referenceError('response-too-large');
+      pending += done ? '\n' : value;
       const lines = pending.split('\n');
       pending = lines.pop();
       for (const line of lines) {
         if (!line.trim()) continue;
         const event = JSON.parse(line);
+        if (!event || !['step', 'source', 'done'].includes(event.type)) throw referenceError('invalid-response');
         if (event.type === 'done') {
-          if (event.failed) throw new Error('The reference service did not respond.');
-          return;
+          if (event.failed || event.partial) throw referenceError(event.reason);
+          return event;
         }
         onEvent(event);
       }
+      if (done) break;
     }
-    throw new Error('The connection ended before search completed.');
+    throw referenceError('interrupted');
   } finally {
     await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
 }
 
-export async function streamSources(query, { signal, kind = 'reference', onSources, onStep } = {}) {
+export async function streamSources(query, { signal, kind = 'reference', onSources, onStep, onIssue } = {}) {
   const topic = normalizeQuery(query);
   const key = kind + ':' + topic.toLowerCase();
   signal?.throwIfAborted();
@@ -147,34 +149,48 @@ export async function streamSources(query, { signal, kind = 'reference', onSourc
     onSources?.(cached.sources);
     return cached.sources;
   }
+  if (globalThis.navigator?.onLine === false) throw referenceError('offline');
   const sources = [];
+  let invalid = false;
   function accept(source) {
     const item = safeResult(source, kind === 'code');
-    if (!item || sources.length >= 5 || sources.some(existing => existing.id === item.id)) return;
+    if (!item) { invalid = true; return; }
+    if (sources.length >= 5 || sources.some(existing => existing.id === item.id || existing.url === item.url)) return;
     sources.push(item);
     onSources?.([...sources]);
   }
   let failure;
   try {
     const response = await request('/api/orbit-sources', { query: topic, kind }, signal, 9500);
-    await consumeSources(response, event => {
+    const done = await consumeSources(response, event => {
+      signal?.throwIfAborted();
       if (event.type === 'source') accept(event.source);
       if (event.type === 'step' && typeof event.text === 'string') onStep?.(event.text);
     });
+    if ((invalid && !sources.length) || (done.count != null && done.count !== sources.length)) throw referenceError('invalid-response');
   } catch (error) {
     signal?.throwIfAborted();
     failure = error;
   }
-  if (!sources.length && kind === 'reference' && failure && ![400, 403, 415, 429].includes(failure.status)) {
+  // A direct lookup is useful for a transport outage. Never bypass a provider
+  // denial or a rate limit, or turn a malformed reply into "no matches".
+  if (!sources.length && kind === 'reference' && failure &&
+    ['network', 'search-unavailable', 'timeout', 'interrupted'].includes(referenceIssue(failure).code)) {
     onStep?.('Checking the reference index directly');
     const deadline = AbortSignal.timeout(4500);
     const fallbackSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
-    for (const source of await searchReferences(topic, { signal: fallbackSignal })) accept(source);
-    failure = undefined;
+    try {
+      for (const source of await searchReferences(topic, { signal: fallbackSignal })) accept(source);
+      failure = invalid && !sources.length ? referenceError('invalid-response') : undefined;
+    } catch (error) {
+      signal?.throwIfAborted();
+      failure = deadline.aborted ? referenceError('timeout') : error;
+    }
   }
   signal?.throwIfAborted();
   if (!sources.length && failure) throw failure;
-  if (sources.length) {
+  if (failure) onIssue?.(referenceIssue(failure));
+  if (sources.length && !failure) {
     if (cache.size >= 20) cache.delete(cache.keys().next().value);
     cache.set(key, { sources, expires: Date.now() + 60000 });
   }

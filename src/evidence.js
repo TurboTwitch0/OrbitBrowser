@@ -81,7 +81,7 @@ function comparisonAnswer(pair, articles, topic, label) {
   const heading = (missing.length ? pair : pointTitles).join(' vs. ');
   return digest(label, heading, points, sources, {
     query: topic, agent: 'browser', pointTitles, citations: sources.map(source => source.url),
-    ...(missing.length ? { caveat: 'I couldn’t verify a passage for ' + missing.join(' or ') + '. Try a more specific name.' } : {}),
+    ...(missing.length ? { partial: true, caveat: 'I couldn’t verify a passage for ' + missing.join(' or ') + '. Try a more specific name.' } : {}),
   });
 }
 

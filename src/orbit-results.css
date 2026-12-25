@@ -309,3 +309,11 @@
 .orbit-memory-pinned { border-color: rgba(255,138,61,.32); }
 .orbit-memory-pin-mark { display: inline-block; margin-right: 7px; padding: 1px 6px; border-radius: 999px; font-size: .64rem; letter-spacing: .04em; text-transform: uppercase; color: #ffd4ad; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); }
 .orbit-memory-item button[aria-pressed="true"] { border-color: rgba(255,138,61,.5); color: #ffd4ad; }
+.or-source-warning {
+  margin: .6rem 0;
+  border-inline-start: 2px solid var(--accent, #ff9359);
+  padding: .3rem .8rem;
+  font-size: .88rem;
+  line-height: 1.5;
+  color: #efc8a7;
+}

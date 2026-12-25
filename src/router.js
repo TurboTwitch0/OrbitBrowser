@@ -1,6 +1,7 @@
 import { bestReferencePassage, searchReferences } from './turbo-search.js';
 import { addressIntent, publicAddress } from './state.js';
 import { keySentences } from './workspace-answers.js';
+import { referenceIssue } from './reference-issue.js';
 
 const LABELS = { stocks: 'TurboStocks', study: 'OrbitStudy', browser: 'TurboBrowser' };
 const KNOWN_SYMBOLS = new Set('AAPL MSFT GOOGL GOOG AMZN META NVDA TSLA AMD INTC NFLX AVGO ORCL IBM ADBE CRM UBER PLTR SHOP SPOT COIN PYPL DIS NKE KO PEP JPM BAC V MA SPY QQQ DIA IWM VOO VTI ARKK BRK.B BRK-B'.split(' '));
@@ -206,16 +207,19 @@ export async function dispatchOrbitPrompt(prompt, { browse = 'auto', context, si
   }
   if (route.agent === 'stocks' && route.tickers?.length > 1) return unavailable(route, 'Choose one stock ticker at a time to request its market history.', 'multiple-tickers');
   let sources = route.followup ? relevant(snapshot.references, route.query) : [];
+  let issue;
   if (route.agent === 'study') sources = sources.filter(source => new URL(source.url).hostname === 'en.wikipedia.org');
   if (!sources.length && route.browse) {
     if (route.query.length > 200) return unavailable(route, 'Use a shorter search topic of 200 characters or fewer.', 'query-too-long');
     try {
-      sources = references(await search(route.query, { signal, agent: route.agent }));
+      const rows = await search(route.query, { signal, agent: route.agent });
+      sources = references(rows);
+      if (!Array.isArray(rows) || rows.length && !sources.length) issue = referenceIssue({ code: 'invalid-response' });
       if (route.agent === 'study') sources = sources.filter(source => new URL(source.url).hostname === 'en.wikipedia.org');
       aborted(signal);
     } catch (error) {
-      if (signal?.aborted || error?.name === 'AbortError') throw new DOMException('Orbit request canceled.', 'AbortError');
-      return unavailable(route, 'Public reference search could not finish. Try again or use a shorter topic.', 'search-unavailable');
+      if (signal?.aborted || error?.name === 'AbortError' || error?.code === 'aborted') throw new DOMException('Orbit request canceled.', 'AbortError');
+      issue = referenceIssue(error);
     }
   }
   if (sources.length) {
@@ -224,16 +228,21 @@ export async function dispatchOrbitPrompt(prompt, { browse = 'auto', context, si
     return { ...route, kind: 'reference', address: null, sources, answer: selected ? { quote: selected.quote, sourceId: selected.source.id } : null,
       text: selected ? `${selected.quote}\n\nSource: ${selected.source.title}` : 'Here are public sources for this question. Open a source to read more.' };
   }
-  if (route.agent === 'study') return unavailable(route, route.browse ? 'No usable reference facts were found. Try a more specific study topic.' : 'Browsing is Off and there are no matching stored reference facts. Switch to Auto to find cited study material.', 'no-study-facts');
-  if (typeof answerLocal === 'function') {
+  if (route.agent === 'study') return issue ? unavailable(route, issue.message, issue.code)
+    : unavailable(route, 'No usable reference facts were found. Try a more specific study topic.', 'no-study-facts');
+  // A generated response cannot fulfill an explicit request for evidence.
+  if (typeof answerLocal === 'function' && workflow !== 'research' && route.agent === 'browser'
+      && !/\b(?:sources?|references?|verify|cite|citations?|news|today|latest|current|peer.reviewed)\b/i.test(prompt)) {
     try {
       const answer = await answerLocal(prompt, { signal, agent: route.agent, context: snapshot });
       aborted(signal);
       const text = typeof answer === 'string' ? answer : typeof answer?.text === 'string' ? answer.text : '';
-      if (text.trim()) return { ...route, kind: 'local', address: null, text, sources: [] };
+      if (text.trim()) return { ...route, kind: 'local', address: null, text, sources: [], private: true,
+        label: 'On-device AI', fallback: true, sourceIssue: issue || { code: 'no-results', message: 'No matching references were found.' } };
     } catch (error) {
       if (signal?.aborted || error?.name === 'AbortError') throw new DOMException('Orbit request canceled.', 'AbortError');
     }
   }
-  return unavailable(route, route.browse ? 'No matching public reference was found. Try a more specific topic.' : 'Browsing is Off. A local responder or matching stored reference is needed for this question.', route.browse ? 'no-results' : 'browsing-off');
+  return issue ? unavailable(route, issue.message, issue.code)
+    : unavailable(route, 'No matching public reference was found. Try a more specific topic.', 'no-results');
 }

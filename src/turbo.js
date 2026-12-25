@@ -40,7 +40,8 @@ import { renderTurboScreen, bindTurboScreen } from './turbo-screen.js';
 import { renderTurboComputer, bindTurboComputer } from './turbo-computer.js';
 import { saveTurboFolderNote } from './turbo-files.js';
 import { parseAnswerStyle, renderMarkdown, searchThreads } from './turbo-chat-tools.js';
-import { spokenText } from './plain-text.js';
+import { replyAnnouncement, replyState } from './reply-state.js';
+import { referenceIssue } from './reference-issue.js';
 import { instantPreview } from './instant.js';
 import { normalizeQuestion, smallTalkAnswer } from './language.js';
 import { codeHelpAnswer } from './code-help.js';
@@ -89,7 +90,7 @@ const MAX_MESSAGES = 40;
 const HOSTED_CONTEXT_MESSAGES = 5;
 
 function hostedContext(messages, currentText) {
-  const recent = messages.filter(message => !message.local).slice(-(HOSTED_CONTEXT_MESSAGES - 1))
+  const recent = messages.filter(message => !message.local && !message.onDevice).slice(-(HOSTED_CONTEXT_MESSAGES - 1))
     .map(message => ({ role: message.role, content: message.text.slice(0, 1600) }));
   while (recent[0]?.role === 'assistant') recent.shift();
   return [...recent, { role: 'user', content: currentText }];
@@ -214,6 +215,7 @@ function normalizeChats(value) {
       updated: Number.isFinite(thread.updated) ? thread.updated : Date.now(),
       messages: retainedMessages(thread.messages).slice(-MAX_MESSAGES).map(message => ({
         role: message.role, text: message.text.slice(0, 7000), directory: message.directory === true,
+        ...(message.onDevice === true ? { onDevice: true } : {}),
         ...(Number.isFinite(message.when) ? { when: message.when } : {}),
         apps: Array.isArray(message.apps) ? message.apps.filter(id => catalogById.has(id)).slice(0, 8) : [],
         ...(thread.agent === SEARCH && message.role === 'assistant' ? {
@@ -682,7 +684,8 @@ export function mountTurbo(root, {
       <article class="turbo-message" data-role="${message.role}">
         <span class="turbo-message-icon" aria-hidden="true">${message.role === 'assistant' ? '✦' : 'Y'}</span>
         <div class="turbo-message-content"><strong>${message.role === 'assistant' ? escape(AGENTS[active.agent].label) : 'You'}</strong>
-        ${active.agent === SEARCH && message.role === 'assistant' && !message.local ? renderSearchReply(message, transcript[index - 1])
+        ${message.onDevice && message.role === 'assistant' ? '<span class="turbo-chip">On-device fallback</span>' : ''}
+        ${active.agent === SEARCH && message.role === 'assistant' && (!message.local || message.partial) ? renderSearchReply(message, transcript[index - 1])
           : message.role === 'assistant' ? renderMarkdown(message.text) : `<p>${escape(message.text)}</p>`}
         ${message.role === 'user' && !active.private && active.agent !== ACTIONS && !message.local ? `<button type="button" class="turbo-edit-message" data-edit-message="${index}" title="Edit this prompt in a new branch">Edit prompt</button>` : ''}
         ${message.apps?.length ? `<div class="turbo-result-apps">${message.apps.map(id => catalogById.get(id)).filter(Boolean).map(appCard).join('')}</div>` : ''}
@@ -971,10 +974,9 @@ export function mountTurbo(root, {
     return `## ${answer.label || 'Answer'}\n\n${answer.value}${answer.detail ? '\n\n' + answer.detail : ''}`;
   }
 
-  function announceAnswer(text) {
+  function announceAnswer(result) {
     const line = query('#turbo-answer-announcement');
-    const spoken = spokenText(text, 160);
-    if (line) line.textContent = 'Answer ready.' + (spoken ? ' ' + spoken : '');
+    if (line) line.textContent = replyAnnouncement(typeof result === 'string' ? { text: result } : result);
   }
 
   function exportThread() {
@@ -1482,6 +1484,8 @@ export function mountTurbo(root, {
     }
     const text = input.value.trim();
     if (!text) return;
+    query('#turbo-answer-announcement').textContent = '';
+    query('#turbo-search-announcement').textContent = '';
     if (hasCredentials(text)) { notify(privacyNotice, 'error'); return; }
     const privatePrompt = isPrivatePrompt(text);
     const route = privatePrompt ? null : mentions.agent || (workspaceRequest(text) ? 'tabs' : null);
@@ -1564,7 +1568,8 @@ export function mountTurbo(root, {
     const localPair = answer => {
       const user = { role: 'user', text };
       const assistant = { role: 'assistant', text: answer };
-      return mode === LOCAL && !localAssistant?.private ? [user, assistant] : [{ ...user, local: true }, { ...assistant, local: true }];
+      return mode === LOCAL && !localAssistant?.private && (!localAssistant || replyState(localAssistant) === 'complete')
+        ? [user, assistant] : [{ ...user, local: true }, { ...assistant, local: true }];
     };
     if (calculation !== null) {
       rememberDraft('', previousDraftKey);
@@ -1583,11 +1588,13 @@ export function mountTurbo(root, {
       return;
     }
     if (localAssistant) {
+      const failed = replyState(localAssistant) === 'unavailable';
       rememberDraft('', previousDraftKey);
       if (localAssistant.memory) window.dispatchEvent(new Event('orbit-memory-change'));
       saveMessage(item, ...localPair(titled(localAssistant)));
+      if (failed) rememberDraft(text);
       render();
-      announceAnswer(localAssistant.text);
+      announceAnswer(localAssistant);
       input.focus();
       return;
     }
@@ -1613,32 +1620,40 @@ export function mountTurbo(root, {
     let announcement;
     let searchQuery = text;
     try {
-      searchQuery = searchFollowupQuery(text, item.messages);
+      searchQuery = searchFollowupQuery(text, item.messages.filter(message => !message.local));
       const display = message => {
         if (disposed || request.controller.signal.aborted || state.active !== item.id) return;
         request.text = message;
         const output = query('#turbo-stream');
         if (output) output.textContent = message;
       };
+      let issue;
       const references = safeReferences(await streamSources(searchQuery, {
         signal: request.controller.signal, onStep: display,
+        onIssue: value => { issue = value; },
         onSources: rows => {
           const best = bestReferencePassage(text, searchQuery, rows);
           display(best?.quote || rows.map(row => row.title).join(' · '));
         },
       }));
       if (disposed || request.controller.signal.aborted) return;
-      const resultText = references.length
-        ? `Found ${references.length} Wikipedia ${references.length === 1 ? 'article' : 'articles'}.`
-        : 'No results on Wikipedia. Try a shorter topic or search the wider web.';
+      if (!references.length) {
+        searchFallback = { key: previousDraftKey, text: searchQuery };
+        notify('No results on Wikipedia. Try a more specific topic or search the wider web.', 'error');
+        return;
+      }
+      const resultText = (issue ? 'Partial results. ' + issue.message + ' ' : '') +
+        `Found ${references.length} Wikipedia ${references.length === 1 ? 'article' : 'articles'}.`;
       announcement = resultText;
-      rememberSearch(text, 'research');
+      if (!issue) rememberSearch(text, 'research');
       rememberDraft('', previousDraftKey);
-      saveMessage(item, { role: 'user', text }, { role: 'assistant', text: resultText, references, searchQuery });
+      const flags = issue ? { local: true, partial: true } : {};
+      saveMessage(item, { role: 'user', text, ...flags }, { role: 'assistant', text: resultText, references, searchQuery, ...flags });
+      if (issue) rememberDraft(text);
     } catch (error) {
       if (disposed || request.controller.signal.aborted) return;
       searchFallback = { key: previousDraftKey, text: searchQuery };
-      notify(error.message || 'Search couldn’t finish. Try again.', 'error');
+      notify(referenceIssue(error).message, 'error');
     } finally {
       if (!disposed) {
         pending = null;
@@ -1667,7 +1682,9 @@ export function mountTurbo(root, {
       output.textContent = request.text;
       if (atEnd) scroll.scrollTop = scroll.scrollHeight;
     };
-    const timeout = mode === LOCAL ? undefined : setTimeout(() => request.controller.abort(new Error('The online request timed out.')), 65000);
+    const deadline = new AbortController();
+    const timeout = mode === LOCAL ? undefined : setTimeout(() => deadline.abort(new Error('The online request timed out.')), 65000);
+    let onDevice = false;
     render();
     input.focus();
     let failure;
@@ -1687,7 +1704,8 @@ export function mountTurbo(root, {
           : system });
         reply = await engine.stream(context, { signal, onChunk, settings: localSettings });
       } else {
-        reply = await streamTurboCloud({ provider: mode, agent: item.agent, messages: hostedContext(history, directed), code: cloudAccessCode, signal, onChunk });
+        reply = await streamTurboCloud({ provider: mode, agent: item.agent, messages: hostedContext(history, directed),
+          code: cloudAccessCode, signal: AbortSignal.any([signal, deadline.signal]), onChunk });
       }
     } catch (error) {
       failure = error;
@@ -1697,10 +1715,12 @@ export function mountTurbo(root, {
     // Online providers can fail without warning. If a local model is ready,
     // answer with it instead of losing the user's question. The fallback keeps
     // the same history and never sends private text to a network.
-    if (failure && failure.name !== 'AbortError' && mode !== LOCAL && !item.private &&
+    if (failure?.status === 401 || failure?.status === 403) cloudAccessCode = '';
+    if (failure && !signal.aborted && !disposed && failure.name !== 'AbortError' && mode !== LOCAL && !item.private &&
       modelStatus === 'ready' && engine?.modelId) {
       try {
         request.text = '';
+        onChunk('');
         reply = '';
         const remembered = assistantMemoryPrompt(directed);
         const question = remembered ? `${directed}\n\n${remembered}` : directed;
@@ -1709,7 +1729,7 @@ export function mountTurbo(root, {
         context.unshift({ role: 'system', content: agentSystemPrompt(item.agent) });
         reply = await engine.stream(context, { signal, onChunk, settings: localSettings });
         failure = undefined;
-        notify('Online AI failed. The on-device model answered instead.', 'info');
+        onDevice = true;
       } catch (fallbackError) {
         failure = fallbackError;
       }
@@ -1722,29 +1742,28 @@ export function mountTurbo(root, {
     }
 
     // Only a completed stream belongs in chat history and future model context.
-    const finalReply = failure ? '' : reply;
+    const finalReply = failure || signal.aborted ? '' : reply;
     if (finalReply.trim()) {
       rememberDraft('', previousDraftKey);
-      const answer = { role: 'assistant', text: finalReply.trim() };
-      if (appendUser) saveMessage(item, { role: 'user', text }, answer);
+      const answer = { role: 'assistant', text: finalReply.trim(), ...(onDevice && { onDevice }) };
+      if (appendUser) saveMessage(item, { role: 'user', text, ...(onDevice && { onDevice }) }, answer);
       else saveMessage(item, answer);
     } else {
       if (fallbackAssistant) saveMessage(item, fallbackAssistant);
       else if (state.active === item.id && !thread()) state.active = null;
       if (!fallbackAssistant) rememberDraft(text, previousDraftKey);
     }
-    if (failure?.status === 401 || failure?.status === 403) cloudAccessCode = '';
-    if (failure && mode === LOCAL && !engine.modelId && modelStatus === 'ready') {
+    if (failure && !engine.modelId && modelStatus === 'ready') {
       modelStatus = failure.name === 'AbortError' ? 'idle' : 'error';
       modelText = failure.message || 'The model stopped responding. Try loading it again.';
       void refreshOffline();
     }
     if (failure && failure.name !== 'AbortError') notify(failure.message || 'The reply was interrupted.', 'error');
-    if (!failure && !finalReply.trim()) notify('The model returned an empty reply. Your draft is still here.', 'error');
+    if (!failure && !signal.aborted && !finalReply.trim()) notify('The model returned an empty reply. Your draft is still here.', 'error');
     pending = null;
     render();
     if (mode === LOCAL) scheduleIdleUnload();
-    if (!failure && finalReply.trim()) announceAnswer(finalReply);
+    if (finalReply.trim() && state.active === item.id) announceAnswer({ text: finalReply, fallback: onDevice });
     if (state.active === item.id || draftKey() === previousDraftKey) input.focus();
   }
 

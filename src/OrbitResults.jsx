@@ -428,6 +428,7 @@ function Actions({ result, question, sources, onSave, notify, onTab, onOpenAll, 
   </div>;
   return <>
     <div className="or-answer-actions" role="group" aria-label="Answer actions">
+      {(result.partial || result.fallback) && onRetry && <button type="button" onClick={onRetry}>Retry search</button>}
       <button type="button" onClick={() => copyAnswer(result.text, notify)}><Icon name="copy" size={15} />Copy</button>
       {note ? <button type="button" onClick={() => onTab(note.spaceId, note.id)}>
         <Icon name="check" size={15} />View note</button>
@@ -444,7 +445,7 @@ function Actions({ result, question, sources, onSave, notify, onTab, onOpenAll, 
   </>;
 }
 
-const STATUS_TEXT = { done: 'Done', failed: 'Failed', stopped: 'Stopped' };
+const STATUS_TEXT = { done: 'Done', failed: 'Failed', stopped: 'Stopped', partial: 'Partial' };
 
 function CoordinatorPlan({ coordinator, allSources = [], onEditStep, onSave, onFollowUp, notify }) {
   const [editing, setEditing] = useState(-1);
@@ -526,6 +527,10 @@ export function OrbitResults({ result, streaming, ...actions }) {
   const symbol = agent === 'stocks' ? 'chart' : kind === 'study' ? 'book' : kind === 'workspace' ? 'tabs' : 'spark';
   return <div className={`orbit-results or-agent-${agent || 'general'} or-kind-${kind}`}>
     <header className="or-result-header"><span className="or-agent-tag"><Icon name={symbol} size={16} />{label}</span></header>
+    {!streaming && (result.partial || result.fallback) && <p className="or-source-warning">
+      <strong>{result.fallback ? 'On-device reply without verified sources.' : 'Partial results.'}</strong>{' '}
+      {result.sourceIssue?.message || 'Some evidence is missing. Check the cited passages.'}
+    </p>}
     {result.coordinator && <CoordinatorPlan coordinator={result.coordinator} allSources={sources}
       onEditStep={actions.onEditStep} onSave={actions.onSave} onFollowUp={actions.onFollowUp} notify={actions.notify} />}
     <Result result={result} sources={sources} {...actions} />

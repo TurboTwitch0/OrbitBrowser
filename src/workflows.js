@@ -1,4 +1,5 @@
 import { getReaderPage, streamSources } from './online.js';
+import { referenceIssue } from './reference-issue.js';
 import { addressIntent, publicAddress } from './state.js';
 import { dispatchOrbitPrompt, routeOrbitPrompt, studyResult } from './router.js';
 import { activeTabText, keySentences, scanWorkspace, workspaceAnswer, workspaceRequest } from './workspace-answers.js';
@@ -135,7 +136,7 @@ async function fetchMarket(ticker, { signal }) {
   return response.json();
 }
 
-async function searchPublic(query, { signal, agent, onSources, onStep }) {
+async function searchPublic(query, { signal, agent, onSources, onStep, onIssue }) {
   const source = /\b(?:journal articles?|peer.reviewed|scientific papers?|research papers?|scholarly)\b/i.test(query) ? 'research'
     : /\b(?:latest|today|recent|breaking|current|news|updates?)\b/i.test(query) && /\b(?:technology|tech|software|ai|internet|open source|world|politics|sports|business)\b/i.test(query)
       || /\b(?:latest|today's|todays|breaking|recent)\s+(?:news|headlines?|updates?)\b/i.test(query) ? 'technology' : null;
@@ -156,11 +157,11 @@ async function searchPublic(query, { signal, agent, onSources, onStep }) {
     } catch { signal.throwIfAborted(); }
   }
   const parts = comparisonTopics(query);
-  if (!parts.length) return streamSources(query, { signal, onSources, onStep });
+  if (!parts.length) return streamSources(query, { signal, onSources, onStep, onIssue });
   onStep('Looking up both topics');
   const evidence = [];
   const combined = () => evidence.filter(Boolean);
-  const tasks = parts.map((part, i) => streamSources(part, { signal, onSources: items => {
+  const tasks = parts.map((part, i) => streamSources(part, { signal, onIssue, onSources: items => {
     const article = comparisonSource(part, items);
     if (!article || evidence[i]?.url === article.url) return;
     evidence[i] = article;
@@ -168,7 +169,9 @@ async function searchPublic(query, { signal, agent, onSources, onStep }) {
   } }));
   const completed = await Promise.allSettled(tasks);
   signal.throwIfAborted();
-  if (completed.every(item => item.status === 'rejected')) throw completed[0].reason;
+  const failed = completed.find(item => item.status === 'rejected');
+  if (failed && !combined().length) throw failed.reason;
+  if (failed) onIssue(referenceIssue(failed.reason));
   return combined();
 }
 
@@ -245,7 +248,7 @@ function documentationTopic(question) {
     .replace(/\b(?:in|using|with) (?:java\s?script|js)\b/i, ' JavaScript').replace(/[?.!]+$/, '').trim();
 }
 
-async function codeAnswer(question, { signal, onStep, onSources, answerLocal, browse, localReady }) {
+async function codeAnswer(question, { signal, onStep, onSources, onIssue, answerLocal, browse, localReady }) {
   const useLocal = browse === 'off' || privateMaterial.test(question) || localReady;
   if (useLocal) {
     onStep('Working through the code on this device');
@@ -254,7 +257,14 @@ async function codeAnswer(question, { signal, onStep, onSources, answerLocal, br
   }
   const topic = documentationTopic(question);
   if (!topic || topic.length > 200) return failure('Use a shorter documentation topic, or load the local model for a longer code question.', 'Code');
-  const docs = await streamSources(topic, { kind: 'code', signal, onSources, onStep });
+  let docs;
+  try {
+    docs = await streamSources(topic, { kind: 'code', signal, onSources, onStep, onIssue });
+  } catch (error) {
+    signal.throwIfAborted();
+    const issue = referenceIssue(error);
+    return { ...failure(issue.message, 'Code'), error: issue };
+  }
   if (docs.length) return referenceAnswer(docs, topic, question, 'Code');
   return failure('No matching MDN documentation was found. Try a web API or JavaScript method name, or load the local model.', 'Code');
 }
@@ -475,15 +485,18 @@ async function runWorkflowCore(question, {
   }
   const prior = last && !last.private ? { agent: last.agent, ticker: last.market?.symbol, query: last.query, references: last.sources } : undefined;
   const route = routeOrbitPrompt(question, { context: prior, workflow, browse });
+  let issue;
+  const onIssue = value => { issue = value; };
+  const withIssue = result => issue && result.sources?.length ? { ...result, partial: true, sourceIssue: issue } : result;
   const onSources = sources => {
     if (!sources.length || signal.aborted) return;
     onStep('Reading ' + sources.length + (sources.length === 1 ? ' source' : ' sources'));
     onPartial(referenceAnswer(sources, route.query, question, name));
   };
   if (workflow === 'code') {
-    const answer = await codeAnswer(question, { signal, onStep, onSources, answerLocal, browse, localReady });
+    const answer = await codeAnswer(question, { signal, onStep, onSources, onIssue, answerLocal, browse, localReady });
     onStep(answer.sources.length ? 'Linking documentation' : 'Formatting the answer');
-    return answer;
+    return withIssue(answer);
   }
   const asksCitedTopic = /^(?:quiz me (?:on|about) |(?:make|create|give me|start|do)\s+(?:me\s+)?(?:a\s+|an\s+|some\s+)?(?:multiple[- ]choice\s+|practice\s+|mock\s+)?(?:quiz|exam|test|study notes?)\s+(?:on|about|covering)\s+)/i.test(question);
   const cited = route.agent === 'study' && asksCitedTopic
@@ -507,8 +520,10 @@ async function runWorkflowCore(question, {
   onStep(route.agent === 'stocks' ? 'Checking daily market data' : 'Looking up the topic');
   const result = await dispatchOrbitPrompt(question, {
     workflow, browse, signal, context: prior, fetchMarket,
-    search: (query, options) => searchPublic(query, { ...options, onStep, onSources }),
-    answerLocal: localReady ? answerLocal : undefined,
+    search: (query, options) => searchPublic(query, { ...options, onStep, onSources, onIssue }),
+    answerLocal: localReady && !fact && !currentInfo(question) && !comparisonTopics(question).length && answerLocal
+      ? (prompt, options) => { onStep('Trying the on-device model without sources'); return answerLocal(prompt, options); }
+      : undefined,
   });
   signal.throwIfAborted();
   if (result.kind === 'reference') {
@@ -519,11 +534,11 @@ async function runWorkflowCore(question, {
     }
     const answer = referenceAnswer(result.sources, result.query, question, name);
     onStep('Linking citations');
-    return answer;
+    return withIssue(answer);
   }
   if (result.kind === 'study') {
     onStep('Building active recall questions');
-    return { ...result, label: workflow === 'study' ? 'Study' : result.label };
+    return withIssue({ ...result, label: workflow === 'study' ? 'Study' : result.label });
   }
   return result;
 }

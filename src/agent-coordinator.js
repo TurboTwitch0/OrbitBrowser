@@ -1,6 +1,7 @@
 import { studyResult } from './router.js';
 import { digest } from './evidence.js';
 import { claimsFrom, factCheckClaims, presentationOutline } from './agent-tools.js';
+import { replyState } from './reply-state.js';
 
 // Plans and runs multi-step requests with the existing Orbit workflows.
 // Each step is real work (research, comparison, local synthesis); nothing is
@@ -142,12 +143,13 @@ function bodyWithoutHeading(result) {
 
 function stepRecord(step, result, startedAt) {
   const agent = KINDS[step.kind]?.agent || step.label;
-  const failed = !result || result.kind === 'unavailable';
+  const status = replyState(result);
+  const failed = ['unavailable', 'limited', 'clarify'].includes(status);
   const body = bodyWithoutHeading(result);
   const sourceUrls = Array.isArray(result?.sources) ? result.sources.map(source => source?.url).filter(Boolean).slice(0, 8) : [];
   return {
     kind: step.kind, label: step.label, agent, question: step.question, workflow: step.workflow || 'auto',
-    status: failed ? 'failed' : 'done',
+    status: failed ? 'failed' : status === 'complete' ? 'done' : 'partial',
     startedAt, endedAt: Date.now(), durationMs: Math.max(0, Date.now() - startedAt),
     heading: short(result?.heading || result?.label || '', 140),
     text: short(body, 700),
@@ -278,20 +280,23 @@ export async function runCoordinator(steps, {
     for (const source of result.sources || []) {
       if (source?.url && !collected.some(item => item.url === source.url)) collected.push(source);
     }
-    if (!topic) {
+    const record = stepRecord({ ...step, question: asked }, result, startedAt);
+    if (!topic && record.status !== 'failed') {
       const candidate = result.query || result.study?.subject || result.sources?.[0]?.title || '';
       if (typeof candidate === 'string' && candidate.trim()) { topic = clean(candidate).slice(0, 120); topicSource = topic; }
     }
     results.push({ kind: step.kind, label: step.label, question: asked, result });
-    previous = { question: asked, result };
-    const record = stepRecord({ ...step, question: asked }, result, startedAt);
+    if (record.status !== 'failed') previous = { question: asked, result };
     stepRecords.push(record);
     emit({ type: 'step-end', index, total: steps.length, ...record });
   }
 
-  const successful = results.filter(entry => entry.result.kind !== 'unavailable');
+  const successful = results.filter((_, i) => stepRecords[i].status !== 'failed');
   const finalEntry = successful.at(-1) || results.at(-1);
   const final = { ...finalEntry.result };
+  if (!successful.length) final.kind = 'unavailable';
+  if (stepRecords.some(record => record.status === 'partial')) final.partial = true;
+  if (results.some(entry => entry.result.private)) final.private = true;
   const records = stepRecords;
   const baseText = typeof final.text === 'string' ? final.text : '';
   final.coordinator = {

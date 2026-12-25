@@ -18,7 +18,7 @@ import { helpAnswer } from './help.js';
 import { highlightQuiz, highlightRecallAnswer } from './highlight-recall.js';
 import { noteQuiz } from './note-quiz.js';
 import { chatFileName, chatTranscript } from './chat-export.js';
-import { spokenText } from './plain-text.js';
+import { previousAnswer, replyAnnouncement, replyState } from './reply-state.js';
 import { agentById, chooseWorkflow, rememberSearch } from './intent.js';
 import { bindSearchField } from './search-field.js';
 import { createTurboLite, getTurboLiteOfflineStatus, removeTurboLiteModel, TURBO_LITE_MODEL_DOWNLOAD_MB } from './turbo-lite.js';
@@ -210,14 +210,6 @@ export function AgentDashboard({
   useEffect(() => {
     if (confirmClear) cancelClear.current?.focus({ preventScroll: true });
   }, [confirmClear]);
-  const spoken = useRef(saved.turns.at(-1)?.id || '');
-  useEffect(() => {
-    const last = turns.at(-1);
-    if (!last || last.id === spoken.current) return;
-    spoken.current = last.id;
-    const text = spokenText(last.result?.text, 160) || spokenText(last.result?.heading, 160);
-    setAnnounce('Answer ready.' + (text ? ' ' + text : ''));
-  }, [turns]);
   useEffect(() => {
     if (!active) {
       pending.current?.abort();
@@ -423,13 +415,17 @@ export function AgentDashboard({
       setPartial({ kind: 'local', label, text, sources: [] });
     };
     signal.addEventListener('abort', () => { if (frame) cancelAnimationFrame(frame); frame = 0; }, { once: true });
-    return model.current.stream([{ role: 'system', content: system }, ...context], {
-      signal, settings: localSettings, onChunk: delta => {
-        if (signal.aborted) return;
-        text += delta;
-        if (!frame) frame = requestAnimationFrame(paint);
-      },
-    });
+    try {
+      return await model.current.stream([{ role: 'system', content: system }, ...context], {
+        signal, settings: localSettings, onChunk: delta => {
+          if (signal.aborted) return;
+          text += delta;
+          if (!frame) frame = requestAnimationFrame(paint);
+        },
+      });
+    } finally {
+      if (frame) cancelAnimationFrame(frame);
+    }
   }
 
   function focus(next) {
@@ -457,12 +453,14 @@ export function AgentDashboard({
   // Every local answer ends the same way: add the turn, clear the busy state,
   // clear a sent draft and close the mention menu.
   function finishLocalTurn({ question, workflow: kind, spaceId, result, fromComposer }) {
+    pending.current = null;
+    setAnnounce(replyAnnouncement(result));
     setTurns(items => [...items, { id: crypto.randomUUID(), when: Date.now(), question, workflow: kind, spaceId, result, activity: [] }].slice(-MAX_TURNS));
     setRequest(null);
     setPartial(null);
     setNotice('');
     setNeedsModel(false);
-    if (fromComposer) setDraft('');
+    if (fromComposer && replyState(result) !== 'unavailable') setDraft('');
     field.current?.close();
     // A saved reading place would hide this new answer below the fold.
     anchor.current = null;
@@ -471,6 +469,8 @@ export function AgentDashboard({
   async function submit({ question: value, workflow: requested = workflow, source, previous, fromComposer = false, scope, expandPage = false }) {
     const question = typeof value === 'string' ? value.trim() : '';
     if (!question) return focus();
+    setAnnounce('');
+    const prior = previous === undefined ? previousAnswer(turns) : previous;
     if (hasCredentials(question)) { setNotice(privacyNotice); return; }
     if (question.length > MAX_PROMPT) { setNotice('Keep your question under 1,201 characters.'); return; }
     // Local memory commands never reach a model or network provider.
@@ -485,7 +485,7 @@ export function AgentDashboard({
     // Learning commands read the saved quiz record on this device. Teach Me
     // without saved passages continues in the Teach workflow.
     const learningAnswer = !scope && !pageScope
-      ? learningCommand(question, { previousSources: turns.at(-1)?.result?.sources || [] }) : null;
+      ? learningCommand(question, { previousSources: prior?.result?.sources || [] }) : null;
     if (learningAnswer) {
       pending.current?.abort();
       finishLocalTurn({ question, workflow: 'study', spaceId: snapshot().spaceId, result: learningAnswer, fromComposer });
@@ -497,7 +497,7 @@ export function AgentDashboard({
     // workspace ranker.
     const boardContext = !scope && !pageScope ? snapshot() : null;
     const boardAnswer = boardContext ? boardAiAnswer(question, {
-      spaces: Array.isArray(boardContext.spaces) ? boardContext.spaces : [], previousTurn: turns.at(-1),
+      spaces: Array.isArray(boardContext.spaces) ? boardContext.spaces : [], previousTurn: prior,
     }) : null;
     const localAssistant = !scope && !pageScope ? boardAnswer ?? helpAnswer(question) ?? noteAiAnswer(question) ?? highlightRecallAnswer(question) ?? noteQuiz(question) ?? highlightQuiz(question) ?? reviewSession(question) ?? explainMistake(question) ?? noteSearchAnswer(question, { semantic: meaning.enabled }) ?? studyReportAnswer(question) ?? studyCoachAnswer(question) : null;
     if (localAssistant) {
@@ -514,7 +514,7 @@ export function AgentDashboard({
     const saveCommand = /^(?:save|send|add|put|store)\b[^?.!]{0,40}\b(?:to|into|in|on)\s+(?:my\s+|the\s+)?(canvas|notes?)\b/i.exec(question);
     if (saveCommand) {
       pending.current?.abort();
-      const priorTurn = previous === undefined ? turns.at(-1) : previous;
+      const priorTurn = prior;
       const destination = saveCommand[1].toLowerCase().startsWith('canvas') ? 'canvas' : 'notes';
       const place = destination === 'canvas' ? 'Canvas' : 'Notes';
       let saved = null;
@@ -540,7 +540,6 @@ export function AgentDashboard({
     const { signal } = job;
     let context = snapshot();
     if (!target && !previous && pageScope) detachPage();
-    const prior = previous === undefined ? turns.at(-1) : previous;
     const next = source ? 'summarize' : chooseWorkflow(question, requested, context);
     const label = coordinatorSteps ? 'Coordinator' : agentById(next)?.name || 'Turbo AI';
     const id = crypto.randomUUID();
@@ -597,12 +596,16 @@ export function AgentDashboard({
         })
         : await runWorkflow(question, workflowOptions);
       if (signal.aborted) return;
-      if (!result.private && browse === 'auto' && result.kind !== 'address' && !source) rememberSearch(question, next);
+      const status = replyState(result);
+      if (status === 'unavailable' && result.kind !== 'unavailable') throw new Error('No answer was returned. Try again.');
+      if (status === 'complete' && !result.private && browse === 'auto' && result.kind !== 'address' && !source && !target) rememberSearch(question, next);
+      if (status === 'unavailable' && fromComposer) setDraft(text => text || question);
+      setAnnounce(replyAnnouncement(result));
       const attached = target && context.webTabs.find(tab => tab.id === target.tabId && tab.url === target.url);
       const turn = { id, when: Date.now(), question, workflow: next, spaceId: context.spaceId, result, activity,
         expand: result.kind === 'unavailable' && !expandPage && attached &&
           (target.selection || !attached.paragraphs?.length) ? (attached.paragraphs?.length ? 'local' : 'public') : undefined,
-        retryFrom: result.kind === 'unavailable' ? prior?.id : undefined,
+        retryFrom: status !== 'complete' ? prior?.id : undefined,
         retrySource: source && result.kind === 'unavailable' ? source : undefined,
         retryScope: target && result.kind === 'unavailable' ? target : undefined };
       anchor.current = null;
@@ -626,7 +629,10 @@ export function AgentDashboard({
         pending.current = null;
         setRequest(null);
         setPartial(null);
-        if (signal.aborted) setDraft(text => text || question);
+        if (signal.aborted) {
+          setDraft(text => text || question);
+          setAnnounce('Request stopped.');
+        }
         if (!document.activeElement || document.activeElement === document.body) input.current?.focus({ preventScroll: true });
       }
     }
@@ -725,11 +731,11 @@ export function AgentDashboard({
             <span>@{example.agent}</span><strong>{example.prompt}</strong>
           </button>)}</div>
         </div>}
-        {turns.map(turn => <article key={turn.id} data-turn={turn.id} className="orbit-agent-turn">
+        {turns.map(turn => <article key={turn.id} data-turn={turn.id} data-outcome={replyState(turn.result)} className="orbit-agent-turn">
           <p className="orbit-agent-question">{turn.question}</p>
           {turn.result.private && <p className="orbit-agent-not-saved">Not saved on this device. It clears when you reload.</p>}
           {Array.isArray(turn.activity) && turn.activity.length > 1 && <details className="orbit-agent-activity">
-            <summary>{turn.activity.length} steps completed</summary>
+            <summary>{turn.activity.length} activity updates</summary>
             <ol>{turn.activity.map((step, i) => <li key={i}>{String(step)}</li>)}</ol>
           </details>}
           <AnswerBoundary>
@@ -748,6 +754,7 @@ export function AgentDashboard({
                 previous: null, expandPage: true,
               }) : undefined}
               onRetry={() => submit({ question: turn.question, workflow: turn.workflow, source: turn.retrySource,
+                fromComposer: draft === turn.question && !turn.retryScope,
                 scope: turn.retryScope, previous: turns.find(item => item.id === turn.retryFrom) || null })} />
           </AnswerBoundary>
         </article>)}

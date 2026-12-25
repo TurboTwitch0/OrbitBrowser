@@ -1,4 +1,5 @@
 import { normalizeQuery, readReferenceJSON, searchReferences } from '../src/turbo-search.js';
+import { referenceIssue, referenceError } from '../src/reference-issue.js';
 import { publicPost, sendJSON } from '../server/requests.js';
 
 export const config = { api: { bodyParser: { sizeLimit: '8kb' } } };
@@ -13,7 +14,9 @@ async function jsonFrom(url, signal) {
   });
   if (!response.ok || !response.headers.get('content-type')?.includes('json')) {
     await response.body?.cancel();
-    return null;
+    if (response.status === 404) return null;
+    if (response.ok) throw referenceError('invalid-response');
+    throw Object.assign(new Error('Reference service unavailable.'), { status: response.status });
   }
   return readReferenceJSON(response, signal);
 }
@@ -33,7 +36,7 @@ async function developerDocs(topic, signal) {
   const url = new URL('https://developer.mozilla.org/api/v1/search');
   url.search = new URLSearchParams({ q: topic, locale: 'en-US', size: '5' });
   const data = await jsonFrom(url, signal);
-  if (!Array.isArray(data?.documents)) return [];
+  if (!Array.isArray(data?.documents)) throw referenceError('invalid-response');
   return data.documents.slice(0, 5).flatMap(document => {
     const title = clean(document?.title, 200);
     const excerpt = clean(document?.summary, 850);
@@ -61,7 +64,9 @@ export function createSourcesHandler({ lookup = searchReferences, overview = sum
     write({ type: 'step', text: code ? 'Checking MDN Web Docs' : 'Searching Wikipedia' });
     const seen = new Set();
     const enough = new AbortController();
-    const lookupSignal = AbortSignal.any([signal, enough.signal]);
+    // Finish the stream with a reason before the outer HTTP deadline closes it.
+    const deadline = AbortSignal.timeout(7300);
+    const lookupSignal = AbortSignal.any([signal, enough.signal, deadline]);
     let grace;
     async function publish(job) {
       const sources = await job;
@@ -80,8 +85,13 @@ export function createSourcesHandler({ lookup = searchReferences, overview = sum
         publish(lookup(topic, { signal: lookupSignal })),
       ];
       const outcomes = await Promise.allSettled(requests);
-      const failed = !seen.size && outcomes.some(outcome => outcome.status === 'rejected');
-      write({ type: 'done', count: seen.size, failed });
+      const errors = outcomes.filter(outcome => outcome.status === 'rejected')
+        .filter(outcome => !enough.signal.aborted || (outcome.reason?.code !== 'aborted' && outcome.reason?.name !== 'AbortError'))
+        .map(outcome => referenceIssue(outcome.reason).code);
+      const reason = seen.size === 5 ? null : deadline.aborted ? 'timeout'
+        : errors.find(code => code === 'rate-limit' || code === 'restricted') || errors[0];
+      write({ type: 'done', count: seen.size, failed: !seen.size && Boolean(reason),
+        ...(reason && { reason, partial: seen.size > 0 }) });
     } finally {
       clearTimeout(grace);
     }

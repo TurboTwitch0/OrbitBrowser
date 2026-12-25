@@ -3452,3 +3452,65 @@ test('an unreadable page can be tried as an embedded page on request', async t =
   await page.frameLocator('iframe').getByText('Embedded copy').waitFor();
   assert.equal(await page.locator('.orbit-recovery').count(), 0);
 });
+
+test('a rate-limited lookup is announced as unavailable, keeps the prompt and can be retried', async t => {
+  const { page, enter, button } = await launch(t, '/#orbit-dashboard');
+  const prompt = 'What is photosynthesis?';
+  const calls = [];
+  await page.route('**/api/orbit-sources', route => {
+    calls.push(route.request().postDataJSON());
+    return route.fulfill({ status: 429, json: { error: 'sensitive provider details' } });
+  }, { times: 1 });
+  await enter('#orbit-dashboard-query', prompt);
+  await page.locator('[data-outcome=unavailable]').waitFor();
+  const speech = page.locator('#orbit-agent-announcement');
+  assert.match(await speech.textContent(), /^Answer unavailable\. Too many searches/);
+  assert.equal(await page.locator('#orbit-dashboard-query').inputValue(), prompt);
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.recent-searches.v1')), null);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.agent-workspace.v1')).turns.length), 0);
+  assert.equal(calls.length, 1);
+  await button('Try again').click();
+  await page.locator('[data-outcome=complete] .or-source-card').first().waitFor();
+  assert.match(await speech.textContent(), /^Answer ready\./);
+  assert.equal(await page.locator('#orbit-dashboard-query').inputValue(), '');
+  await page.reload();
+  await page.locator('[data-outcome=complete]').waitFor();
+  assert.equal(await page.locator('[data-turn]').count(), 1);
+  assert.equal(await speech.textContent(), '');
+});
+
+test('a dropped reference stream displays validated sources and offers a fresh search', async t => {
+  const { page, enter, button } = await launch(t, '/#orbit-dashboard');
+  await page.route('**/api/orbit-sources', route => route.fulfill({
+    contentType: 'application/x-ndjson', body: JSON.stringify({ type: 'source', source: references[0] }) + '\n',
+  }), { times: 1 });
+  await enter('#orbit-dashboard-query', 'What is photosynthesis?');
+  const incomplete = page.locator('[data-outcome=partial]');
+  await incomplete.waitFor();
+  assert.equal(await incomplete.locator('.or-source-card').count(), 1);
+  assert.match(await page.locator('#orbit-agent-announcement').textContent(), /^Partial results/);
+  assert.match(await incomplete.locator('.or-source-warning').innerText(), /connection ended/);
+  await button('Retry search').click();
+  await page.locator('[data-outcome=complete]').waitFor();
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.agent-workspace.v1')).turns.length), 1);
+});
+
+test('standalone empty searches and refused memories keep the prompt and stay out of ordinary history', async t => {
+  const { page, enter } = await launch(t, '/#turbo-search', { init: () => localStorage.setItem('orbit.memory-enabled.v1', 'false') });
+  await page.route('**/api/orbit-sources', route => route.fulfill({
+    contentType: 'application/x-ndjson', body: '{"type":"done","count":0}\n',
+  }));
+  const prompt = 'Unlisted species';
+  await enter('#turbo-input', prompt);
+  await page.locator('.turbo-search-fallback').waitFor();
+  assert.equal(await page.locator('#turbo-input').inputValue(), prompt);
+  assert.equal(await page.locator('.turbo-message').count(), 0);
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.recent-searches.v1')), null);
+  await page.evaluate(() => { location.hash = '#turbo-ai'; });
+  await page.locator('.turbo-model').waitFor();
+  const remember = 'Remember that I like yellow lamps';
+  await enter('#turbo-input', remember);
+  await page.waitForFunction(() => document.querySelector('#turbo-answer-announcement')?.textContent.startsWith('Answer unavailable.'));
+  assert.equal(await page.locator('#turbo-input').inputValue(), remember);
+  assert.doesNotMatch(await page.evaluate(() => JSON.stringify(localStorage)), /yellow lamps|Unlisted species/);
+});
