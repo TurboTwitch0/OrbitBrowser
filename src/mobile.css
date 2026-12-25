@@ -1,0 +1,311 @@
+/* Phone and tablet layer.
+   Bottom navigation, safe areas, touch targets, landscape layout, keyboard
+   sizing, long-press menus and the offline banner. All sizes grow on touch
+   screens; nothing here changes the desktop look above 900px. */
+
+:root {
+  --orbit-nav-height: 55px;
+  --orbit-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --orbit-safe-left: env(safe-area-inset-left, 0px);
+  --orbit-safe-right: env(safe-area-inset-right, 0px);
+  --orbit-safe-top: env(safe-area-inset-top, 0px);
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body { min-width: 0; }
+
+/* The visible viewport, not the layout viewport, so a keyboard cannot hide
+   the composer. mobile.js updates the variable. */
+.shell { height: var(--orbit-vv-height, 100dvh); padding-inline: var(--orbit-safe-left) var(--orbit-safe-right); }
+.orbit-split { height: var(--orbit-vv-height, 100dvh); }
+
+.shell.has-bottom-nav { grid-template-rows: 67px minmax(0, 1fr) auto 28px; }
+.shell.has-bottom-nav .orbit-bottom-nav { grid-column: 1 / -1; }
+
+.orbit-bottom-nav {
+  display: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 2px;
+  padding: 4px 6px calc(4px + var(--orbit-safe-bottom));
+  border-top: 1px solid #ffffff26;
+  background: #11121cf7;
+  box-shadow: 0 -10px 26px #00000059;
+  z-index: 4;
+}
+.orbit-bottom-nav button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 5px 2px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: none;
+  color: #c9c4d6;
+  font-size: 10.5px;
+  letter-spacing: .01em;
+}
+.orbit-bottom-nav button svg { color: #d5cfe2; }
+.orbit-bottom-nav button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.orbit-bottom-nav button:hover { background: #ffffff12; color: #fff; }
+.orbit-bottom-nav button[aria-current="page"],
+.orbit-bottom-nav button[aria-pressed="true"],
+.orbit-bottom-nav button[aria-expanded="true"] {
+  color: #ffe6d8;
+  border-color: #ffb08a52;
+  background: color-mix(in srgb, var(--accent, #ff8556) 16%, transparent);
+}
+.orbit-bottom-nav button[aria-current="page"] svg,
+.orbit-bottom-nav button[aria-pressed="true"] svg,
+.orbit-bottom-nav button[aria-expanded="true"] svg { color: var(--accent, #ff8556); }
+
+@media (max-width: 900px) {
+  .shell.has-bottom-nav .orbit-bottom-nav { display: grid; }
+}
+
+/* A keyboard replaces the bottom bar; the composer and the field stay visible. */
+@media (max-width: 900px) {
+  .shell { grid-template-rows: 58px minmax(0, 1fr) 25px; }
+  .shell.has-bottom-nav { grid-template-rows: 58px minmax(0, 1fr) auto; }
+  .shell.has-bottom-nav .statusbar { display: none; }
+  .shell.drawer-open .workspace { overflow: hidden; }
+  .mobile-scrim { inset: 58px 0 0; }
+  /* With the source browser open, the bar would float mid-screen. Hide it
+     and leave the Reader its own controls. */
+  .orbit-split[data-dock="true"] .orbit-bottom-nav { display: none; }
+  .orbit-split[data-dock="true"] .shell.has-bottom-nav { grid-template-rows: 58px minmax(0, 1fr) 0; }
+  /* The bottom bar keeps its own space, so Settings never hides behind it. */
+  .shell.has-bottom-nav .sidebar { inset: 58px auto calc(var(--orbit-nav-height) + var(--orbit-safe-bottom)) 0; }
+  .shell.has-bottom-nav .mobile-scrim { inset: 58px 0 calc(var(--orbit-nav-height) + var(--orbit-safe-bottom)) 0; }
+}
+html.kb-open .orbit-bottom-nav { display: none !important; }
+html.kb-open .shell.has-bottom-nav { grid-template-rows: 58px minmax(0, 1fr) 0; }
+html.kb-open .orbit-offline-banner { display: none; }
+
+/* Back and Forward stay reachable in the Spaces panel, so a swipe is optional. */
+.sidebar-quicknav { display: none; }
+/* The history buttons are for the phone drawer only. Above 730px the sidebar is
+   a narrow rail, so three buttons do not fit. */
+@media (max-width: 730px) {
+  .sidebar-quicknav {
+    display: flex;
+    gap: 6px;
+    margin: 0 0 12px;
+    padding: 0 2px;
+  }
+  .sidebar-quicknav button {
+    flex: 1;
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    border: 1px solid #ffffff1f;
+    border-radius: 9px;
+    background: #ffffff08;
+    color: #ddd6e8;
+    font-size: 12px;
+  }
+  .sidebar-quicknav button:disabled { opacity: .45; }
+  .sidebar-scroll { padding-top: 14px; }
+}
+
+/* ---------- touch targets ---------- */
+@media (pointer: coarse) {
+  .icon-button { width: 40px; height: 40px; flex-basis: 40px; }
+  .space-button { min-height: 44px; }
+  .tabs-heading .icon-button { width: 36px; height: 36px; flex-basis: 36px; }
+  .tab-filter { min-height: 42px; }
+  .tab-filter button { width: 32px; height: 34px; }
+  .visual-tab { min-height: 84px; }
+  .focus-toggle { width: 36px; height: 36px; flex-basis: 36px; }
+  .toast button { width: 36px; height: 36px; }
+  .today-action, .today-asks button { min-height: 44px; }
+  .quick-card { min-height: 60px; }
+  .quick-canvas { min-height: 44px; padding-block: 8px; }
+  .settings-dialog button, .dialog-actions button { min-height: 40px; }
+  .ns-btn, .ns-link, .ns-toolbar button, .ns-tabs button, .ns-modes button, .ns-folders button,
+  .ns-folders summary, .ns-search, .ns-title { min-height: 40px; }
+  .ns-link, .ns-toolbar button, .ns-tabs button, .ns-modes button { min-width: 40px; display: inline-flex; align-items: center; }
+  .ns-toolbar button { justify-content: center; }
+  #tab-filter, .settings-dialog input, .settings-dialog select, .settings-dialog textarea,
+  .orbit-note-meta input, .orbit-answer-note textarea, .orbit-agent-form textarea { font-size: 16px; }
+  .orbit-tabs-open { min-height: 42px; }
+  .orbit-tabs-row-main { gap: 4px; }
+  .orbit-tabs-head-actions button, .orbit-tabs-toolbar button, .orbit-tabs-sections button { min-height: 38px; }
+}
+
+/* ---------- phone and tablet layout ---------- */
+@media (max-width: 900px) {
+  .topbar { padding-top: 0; }
+  .brand { min-height: 44px; }
+  .canvas-button { min-height: 40px; }
+  .address { min-height: 40px; }
+  .dashboard { padding-bottom: calc(18px + var(--orbit-safe-bottom)); }
+  .hero h1 { overflow-wrap: anywhere; }
+  .sidebar { inset: 58px auto 0 0; padding-bottom: var(--orbit-safe-bottom); }
+  .sidebar-scroll { overscroll-behavior: contain; }
+  .sidebar-bottom { padding-bottom: calc(12px + var(--orbit-safe-bottom)); }
+  .settings-dialog { max-height: calc(var(--orbit-vv-height, 100dvh) - 20px); }
+  .settings-dialog form { max-height: inherit; overflow: auto; }
+}
+
+@media (max-width: 520px) {
+  .toolbar { padding-right: 7px; }
+  .canvas-button span { display: none; }
+  .canvas-button { padding-inline: 9px; }
+  .dashboard { padding-inline: 12px; }
+  .hero-copy { padding-inline: 18px; }
+  .hero h1 { font-size: clamp(40px, 12.5vw, 58px); }
+  .hero-purpose { font-size: 13px; }
+  .quick-card { grid-template-columns: 68px minmax(0, 1fr); }
+  .today-plan-time { flex-basis: auto; white-space: normal; min-width: 56px; }
+  .today-upcoming-date { flex-basis: 46px; }
+  .orbit-return-source { bottom: calc(var(--orbit-nav-height) + 8px + var(--orbit-safe-bottom)); }
+}
+
+/* Text at 200% must wrap instead of leaving the screen. */
+@media (max-width: 430px) {
+  .today-subject-head { flex-wrap: wrap; }
+  .today-study-stats { flex-wrap: wrap; gap: 8px 16px; }
+  .saved-link-view { padding-inline: 16px; }
+  .saved-link-view h1 { font-size: clamp(30px, 9vw, 46px); }
+  .saved-link-actions, .dialog-actions { flex-direction: column; align-items: stretch; }
+  .saved-link-actions > *, .dialog-actions > * { justify-content: center; text-align: center; }
+  .settings-footer { flex-direction: column; }
+  .settings-footer .primary-button { width: 100%; }
+}
+
+/* ---------- landscape phones and short screens ---------- */
+@media (orientation: landscape) and (max-height: 500px) {
+  .shell { grid-template-rows: 48px minmax(0, 1fr) 0; }
+  .shell.has-bottom-nav { grid-template-rows: 48px minmax(0, 1fr) auto; }
+  .statusbar { display: none; }
+  .topbar { min-height: 48px; }
+  .brand { font-size: 17px; }
+  .brand-symbol { width: 26px; height: 26px; }
+  .orbit-bottom-nav { padding-top: 2px; }
+  .orbit-bottom-nav button { min-height: 40px; }
+  .orbit-bottom-nav button span { font-size: 9.5px; }
+  .dashboard { padding-block: 10px 16px; }
+  .hero { min-height: 200px; }
+  .hero h1 { font-size: clamp(34px, 9.5vh, 54px); margin-block: 8px 14px; }
+  .hero-purpose { margin-block: -4px 10px; }
+  .quick-access { margin-top: 14px; }
+  .quick-card .mini-art { height: 58px; }
+  .orbit-return-source { bottom: calc(var(--orbit-nav-height) + 6px); }
+  .orbit-agent-welcome { padding-top: 0; }
+  .orbit-agent-welcome h1 { font-size: 30px; margin-bottom: 10px; }
+}
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 730px) {
+  .sidebar { inset: 48px auto 0 0; width: min(320px, 48vw); }
+  .mobile-scrim { inset: 48px 0 0; }
+  .shell.has-bottom-nav .sidebar { inset: 48px auto calc(var(--orbit-nav-height) + var(--orbit-safe-bottom)) 0; }
+  .shell.has-bottom-nav .mobile-scrim { inset: 48px 0 calc(var(--orbit-nav-height) + var(--orbit-safe-bottom)) 0; }
+}
+@media (orientation: landscape) and (max-height: 380px) {
+  .hero { min-height: 170px; }
+  .hero h1 { font-size: clamp(28px, 9vh, 40px); }
+  .hero-purpose { display: none; }
+  .orbit-bottom-nav span { position: absolute; clip-path: inset(50%); }
+  .orbit-bottom-nav button { min-height: 38px; }
+}
+
+/* ---------- long-press menu ---------- */
+.orbit-context-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 79;
+  border: 0;
+  padding: 0;
+  background: #07060bb0;
+  backdrop-filter: blur(2px);
+}
+.orbit-context-menu {
+  position: fixed;
+  z-index: 80;
+  width: min(250px, calc(100vw - 16px));
+  display: grid;
+  gap: 2px;
+  padding: 7px;
+  border: 1px solid #ffffff26;
+  border-radius: 14px;
+  background: #1c1928f7;
+  box-shadow: 0 22px 60px #000000a6, inset 0 1px #ffffff12;
+  color: #f3e9ef;
+}
+.orbit-context-title {
+  margin: 3px 8px 6px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: #bdb2c9;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.orbit-context-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: #f6eef3;
+  font-size: 13px;
+  text-align: left;
+}
+.orbit-context-menu button:hover, .orbit-context-menu button:focus-visible { background: #ffffff14; }
+.orbit-context-menu button.is-danger { color: #ffb3a6; }
+.orbit-context-menu svg { flex: none; color: #ffb28b; }
+.orbit-context-menu button.is-danger svg { color: #ff9c8d; }
+
+/* ---------- offline banner ---------- */
+.orbit-offline-banner {
+  position: fixed;
+  z-index: 78;
+  top: calc(6px + var(--orbit-safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(560px, calc(100vw - 16px));
+  padding: 8px 9px 8px 12px;
+  border: 1px solid #ffb18b5c;
+  border-radius: 12px;
+  background: #241c2df7;
+  color: #ffe6d6;
+  font-size: 12px;
+  box-shadow: 0 14px 40px #00000073;
+}
+.orbit-offline-banner[hidden] { display: none; }
+.orbit-offline-banner span { flex: 1; min-width: 0; }
+.orbit-offline-banner button {
+  min-height: 36px;
+  padding: 0 11px;
+  border: 1px solid #ffb18b66;
+  border-radius: 8px;
+  background: #ff9b7821;
+  color: #ffe6d6;
+  font-size: 12px;
+}
+.orbit-offline-banner button[data-offline-retry] { flex: none; }
+.orbit-offline-dismiss { width: 36px; padding: 0 !important; display: grid; place-items: center; }
+
+/* The install panel only appears inside Settings. */
+#settings-install .dialog-copy { margin: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-context-menu, .orbit-offline-banner { transition: none; }
+}

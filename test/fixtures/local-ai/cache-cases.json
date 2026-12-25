@@ -1,0 +1,17 @@
+{
+  "healthy": [
+    { "url": "https://example.test/config.json", "bytes": 1200, "validJson": true },
+    { "url": "https://example.test/onnx/model_quantized.onnx", "bytes": 100000 }
+  ],
+  "missingWeights": [
+    { "url": "https://example.test/config.json", "bytes": 1200, "validJson": true }
+  ],
+  "zeroByteFile": [
+    { "url": "https://example.test/config.json", "bytes": 1200, "validJson": true },
+    { "url": "https://example.test/onnx/model_quantized.onnx", "bytes": 0 }
+  ],
+  "brokenJson": [
+    { "url": "https://example.test/config.json", "bytes": 12, "validJson": false },
+    { "url": "https://example.test/onnx/model_quantized.onnx", "bytes": 100000 }
+  ]
+}

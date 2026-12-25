@@ -1,6 +1,7 @@
 import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
 import { BlockList, isIP } from 'node:net';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { Parser } from 'htmlparser2';
 import { publicAddress } from '../src/state.js';
 
@@ -32,10 +33,26 @@ function publicRecord({ address, family }) {
 }
 
 export class ReaderError extends Error {
-  constructor(status, message) {
+  constructor(status, message, reason = 'unavailable') {
     super(message);
     this.status = status;
+    this.reason = reason;
   }
+}
+
+// Map an upstream HTTP status to a plain explanation the reader UI can show.
+export function statusError(statusCode) {
+  if (statusCode === 401 || statusCode === 403) {
+    return new ReaderError(502, 'This page needs sign-in or blocks automated reading. Open it on your device instead.', 'signin');
+  }
+  if (statusCode === 404 || statusCode === 410) {
+    return new ReaderError(502, 'This page was not found on this site.', 'notfound');
+  }
+  if (statusCode === 429) {
+    return new ReaderError(502, 'This site is limiting requests right now. Try again in a moment.', 'ratelimit');
+  }
+  if (statusCode >= 500) return new ReaderError(502, 'This site is having trouble right now. Try again later.', 'server');
+  return new ReaderError(502, 'The site did not return a readable page. It may require sign-in or verification.', 'refused');
 }
 
 function connect(url, peer, signal) {
@@ -46,7 +63,7 @@ function connect(url, peer, signal) {
       path: url.pathname + url.search, signal, agent: false, maxHeaderSize: 32768,
       headers: {
         Host: url.hostname, Accept: 'text/html, application/xhtml+xml, text/plain',
-        'Accept-Encoding': 'identity', 'User-Agent': 'OrbitBrowser/1.0 (public reader; https://orbitcloudbrowser.vercel.app/)',
+        'Accept-Encoding': 'gzip, deflate, br', 'User-Agent': 'OrbitBrowser/1.0 (public reader; https://orbitcloudbrowser.vercel.app/)',
       },
     }, resolve);
     upstream.once('error', reject);
@@ -58,10 +75,19 @@ const omitTags = new Set('nav footer aside form button select textarea dialog ca
 const blocks = new Set('h1 h2 h3 h4 h5 h6 p div br section li pre blockquote main article tr header figure figcaption dd dt hr'.split(' '));
 const wikiFurniture = /(?:^|\s)(?:vector-menu|mw-portlet|mw-indicators|mw-editsection|mw-references-wrap|mw-collapsible-toggle|infobox|navbox|sidebar|shortdescription|hatnote|reference|reflist|metadata|thumb|toc|ambox)(?=\s|$)/i;
 const clean = text => text.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
+// Cookie notices and sign-up prompts repeat on many news sites and are not article text.
+const furniture = /(?:^|[\s_-])(?:cookie[-_ ]?(?:banner|notice|consent|policy)|consent[-_ ]?(?:banner|dialog|wall)|gdpr[-_ ]?(?:banner|notice)|newsletter[-_ ]?(?:signup|promo|banner)|subscribe[-_ ]?(?:promo|banner))(?:$|[\s_-])/i;
+// Match whole class tokens only. A subclass such as "vector-feature-toc" is not a table of contents.
+const contentsClasses = new Set(['toc', 'table-of-contents', 'region-contents', 'contents-heading', 'toc-numbered-mark', 'nav-panel']);
+const isContents = attrs => contentsClasses.has(String(attrs.id || '').toLowerCase()) ||
+  String(attrs.class || '').toLowerCase().split(/\s+/).some(name => contentsClasses.has(name));
+const appShell = /(?:id=["'](?:root|app|__next|__nuxt|main-app)["']|__NEXT_DATA__|__NUXT__|data-reactroot|window\.__[A-Z_]+__)/i;
 
 export function extractReaderText(html) {
   const paragraphs = [];
   let title = '';
+  let ogTitle = '';
+  let heading = '';
   let description = '';
   let text = '';
   let depth = 0;
@@ -70,6 +96,7 @@ export function extractReaderText(html) {
   let bodyAt = 0;
   let mediaWiki = false;
   let inTitle = false;
+  let inHeading = false;
   let truncated = false;
   let total = 0;
   function flush() {
@@ -90,6 +117,7 @@ export function extractReaderText(html) {
       if (attrs.id === 'mw-content-text' || attrs.id === 'content' && /\bmw-body\b/.test(attrs.class)) mediaWiki = true;
       if (omitTags.has(name) || 'hidden' in attrs || attrs['aria-hidden'] === 'true' ||
           ['navigation', 'banner', 'complementary', 'menu', 'menubar'].includes(attrs.role) ||
+          furniture.test((attrs.id || '') + ' ' + (attrs.class || '')) || isContents(attrs) ||
           mediaWiki && (wikiFurniture.test(attrs.class) || ['figure', 'figcaption'].includes(name))) {
         hiddenAt = depth;
         return;
@@ -97,8 +125,12 @@ export function extractReaderText(html) {
       if (blocks.has(name)) flush();
       if (!bodyAt && (attrs.id === 'mw-content-text' || attrs.itemprop === 'articleBody')) bodyAt = depth;
       if (name === 'title') inTitle = true;
+      if (name === 'h1') inHeading = true;
       if (name === 'meta' && (attrs.name === 'description' || attrs.property === 'og:description')) {
         description ||= clean(attrs.content || '').slice(0, 600);
+      }
+      if (name === 'meta' && (attrs.property === 'og:title' || attrs.name === 'twitter:title')) {
+        ogTitle ||= clean(attrs.content || '').slice(0, 180);
       }
       if (!mainAt && (name === 'article' || name === 'main' || attrs.role === 'main')) mainAt = depth;
     },
@@ -106,8 +138,11 @@ export function extractReaderText(html) {
       if (hiddenAt) return;
       if (inTitle) {
         if (title.length < 400) title += value;
-      } else if (text.length < 20000) text += value;
-      else if (value.trim()) truncated = true;
+      } else {
+        if (inHeading && heading.length < 200) heading += value;
+        if (text.length < 20000) text += value;
+        else if (value.trim()) truncated = true;
+      }
     },
     onclosetag(name) {
       if (!hiddenAt && blocks.has(name)) flush();
@@ -115,6 +150,7 @@ export function extractReaderText(html) {
       if (bodyAt === depth) bodyAt = 0;
       if (mainAt === depth) mainAt = 0;
       if (name === 'title') inTitle = false;
+      if (name === 'h1') inHeading = false;
       depth--;
     },
   });
@@ -141,7 +177,11 @@ export function extractReaderText(html) {
     }
   }
   if (!unique.size && description) unique.add(description);
-  return { title: clean(title).slice(0, 180), paragraphs: [...unique], truncated };
+  const requiresJavaScript = !unique.size && (appShell.test(html) || /<script\b/i.test(html));
+  return {
+    title: clean(title || ogTitle || heading).slice(0, 180), paragraphs: [...unique], truncated,
+    requiresJavaScript,
+  };
 }
 
 function framePolicy(headers) {
@@ -156,64 +196,113 @@ function framePolicy(headers) {
   return null;
 }
 
+function decoderFor(encoding) {
+  if (!encoding || encoding === 'identity') return null;
+  if (encoding === 'gzip' || encoding === 'x-gzip') return createGunzip();
+  if (encoding === 'deflate') return createInflate();
+  if (encoding === 'br') return createBrotliDecompress();
+  return undefined;
+}
+
 async function readDocument(response, signal) {
   const type = String(response.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
   if (!['text/plain', 'text/html', 'application/xhtml+xml'].includes(type) ||
-      /attachment/i.test(response.headers['content-disposition'] || '') ||
-      !['identity', undefined].includes(response.headers['content-encoding'])) {
-    throw new ReaderError(415, 'This file format cannot be displayed in Reader View.');
+      /attachment/i.test(response.headers['content-disposition'] || '')) {
+    throw new ReaderError(415, 'This file format cannot be displayed in Reader View.', 'format');
   }
+  const encoding = String(response.headers['content-encoding'] || 'identity').split(',')[0].trim().toLowerCase();
+  const decoder = decoderFor(encoding);
+  if (decoder === undefined) throw new ReaderError(415, 'This file format cannot be displayed in Reader View.', 'format');
+  const source = decoder ? response.pipe(decoder) : response;
   const chunks = [];
   let size = 0;
-  for await (const chunk of response) {
-    signal.throwIfAborted();
-    const remaining = maxBytes - size;
-    chunks.push(chunk.subarray(0, remaining));
-    size += chunk.length;
-    if (size >= maxBytes) break;
+  try {
+    for await (const chunk of source) {
+      signal.throwIfAborted();
+      const remaining = maxBytes - size;
+      chunks.push(chunk.subarray(0, remaining));
+      size += chunk.length;
+      if (size >= maxBytes) break;
+    }
+  } catch (error) {
+    if (signal.aborted) throw error;
+    const damaged = decoder && typeof error.code === 'string' && error.code.startsWith('Z_');
+    throw new ReaderError(502, damaged ? 'The site sent a damaged compressed page.'
+      : 'The connection to the site ended before the page arrived.', damaged ? 'damaged' : 'network');
+  } finally {
+    if (decoder) source.destroy();
   }
   const body = Buffer.concat(chunks).toString('utf8');
   const plain = type === 'text/plain' ? clean(body) : null;
   const document = plain === null ? extractReaderText(body) : {
     title: '', paragraphs: [plain.slice(0, maxCharacters)].filter(Boolean), truncated: plain.length > maxCharacters,
+    requiresJavaScript: false,
   };
   return { ...document, truncated: size >= maxBytes || document.truncated, blockedBy: framePolicy(response.headers) };
 }
 
 export async function readPublicPage(value, {
-  signal = AbortSignal.timeout(9000), resolve = lookup, open = connect, ownHost,
+  signal = AbortSignal.timeout(18000), resolve = lookup, open = connect, ownHost,
 } = {}) {
   let destination = value;
+  let previous = null;
+  const first = publicAddress(destination);
   const seen = new Set();
   for (let hop = 0; hop <= maxRedirects; hop++) {
     signal.throwIfAborted();
     const url = publicAddress(destination);
-    if (!url || url.hostname === ownHost) throw new ReaderError(400, 'Enter a public HTTPS website address.');
+    if (!url || url.hostname === ownHost) {
+      if (previous) {
+        const insecure = /^http:\/\//i.test(destination);
+        throw new ReaderError(400, insecure
+          ? 'This site redirected to an insecure address, so Orbit stopped.'
+          : 'This site redirected to an address Orbit cannot open.', 'redirect');
+      }
+      throw new ReaderError(400, 'Enter a public HTTPS website address.', 'address');
+    }
     url.hash = '';
-    if (seen.has(url.href)) break;
+    if (seen.has(url.href)) throw new ReaderError(502, 'The site redirected in a loop.', 'redirect');
     seen.add(url.href);
-    const answers = await resolve(url.hostname, { all: true, verbatim: true });
+    let answers;
+    try {
+      answers = await resolve(url.hostname, { all: true, verbatim: true });
+    } catch (error) {
+      if (signal.aborted) throw error;
+      throw new ReaderError(502, 'This site address could not be found. Check the address and try again.', 'dns');
+    }
     signal.throwIfAborted();
     if (!answers.length || !answers.every(publicRecord)) {
-      throw new ReaderError(403, 'This address is unavailable to the public reader.');
+      throw new ReaderError(403, 'This address is unavailable to the public reader.', 'private');
     }
     const peer = answers.find(record => record.family === 4) ?? answers[0];
-    const response = await open(url, peer, signal);
+    let response;
+    try {
+      response = await open(url, peer, signal);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      throw new ReaderError(502, 'The site closed the connection before it sent the page. Try again.', 'network');
+    }
     try {
       signal.throwIfAborted();
       if ([301, 302, 303, 307, 308].includes(response.statusCode)) {
         const next = response.headers.location;
-        if (!next || /[\p{Cc}\\]/u.test(next)) break;
-        destination = new URL(next, url).href;
+        if (!next || /[\p{Cc}\\]/u.test(next)) {
+          throw new ReaderError(502, 'The site sent an incomplete redirect.', 'redirect');
+        }
+        try {
+          previous = url.href;
+          destination = new URL(next, url).href;
+        } catch {
+          throw new ReaderError(502, 'The site sent an invalid redirect.', 'redirect');
+        }
         continue;
       }
-      if (response.statusCode !== 200) {
-        throw new ReaderError(502, 'The site did not return a readable page. It may require sign-in or verification.');
-      }
-      return { url: url.href, ...await readDocument(response, signal) };
+      if (response.statusCode !== 200) throw statusError(response.statusCode);
+      const document = await readDocument(response, signal);
+      return { url: url.href, redirected: Boolean(first && url.href !== first.href), ...document };
     } finally {
       response.destroy();
     }
   }
-  throw new ReaderError(502, 'The site redirected too many times.');
+  throw new ReaderError(502, 'The site redirected too many times.', 'redirect');
 }

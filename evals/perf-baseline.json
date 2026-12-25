@@ -1,0 +1,140 @@
+{
+  "measuredAt": "2026-12-21T21:26:30.287Z",
+  "dist": "/tmp/perf-baseline-dist",
+  "chromium": "159.0.8154.6",
+  "trials": 3,
+  "inventory": {
+    "entry": "/assets/index-DuEeUg-U.js",
+    "initialFiles": 6,
+    "initialRawBytes": 559919,
+    "initialGzipBytes": 226356,
+    "files": {
+      "/assets/inter-latin-wght-normal-Dx4kXJAl.woff2": {
+        "rawBytes": 48256,
+        "gzipBytes": 48254
+      },
+      "/assets/instrument-serif-latin-400-normal-DnYpCC2O.woff2": {
+        "rawBytes": 21032,
+        "gzipBytes": 21054
+      },
+      "/assets/index-DuEeUg-U.js": {
+        "rawBytes": 355660,
+        "gzipBytes": 124117
+      },
+      "/assets/browser-tabs-DmaWhoey.js": {
+        "rawBytes": 9651,
+        "gzipBytes": 4014
+      },
+      "/assets/match-DlrUdrCj.js": {
+        "rawBytes": 2126,
+        "gzipBytes": 1000
+      },
+      "/assets/index-B1yz6NPE.css": {
+        "rawBytes": 123194,
+        "gzipBytes": 27917
+      }
+    },
+    "precacheFiles": 41
+  },
+  "desktopCold": {
+    "fcpMs": 336,
+    "lcpMs": 336,
+    "domContentLoadedMs": 178.2,
+    "loadMs": 216.8,
+    "longTaskCount": 1,
+    "longTaskTotalMs": 53,
+    "totalBlockingMs": 3,
+    "longestTaskMs": 53,
+    "requests": 9,
+    "resourceCount": 8,
+    "jsRequests": 3,
+    "jsTransferBytes": 130031,
+    "cssRequests": 1,
+    "cssTransferBytes": 28217,
+    "totalTransferBytes": 253646,
+    "duplicateResources": []
+  },
+  "mobileCold": {
+    "fcpMs": 580,
+    "lcpMs": 672,
+    "domContentLoadedMs": 325.4,
+    "loadMs": 629.9,
+    "longTaskCount": 1,
+    "longTaskTotalMs": 306,
+    "totalBlockingMs": 256,
+    "longestTaskMs": 306,
+    "requests": 9,
+    "resourceCount": 8,
+    "jsRequests": 3,
+    "jsTransferBytes": 130031,
+    "cssRequests": 1,
+    "cssTransferBytes": 28217,
+    "totalTransferBytes": 253646,
+    "duplicateResources": []
+  },
+  "dashboardEmpty": {
+    "clickToInputMs": 279,
+    "turnsShown": 0,
+    "transcriptScrollHeight": 659,
+    "heapUsedBytes": 7762896,
+    "heapDeltaBytes": 2357960,
+    "longTaskTotalMs": 0,
+    "typing": {
+      "keys": 54,
+      "handlerAverageMs": 0.18,
+      "handlerP95Ms": 0.3,
+      "handlerWorstMs": 0.6
+    },
+    "requestCount": 31
+  },
+  "dashboardLong": {
+    "clickToInputMs": 323,
+    "turnsShown": 16,
+    "transcriptScrollHeight": 36872,
+    "heapUsedBytes": 10150120,
+    "heapDeltaBytes": 4400148,
+    "longTaskTotalMs": 61,
+    "typing": {
+      "keys": 54,
+      "handlerAverageMs": 0.19,
+      "handlerP95Ms": 0.3,
+      "handlerWorstMs": 0.5
+    },
+    "requestCount": 31
+  },
+  "searchLargeWorkspace": {
+    "keystrokes": 57,
+    "keyAverageMs": 13.38,
+    "keyP95Ms": 28.1,
+    "keyWorstMs": 45.4,
+    "frameAverageMs": 26.89,
+    "suggestionsVisible": true
+  },
+  "canvas150": {
+    "openMs": 429,
+    "renderedCards": 150,
+    "totalCards": 150,
+    "zoomFrameMedianMs": 51.9,
+    "zoomFrameWorstMs": 104.1,
+    "settleFrameMs": 0.4
+  },
+  "canvas600": {
+    "openMs": 722,
+    "renderedCards": 600,
+    "totalCards": 600,
+    "zoomFrameMedianMs": 30.3,
+    "zoomFrameWorstMs": 309.6,
+    "settleFrameMs": 0.4
+  },
+  "serviceWorker": {
+    "controlled": true,
+    "registered": true,
+    "cacheNames": 2,
+    "cachedByCache": {
+      "orbit-shell-files-v1-38249d6475b17126da1e": 42,
+      "orbit-shell-meta-v1": 1
+    },
+    "shellRequests": 7,
+    "requestCount": 9
+  }
+}

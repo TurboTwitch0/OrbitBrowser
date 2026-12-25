@@ -167,9 +167,26 @@ self.addEventListener('fetch', event => {
       }
       const manifest = await currentManifest();
       const cached = manifest && await caches.match(shellPath, { cacheName: shellPrefix + manifest.version, ignoreVary: true });
-      return cached || new Response('OrbitBrowser needs one online visit to save the workspace.', {
+      if (cached) return cached;
+      // A first visit that failed offline gets a page that explains the state
+      // and offers a retry, instead of a blank browser error.
+      const fallback = '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
+        '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+        '<title>Orbit is offline</title><style>' +
+        'body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;' +
+        'background:#0d0e16;color:#f3eee8;font:16px/1.6 system-ui,-apple-system,sans-serif}' +
+        'main{max-width:34rem}img{width:56px;height:56px;border-radius:16px}' +
+        'h1{margin:18px 0 8px;font-size:1.6rem}p{margin:0 0 10px;color:#cfc7da}' +
+        'button{min-height:48px;padding:0 18px;border:0;border-radius:12px;background:#ff8556;' +
+        'color:#251620;font:600 15px system-ui,sans-serif;cursor:pointer}' +
+        '</style></head><body><main><img src="/icon-192.png" alt="">' +
+        '<h1>Orbit is offline</h1>' +
+        '<p>This device has not saved Orbit yet. Connect to the internet once, then reload. ' +
+        'After that, saved pages, notes, chats and the app open without a connection.</p>' +
+        '<button type="button" onclick="location.reload()">Try again</button></main></body></html>';
+      return new Response(fallback, {
         status: 503,
-        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
       });
     })());
   } else if (!url.search && request.destination === 'worker' && workerPattern.test(url.pathname)) {

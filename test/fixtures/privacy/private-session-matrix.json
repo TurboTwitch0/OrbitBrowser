@@ -1,0 +1,30 @@
+{
+  "blocked": [
+    "orbit.navigation",
+    "orbit.tabs",
+    "orbit.resume.v1",
+    "orbit.recent-tabs.v1",
+    "orbit.recent-searches.v1",
+    "orbit.search-frequency.v1",
+    "orbit.source-browser.v1",
+    "orbit.draft.note.v1",
+    "orbit.draft.link.v1",
+    "orbit.turbo.conversations.v1",
+    "orbit.agent-workspace.v1",
+    "orbit.answer-notes.v1",
+    "orbit.pages",
+    "orbit.research.v1",
+    "orbit.boards.v1",
+    "orbit.study-progress.v1",
+    "orbit.memory.v1",
+    "orbit.saved-readings.v1",
+    "orbit.reader-highlights.v1",
+    "orbit.links"
+  ],
+  "allowed": [
+    "orbit.settings",
+    "orbit.audio",
+    "orbit.research.style",
+    "orbit.privacy.v1"
+  ]
+}

@@ -27,7 +27,7 @@ export function planTasks(items) {
 export function loadAnswerNotes(stored = read(NOTES, [])) {
   if (!Array.isArray(stored)) return [];
   return stored.flatMap(note => {
-    if (!/^note-[a-f0-9-]{36}$/.test(note?.id) || !['home', 'study', 'workshop'].includes(note.spaceId) ||
+    if (!/^note-[a-f0-9-]{36}$/.test(note?.id) || !['home', 'study', 'workshop', 'research'].includes(note.spaceId) ||
         typeof note.text !== 'string' || typeof note.title !== 'string') return [];
     const tags = parseTags(note.tags);
     const folder = normalizeFolder(note.folder);
@@ -52,7 +52,7 @@ export function loadAnswerNotes(stored = read(NOTES, [])) {
 
 // Only write the entries this tab changed. Saving a stale copy of the whole
 // notebook loses other tabs' edits and can even restore deleted notes.
-export function saveAnswerNotes(changed, removed = []) {
+export function saveAnswerNotes(changed, removed = [], { force = false } = {}) {
   const failure = { ok: false, error: 'Could not save changes. Check site storage.' };
   const stored = read(NOTES, null);
   if (!Array.isArray(stored)) {
@@ -60,7 +60,8 @@ export function saveAnswerNotes(changed, removed = []) {
     catch { return failure; }
   }
   const byId = new Map((stored || []).map(entry => [entry?.id, entry]));
-  for (const note of [...changed, ...removed]) {
+  // `force` is used only after the user chooses to keep their version.
+  if (!force) for (const note of [...changed, ...removed]) {
     const previous = originals.get(note);
     const current = byId.get(note.id);
     if (JSON.stringify(previous) !== JSON.stringify(current)) {

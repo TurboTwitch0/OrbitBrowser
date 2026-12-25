@@ -31,7 +31,10 @@ const icons = {
   link: '<path d="m10 13 4-4M9 16l-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m0 10a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-1 1" transform="translate(1 0) scale(.92)"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   bookmark: '<path d="M6 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18l-6-4-6 4z"/>',
-  pin: '<path d="M9 4h6l-1 6 3 3H7l3-3-1-6Zm3 9v7"/>'
+  pin: '<path d="M9 4h6l-1 6 3 3H7l3-3-1-6Zm3 9v7"/>',
+  research: '<path d="M4 5a2 2 0 0 1 2-2h5v16H6a2 2 0 0 0-2 2Zm16 0a2 2 0 0 0-2-2h-5v16h5a2 2 0 0 1 2 2Z"/><path d="M15 16l3 3 3-4"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.8-.9 1.4v.8M12 17h.01"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8m-8 4h5"/>'
 };
 
 export function icon(name, size = 18) {

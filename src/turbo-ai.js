@@ -1,4 +1,5 @@
-import { hasAnyTurboModelFiles, hasTurboModelFiles, turboVariant, TURBO_AI_MODEL_CACHES } from './turbo-ai-model.js';
+import { hasAnyTurboModelFiles, inspectTurboModelCache, repairTurboModelCache, turboVariant, TURBO_AI_MODEL_CACHES } from './turbo-ai-model.js';
+import { createMeter, downloadState, generationOptions, normalizeProgress } from './local-ai.js';
 
 export const TURBO_AI_MODEL_NAME = 'Qwen2.5 0.5B Instruct';
 export const TURBO_AI_MODEL_DOWNLOAD_MB = 280;
@@ -7,9 +8,13 @@ const OFFLINE_WAIT = 25_000;
 const SHELL_META = 'orbit-shell-meta-v1';
 const SHELL_FILES = 'orbit-shell-files-v1-';
 const AI_WORKER_CACHE = 'orbit-ai-worker-v1';
-const LOAD_TIMEOUT = 5 * 60_000;
-const STREAM_TIMEOUT = 120_000;
-const CANCEL_TIMEOUT = 6_000;
+const LOAD_TIMEOUT = 8 * 60_000;
+// A slow graphics card can take a long time for the first token. After that we
+// only fail when the stream goes quiet, not when one reply is simply long.
+const FIRST_TOKEN_TIMEOUT = 180_000;
+const STREAM_IDLE_TIMEOUT = 90_000;
+const STREAM_TOTAL_TIMEOUT = 12 * 60_000;
+const CANCEL_TIMEOUT = 3_000;
 const INPUT_BUDGET = 2500;
 const SYSTEM_BUDGET = 600;
 const encoder = new TextEncoder();
@@ -88,11 +93,24 @@ async function probeGraphics() {
 export async function getTurboOfflineStatus() {
   const { graphics, variant } = await probeGraphics();
   const status = { graphics, supported: offlineSupported(), shellReady: false, workerCached: false, modelCached: false, modelPartial: false, ready: false };
+  // Report the saved model even when the offline shell is absent, so resume and
+  // repair work in every build.
+  try {
+    if (variant) {
+      const inspection = await inspectTurboModelCache(variant).catch(() => null);
+      status.download = downloadState({
+        expected: inspection?.expected ?? 0,
+        present: inspection?.present ?? 0,
+        complete: inspection?.complete === true,
+      });
+      status.cacheHealth = inspection?.health ?? null;
+      status.modelCached = inspection?.complete === true;
+      if (!status.modelCached) status.modelPartial = await hasAnyTurboModelFiles();
+    }
+  } catch { /* Storage can be blocked in private browsing. */ }
   if (!status.supported) return status;
   try {
     await preparingOfflineWorker;
-    // A cancelled or failed download still holds space until the user removes it.
-    status.modelPartial = await hasAnyTurboModelFiles();
     const metadata = await (await caches.match('/.orbit-shell-current', { cacheName: SHELL_META }))?.json();
     if (!metadata?.version || !Array.isArray(metadata.assets)) return status;
     const cacheName = SHELL_FILES + metadata.version;
@@ -107,8 +125,6 @@ export async function getTurboOfflineStatus() {
       const paths = new Set((await (await caches.open(cacheName)).keys()).map(request => new URL(request.url).pathname));
       status.shellReady = paths.has('/index.html') && metadata.assets.every(path => paths.has(path));
     }
-    if (variant && status.workerCached) status.modelCached = await hasTurboModelFiles(variant);
-    if (status.modelCached) status.modelPartial = false;
     status.ready = status.shellReady && status.workerCached && status.modelCached;
   } catch {
     // Private browsing, cleared storage, or GPU policy can prevent offline checks.
@@ -132,6 +148,11 @@ export async function removeModelCaches(names) {
 
 export function removeTurboAiModel() {
   return removeModelCaches(TURBO_AI_MODEL_CACHES);
+}
+
+/** Delete only broken Standard files, so the next load downloads them again. */
+export function repairTurboAiModel(variant) {
+  return repairTurboModelCache(variant);
 }
 
 async function keepOfflineWorker() {
@@ -187,11 +208,12 @@ function specializationFrom(messages) {
 }
 
 /** Keep one on-device model alive in a dedicated worker until explicitly unloaded. */
-export function createTurboAI({ onProgress } = {}) {
+export function createTurboAI({ onProgress, onStats, settings } = {}) {
   let worker;
   let modelId;
   let pending;
   let nextRequestId = 0;
+  let currentSettings = settings;
 
   function settle(job, error, result) {
     if (pending !== job) return;
@@ -222,9 +244,18 @@ export function createTurboAI({ onProgress } = {}) {
   function waitForMessage(job) {
     if (job.kind === 'load') {
       refreshTimeout(job, LOAD_TIMEOUT, new TurboAIError('timeout', 'The model took too long to load. Check your connection and try again.'));
-    } else {
-      refreshTimeout(job, STREAM_TIMEOUT, new TurboAIError('timeout', 'Standard stopped responding. Retry or choose Lite to use the CPU.'));
+      return;
     }
+    const waited = job.meter?.result().elapsedMs ?? 0;
+    const firstTokenTimeout = job.text.length === 0;
+    if (waited > STREAM_TOTAL_TIMEOUT) {
+      fail(job, new TurboAIError('timeout', 'The reply took too long and was stopped. Try a shorter message or choose Lite.'));
+      return;
+    }
+    refreshTimeout(job, firstTokenTimeout ? FIRST_TOKEN_TIMEOUT : STREAM_IDLE_TIMEOUT,
+      new TurboAIError('timeout', firstTokenTimeout
+        ? 'The graphics device is taking too long to start the reply. Choose Lite to use the processor.'
+        : 'Standard stopped sending words. Retry, or choose Lite to use the processor.'));
   }
 
   function handleMessage(event) {
@@ -247,6 +278,9 @@ export function createTurboAI({ onProgress } = {}) {
         preparingOfflineWorker = keepOfflineWorker().finally(() => { preparingOfflineWorker = undefined; });
         settle(job, null, modelId);
       } else if (job.text.trim()) {
+        const stats = { ...job.meter.result(), ...(payload?.stats ?? {}) };
+        job.stats = stats;
+        onStats?.(stats);
         settle(job, null, job.text);
       } else {
         settle(job, new TurboAIError('empty', 'The model returned an empty reply. Try rephrasing your message.'));
@@ -255,9 +289,10 @@ export function createTurboAI({ onProgress } = {}) {
     }
     waitForMessage(job);
     try {
-      if (kind === 'progress' && job.kind === 'load') onProgress?.(payload);
+      if (kind === 'progress' && job.kind === 'load') onProgress?.(normalizeProgress(payload));
       if (kind === 'chunk' && job.kind === 'generation' && typeof payload === 'string') {
         job.text += payload;
+        job.meter.chunk(payload);
         job.onChunk?.(payload);
       }
     } catch (error) {
@@ -303,7 +338,10 @@ export function createTurboAI({ onProgress } = {}) {
       return;
     }
     job.stopping = true;
-    refreshTimeout(job, CANCEL_TIMEOUT, stopped());
+    // Stop a stalled graphics device at once. While words are still arriving,
+    // give the worker a moment to stop cleanly before it is torn down.
+    const stalled = job.text.length === 0;
+    refreshTimeout(job, stalled ? 500 : CANCEL_TIMEOUT, stopped());
     try {
       worker.postMessage({ id: job.id, kind: 'cancel' });
     } catch {
@@ -311,8 +349,9 @@ export function createTurboAI({ onProgress } = {}) {
     }
   }
 
-  function request(kind, payload, { signal, onChunk } = {}) {
-    const job = { id: ++nextRequestId, kind, text: '', signal, onChunk, onAbort: cancel };
+  function request(kind, payload, { signal, onChunk, meter } = {}) {
+    const job = { id: ++nextRequestId, kind, text: '', signal, onChunk, onAbort: cancel,
+      meter: meter ?? createMeter(), stats: {} };
     job.promise = new Promise((resolve, reject) => Object.assign(job, { resolve, reject }));
     pending = job;
     signal?.addEventListener('abort', job.onAbort, { once: true });
@@ -327,11 +366,16 @@ export function createTurboAI({ onProgress } = {}) {
 
   return {
     get modelId() { return modelId; },
+    get busy() { return Boolean(pending); },
+    setSettings(next) { currentSettings = next; },
     async load({ signal } = {}) {
       if (signal?.aborted) throw stopped();
       if (modelId) return modelId;
       if (pending?.kind === 'load') return pending.promise;
       startWorker();
+      // Ask the browser to keep the model. Eviction after a long download is a
+      // common cause of a model that has to download again.
+      try { await navigator.storage?.persist?.(); } catch { /* Storage policy may refuse. */ }
       return request('load', null, { signal });
     },
     async stream(messages, options = {}) {
@@ -341,6 +385,7 @@ export function createTurboAI({ onProgress } = {}) {
       return request('generation', {
         messages: trimMessages(messages),
         specialization: specializationFrom(messages),
+        generation: generationOptions(options.settings ?? currentSettings),
       }, options);
     },
     cancel,

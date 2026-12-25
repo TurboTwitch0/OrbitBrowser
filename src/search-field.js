@@ -153,7 +153,7 @@ export function bindSearchField(form, {
     selected = agent;
     pill.hidden = !agent;
     pill.innerHTML = agent ? '<button type="button" class="orbit-agent-pill" aria-label="Remove @' +
-      agent.name + '">' + icon(agent.icon, 14) + '<span>@' + agent.name + '</span>' + icon('close', 12) + '</button>' : '';
+      escape(agent.name) + '">' + icon(agent.icon, 14) + '<span>@' + escape(agent.name) + '</span>' + icon('close', 12) + '</button>' : '';
     if (emit) onAgent?.(agent?.id);
     close();
   }
@@ -182,7 +182,7 @@ export function bindSearchField(form, {
     popup.innerHTML = groups.map(group => {
       const history = group.title === 'Recent searches';
       const savedGroup = group.title === 'Saved searches' || group.title === 'Saved filters';
-      const header = group.title === 'Instant answer' ? '' : '<div class="orbit-suggest-header"><span>' + group.title + '</span>' +
+      const header = group.title === 'Instant answer' ? '' : '<div class="orbit-suggest-header"><span>' + escape(group.title) + '</span>' +
         (history ? '<span class="orbit-history-actions"><button type="button" data-clear-recent>Clear all</button><button type="button" data-clear-old>Clear older</button></span>' :
           savedGroup && group.items.length ? '<button type="button" data-clear-saved>Clear saved</button>' : '') + '</div>';
       const entries = group.items.map((choice, groupIndex) => {
@@ -200,7 +200,7 @@ export function bindSearchField(form, {
           (history ? '<button type="button" class="orbit-forget" data-forget="' + i + '" aria-label="Delete recent search ' + escape(choice.title) + '">' + icon('close', 15) + '</button>' : '') +
           (savedRow ? '<button type="button" class="orbit-forget" data-forget-saved="' + i + '" aria-label="Delete saved search ' + escape(choice.title) + '">' + icon('close', 15) + '</button>' : '') + '</div>';
       }).join('');
-      return '<div role="group" aria-label="' + group.title + '">' + header + entries + '</div>';
+      return '<div role="group" aria-label="' + escape(group.title) + '">' + header + entries + '</div>';
     }).join('') + (error ? '<p class="orbit-field-error" role="alert">' + escape(error) + '</p>' : '');
     popup.hidden = false;
     input.setAttribute('aria-expanded', 'true');

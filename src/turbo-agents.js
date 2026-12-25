@@ -1,3 +1,5 @@
+import { agentSystemById } from './agent-system.js';
+
 export const AGENTS = {
   discover: {
     label: 'App Finder', detail: 'Searches the TurboUniverse catalog',
@@ -80,7 +82,10 @@ const responseGuidance = [
 ].join(' ');
 
 export function agentSystemPrompt(agent) {
-  const instruction = Object.hasOwn(AGENTS, agent) && AGENTS[agent].instruction;
+  // A legacy mode name is tried first, then the coordinated agent registry.
+  // Agents that need no model (research, fact check and so on) return null.
+  const instruction = Object.hasOwn(AGENTS, agent) && AGENTS[agent].instruction
+    || agentSystemById(agent)?.instruction;
   if (!instruction) return null;
   return `${responseGuidance} ${instruction}`;
 }

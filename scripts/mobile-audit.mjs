@@ -1,0 +1,363 @@
+// Mobile layout audit. Checks phone, tablet, landscape, large text, long
+// conversations and large notes for horizontal overflow, off-screen buttons and
+// inputs that the keyboard can hide.
+//
+// Run the production build first: npm run build && node scripts/mobile-audit.mjs
+// Chromium needs the same LD_LIBRARY_PATH setup as the other browser scripts.
+
+import { chromium } from 'playwright';
+import { spawn } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+
+const PORT = 4174;
+const BASE = 'http://127.0.0.1:' + PORT;
+const SIZES = [
+  { width: 320, height: 568, name: '320 phone' },
+  { width: 360, height: 640, name: '360 phone' },
+  { width: 375, height: 667, name: '375 phone' },
+  { width: 390, height: 844, name: '390 phone' },
+  { width: 412, height: 915, name: '412 phone' },
+  { width: 430, height: 932, name: '430 phone' },
+  { width: 768, height: 1024, name: '768 tablet' },
+  { width: 1024, height: 768, name: '1024 tablet landscape' },
+];
+const SHORT = [
+  { width: 390, height: 420, name: '390 short height' },
+  { width: 844, height: 390, name: '844 landscape' },
+  { width: 932, height: 430, name: '932 landscape' },
+  { width: 1024, height: 600, name: '1024 short landscape' },
+];
+
+let server;
+async function preview() {
+  server = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'],
+    { cwd: process.cwd(), stdio: 'ignore' });
+  for (let attempt = 0; attempt < 60; attempt++) {
+    try {
+      const response = await fetch(BASE + '/');
+      if (response.ok) return;
+    } catch { /* still starting */ }
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  throw new Error('vite preview did not start');
+}
+
+// Runs inside the page. Returns only real, visible defects.
+function scanPage() {
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const describe = element => {
+    const name = element.tagName.toLowerCase();
+    const cls = typeof element.className === 'string' ? element.className.split(/\s+/).filter(Boolean).slice(0, 2).join('.') : '';
+    const text = (element.getAttribute('aria-label') || element.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+    return name + (element.id ? '#' + element.id : '') + (cls ? '.' + cls : '') + (text ? ' "' + text + '"' : '');
+  };
+  const insideScroller = element => {
+    for (let node = element; node && node !== document.body; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (/auto|scroll/.test(style.overflowX) && node.scrollWidth > node.clientWidth + 1) return true;
+      if (/auto|scroll/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) return true;
+    }
+    return false;
+  };
+  const visible = element => {
+    const style = getComputedStyle(element);
+    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
+    if (element.closest('[hidden], [aria-hidden="true"], svg, .skip-link')) return false;
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  };
+
+  const overflow = [];
+  const small = [];
+  for (const element of document.querySelectorAll('body *')) {
+    if (element instanceof SVGElement) continue;
+    if (!visible(element)) continue;
+    const rect = element.getBoundingClientRect();
+    // The Canvas world is a pan and zoom surface. Cards are meant to sit
+    // outside the visible part; the viewport clips them.
+    if (element.closest('.cb-viewport')) continue;
+    if ((rect.right > width + 1 || rect.left < -1) && !insideScroller(element)) {
+      overflow.push(describe(element) + ' [' + Math.round(rect.left) + '..' + Math.round(rect.right) + ']');
+    }
+    if (element.matches('button, [role="button"], a.primary-button, input, select, textarea')) {
+      if (element.closest('.turbo-md, p, li')) continue;
+      if (rect.height < 24 || rect.width < 24) small.push(describe(element) + ' [' + Math.round(rect.width) + '×' + Math.round(rect.height) + ']');
+    }
+  }
+
+  const fixed = [...document.querySelectorAll('.orbit-offline-banner, .toast, dialog[open]')].filter(visible);
+  return {
+    width, height,
+    documentOverflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - width,
+    overflow: [...new Set(overflow)].slice(0, 10),
+    small: [...new Set(small)].slice(0, 10),
+    fixedOverflow: fixed.filter(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.right > width + 1 || rect.left < -1;
+    }).map(describe),
+  };
+}
+
+const results = [];
+function record(size, label, scan) {
+  const problems = [];
+  if (scan.documentOverflow > 1) problems.push('document is ' + scan.documentOverflow + 'px wider than the screen');
+  if (scan.overflow.length) problems.push('outside the screen: ' + scan.overflow.join(' | '));
+  if (scan.small.length) problems.push('tap targets under 24px: ' + scan.small.join(' | '));
+  if (scan.fixedOverflow.length) problems.push('fixed layer outside the screen: ' + scan.fixedOverflow.join(' | '));
+  results.push({ size: size.name, step: label, ok: problems.length === 0, problems });
+}
+
+const longTurns = Array.from({ length: 14 }, (_, index) => ({
+  id: 'turn-' + index,
+  question: 'Question ' + (index + 1) + ' about a very long topic with a heading, a table and a code block to check wrapping on small screens.',
+  result: {
+    kind: 'local', private: false,
+    text: '## Answer ' + (index + 1) + '\n\n' + 'A long paragraph of saved text that must wrap without moving the page sideways. '.repeat(6) +
+      '\n\n| One | Two |\n| --- | --- |\n| a very long cell value that keeps going | another long value |\n\n```\nconst value = "' + 'x'.repeat(80) + '";\n```',
+    sources: [{ title: 'Example source with a long title', url: 'https://example.com/' + index }],
+  },
+}));
+const longNote = {
+  id: 'note-11111111-2222-3333-4444-' + '5'.repeat(12),
+  spaceId: 'study', category: 'answer-note', origin: 'user',
+  title: 'A very long study note about chromatography and reaction rates with extra words',
+  text: ('Chromatography separates mixtures by how strongly each part sticks to the paper. '.repeat(120)) + '\n\n#'.repeat(1) + ' Long heading ' + 'word '.repeat(40),
+  sources: [], tasks: [], tags: ['revision', 'exam'], folder: 'Biology',
+  createdAt: Date.now(), updatedAt: Date.now(),
+};
+
+async function audit(browser, size) {
+  const context = await browser.newContext({
+    viewport: { width: size.width, height: size.height },
+    hasTouch: true, isMobile: size.width <= 430, deviceScaleFactor: 1,
+  });
+  const page = await context.newPage();
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await page.waitForSelector('.shell', { timeout: 20000 });
+  record(size, 'home', await page.evaluate(scanPage));
+
+  // Sidebar drawer and its tab list.
+  const toggle = page.locator('#sidebar-toggle');
+  const drawer = size.width <= 900;
+  if (drawer && await toggle.isVisible()) {
+    await toggle.click();
+    await page.waitForTimeout(600);
+    record(size, 'spaces drawer', await page.evaluate(scanPage));
+  }
+
+  // Settings dialog.
+  await page.locator('#settings-toggle').click();
+  await page.waitForSelector('#settings-dialog[open]');
+  await page.waitForTimeout(150);
+  record(size, 'settings dialog', await page.evaluate(scanPage));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+
+  // Bottom navigation and long-press menu.
+  const nav = page.locator('.orbit-bottom-nav');
+  const navVisible = await nav.isVisible().catch(() => false);
+  if (size.width > 900) {
+    results.push({ size: size.name, step: 'bottom nav', ok: !navVisible, problems: navVisible ? ['bottom bar shows on a wide screen'] : [] });
+  } else if (navVisible) {
+    await page.locator('.orbit-bottom-nav [data-mobile="spaces"]').click();
+    await page.waitForTimeout(600);
+    if (await page.locator('.sidebar.sidebar-open').count()) record(size, 'bottom nav spaces', await page.evaluate(scanPage));
+    const tabs = await page.locator('.visual-tab').count().catch(() => 0);
+    if (tabs) {
+      await page.evaluate(() => {
+        const tab = document.querySelector('.visual-tab');
+        tab?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', clientX: 40, clientY: 220 }));
+      });
+      await page.waitForTimeout(700);
+      if (await page.locator('.orbit-context-menu').count()) {
+        record(size, 'long-press menu', await page.evaluate(scanPage));
+        await page.keyboard.press('Escape');
+      } else {
+        results.push({ size: size.name, step: 'long-press menu', ok: false, problems: ['long-press did not open the tab menu'] });
+      }
+    }
+    if (await page.locator('.sidebar.sidebar-open').count()) { await page.keyboard.press('Escape'); await page.waitForTimeout(150); }
+  } else {
+    results.push({ size: size.name, step: 'bottom nav', ok: false, problems: ['bottom navigation is not visible'] });
+  }
+
+  // Virtual keyboard: narrow height, focused field, bottom bar hidden.
+  if (await page.locator('.sidebar.sidebar-open').count()) { await page.keyboard.press('Escape'); await page.waitForTimeout(150); }
+  await page.locator('#command').focus();
+  // A real phone keyboard changes visualViewport. Headless Chromium has no
+  // keyboard, so set the same class and variable the keyboard listener sets.
+  await page.evaluate(() => {
+    document.documentElement.classList.add('kb-open');
+    document.documentElement.style.setProperty('--orbit-vv-height', Math.max(240, Math.round(innerHeight * 0.55)) + 'px');
+  });
+  await page.waitForTimeout(200);
+  const keyboard = await page.evaluate(() => {
+    const field = document.activeElement;
+    const rect = field.getBoundingClientRect();
+    const nav = document.querySelector('.orbit-bottom-nav');
+    return { navHidden: !nav || getComputedStyle(nav).display === 'none',
+      visible: rect.top >= 0 && rect.bottom <= window.innerHeight + 1, rect: [Math.round(rect.top), Math.round(rect.bottom)] };
+  });
+  results.push({ size: size.name, step: 'keyboard', ok: keyboard.navHidden && keyboard.visible,
+    problems: [keyboard.navHidden ? '' : 'bottom navigation covers the keyboard space',
+      keyboard.visible ? '' : 'focused field is not visible at ' + keyboard.rect.join('-')].filter(Boolean) });
+  await page.evaluate(() => { document.documentElement.classList.remove('kb-open'); document.documentElement.style.removeProperty('--orbit-vv-height'); });
+  if (await page.locator('.sidebar.sidebar-open').count()) await toggle.click();
+
+  // Large text at 200%.
+  await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+  record(size, 'text 200%', await page.evaluate(scanPage));
+  await page.evaluate(() => { document.documentElement.style.removeProperty('font-size'); });
+
+  // Canvas.
+  await page.locator('#canvas-toggle').click();
+  await page.waitForTimeout(1200);
+  record(size, 'canvas', await page.evaluate(scanPage));
+
+  await context.close();
+}
+
+async function auditLongChat(browser, size) {
+  const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, hasTouch: true, isMobile: size.width <= 430 });
+  await context.addInitScript(turns => {
+    localStorage.setItem('orbit.agent-workspace.v1', JSON.stringify({ browse: 'off', draft: 'A saved draft question that must survive', workflow: 'auto', turns }));
+  }, longTurns);
+  const page = await context.newPage();
+  await page.goto(BASE + '/#orbit-dashboard', { waitUntil: 'networkidle' });
+  await page.waitForSelector('.orbit-agent-turn', { timeout: 20000 });
+  record(size, 'long chat', await page.evaluate(scanPage));
+  await page.locator('#orbit-dashboard-query').focus();
+  await page.evaluate(() => { document.documentElement.classList.add('kb-open'); });
+  record(size, 'long chat keyboard', await page.evaluate(scanPage));
+  await context.close();
+}
+
+const article = {
+  url: 'https://example.com/long-article', title: 'A long article for reader controls',
+  paragraphs: Array.from({ length: 40 }, (_, index) => 'Paragraph ' + (index + 1) + '. ' + 'Reader text must wrap on a small screen without moving the page sideways. '.repeat(4)),
+  truncated: false, savedAt: Date.now(),
+};
+
+async function auditReader(browser, size) {
+  const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, hasTouch: true, isMobile: size.width <= 430 });
+  await context.addInitScript(saved => localStorage.setItem('orbit.saved-readings.v1', JSON.stringify([saved])), article);
+  const page = await context.newPage();
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-reading-url]');
+  await page.locator('[data-reading-url]').first().evaluate(element => element.click());
+  await page.waitForSelector('.orbit-remote-reader', { timeout: 20000 });
+  await page.waitForTimeout(500);
+  record(size, 'reader', await page.evaluate(scanPage));
+  const buttons = await page.evaluate(() => [...document.querySelectorAll('.orbit-remote-mode-row button')]
+    .filter(button => button.offsetParent).map(button => [button.textContent.trim(), Math.round(button.getBoundingClientRect().height)]));
+  results.push({ size: size.name, step: 'reader controls', ok: buttons.length >= 3 && buttons.every(([, height]) => height >= 32),
+    problems: buttons.length >= 3 ? buttons.filter(([, height]) => height < 32).map(([label, height]) => label + ' is ' + height + 'px tall') : ['Reader controls are missing'] });
+  await page.locator('.orbit-reader-find input').fill('Reader');
+  await page.waitForTimeout(200);
+  const found = await page.locator('.orbit-reader-find-status').innerText();
+  results.push({ size: size.name, step: 'reader find', ok: /\d+ of \d+/.test(found), problems: /\d+ of \d+/.test(found) ? [] : ['find in Reader did not report a match: ' + found] });
+  await page.locator('.orbit-reader-find input').focus();
+  await page.evaluate(() => { document.documentElement.classList.add('kb-open'); });
+  const keyboard = await page.evaluate(() => {
+    const rect = document.activeElement.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= window.innerHeight + 1;
+  });
+  results.push({ size: size.name, step: 'reader keyboard', ok: keyboard, problems: keyboard ? [] : ['Reader find field is not visible with the keyboard open'] });
+  await context.close();
+}
+
+async function auditDraft(browser, size) {
+  const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.querySelector('#sidebar-toggle').click());
+  await page.waitForTimeout(500);
+  await page.evaluate(() => document.querySelector('#add-note').click());
+  await page.waitForSelector('#note-dialog[open]');
+  await page.locator('#note-title').fill('Unsaved note title');
+  await page.locator('#note-body').fill('A long draft body that must come back after the dialog closes.');
+  await page.waitForTimeout(400);
+  await page.locator('#note-dialog [aria-label="Close note editor"]').click();
+  await page.waitForTimeout(200);
+  await page.evaluate(() => document.querySelector('#add-note').click());
+  await page.waitForSelector('#note-dialog[open]');
+  await page.waitForTimeout(300);
+  const restored = await page.evaluate(() => ({ title: document.querySelector('#note-title').value, body: document.querySelector('#note-body').value }));
+  results.push({ size: size.name, step: 'note draft', ok: restored.title === 'Unsaved note title' && restored.body.includes('long draft body'), problems: [
+    restored.title === 'Unsaved note title' ? '' : 'title was not restored',
+    restored.body.includes('long draft body') ? '' : 'body was not restored',
+  ].filter(Boolean) });
+  await page.keyboard.press('Escape');
+  await context.close();
+}
+
+async function auditSwipe(browser) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await page.evaluate(() => {
+    const workspace = document.querySelector('#workspace');
+    const point = (x, y) => new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', clientX: x, clientY: y, button: 0 });
+    workspace.dispatchEvent(point(8, 400));
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', clientX: 210, clientY: 404, button: 0 }));
+  });
+  await page.waitForTimeout(600);
+  const opened = await page.locator('.sidebar.sidebar-open').count();
+  results.push({ size: '390 phone', step: 'edge swipe', ok: opened === 1, problems: opened ? [] : ['edge swipe did not open Spaces'] });
+  await page.evaluate(() => {
+    const workspace = document.querySelector('#workspace');
+    workspace.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', clientX: 250, clientY: 400, button: 0 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', clientX: 80, clientY: 404, button: 0 }));
+  });
+  await page.waitForTimeout(600);
+  const closed = await page.locator('.sidebar.sidebar-open').count();
+  results.push({ size: '390 phone', step: 'swipe closed', ok: closed === 0, problems: closed ? ['swipe left did not close Spaces'] : [] });
+  await context.close();
+}
+
+async function auditLargeNote(browser, size) {
+  const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, hasTouch: true, isMobile: size.width <= 430 });
+  await context.addInitScript(note => {
+    localStorage.setItem('orbit.answer-notes.v1', JSON.stringify([note]));
+    localStorage.setItem('orbit.navigation', JSON.stringify({ visits: [{ spaceId: 'study', tabId: note.id }], index: 0 }));
+  }, longNote);
+  const page = await context.newPage();
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(1200);
+  record(size, 'large note', await page.evaluate(scanPage));
+  const textarea = page.locator('.ns-textarea, textarea[aria-label="Note text"]').first();
+  if (await textarea.count()) {
+    await textarea.focus();
+    await page.evaluate(() => { document.documentElement.classList.add('kb-open'); });
+    record(size, 'large note keyboard', await page.evaluate(scanPage));
+  }
+  await context.close();
+}
+
+await preview();
+mkdirSync('evals', { recursive: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
+try {
+  for (const size of SIZES) await audit(browser, size);
+  for (const size of SHORT) await audit(browser, size);
+  for (const size of [{ width: 320, height: 568, name: '320 phone' }, { width: 390, height: 844, name: '390 phone' }, { width: 768, height: 1024, name: '768 tablet' }]) {
+    await auditLongChat(browser, size);
+    await auditLargeNote(browser, size);
+    await auditReader(browser, size);
+  }
+  await auditDraft(browser, { width: 320, height: 568, name: '320 phone' });
+  await auditSwipe(browser);
+} finally {
+  await browser.close();
+  server?.kill();
+}
+
+const failures = results.filter(item => !item.ok);
+writeFileSync('evals/mobile-audit.json', JSON.stringify({ date: new Date().toISOString(), results }, null, 2));
+for (const item of results) {
+  console.log((item.ok ? 'PASS' : 'FAIL') + ' · ' + item.size + ' · ' + item.step + (item.ok ? '' : '\n  ' + item.problems.join('\n  ')));
+}
+console.log('\n' + (results.length - failures.length) + ' passed, ' + failures.length + ' failed');
+process.exit(failures.length ? 1 : 0);

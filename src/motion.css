@@ -173,3 +173,11 @@ button:not(:disabled):active { scale: .97; }
   #app button:active { scale: 1; }
   .toast:not([hidden]), #app dialog::backdrop { animation: none; }
 }
+
+/* A tab switch brings the whole page in, not only its cards. */
+.shell[data-shell-transition] .workspace > :is(.dashboard, .saved-link-view, .orbit-answer-note) {
+  animation: orbit-content-in 300ms var(--orbit-spring) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell[data-shell-transition] .workspace > :is(.dashboard, .saved-link-view, .orbit-answer-note) { animation: none; }
+}

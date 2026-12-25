@@ -4,6 +4,7 @@ import { followUps } from './follow-ups.js';
 import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
 import { copyAnswer } from './copy-answer.js';
 import { Practice, practiceCards } from './Practice.jsx';
+import { LearningResult, FlashcardsResult, ExamResult, TeachResult } from './LearningPanels.jsx';
 import { hasChoices } from './exam.js';
 import { subjectProgress } from './study-progress.js';
 import './answer-controls.css';
@@ -443,25 +444,70 @@ function Actions({ result, question, sources, onSave, notify, onTab, onOpenAll, 
   </>;
 }
 
-function CoordinatorPlan({ coordinator }) {
+const STATUS_TEXT = { done: 'Done', failed: 'Failed', stopped: 'Stopped' };
+
+function CoordinatorPlan({ coordinator, allSources = [], onEditStep, onSave, onFollowUp, notify }) {
+  const [editing, setEditing] = useState(-1);
+  const [draft, setDraft] = useState('');
+  const [savedStep, setSavedStep] = useState(-1);
   if (!coordinator?.steps?.length) return null;
+  const stepSources = step => (Array.isArray(step.sourceUrls) ? step.sourceUrls : [])
+    .filter(url => typeof url === 'string' && /^https:\/\//i.test(url))
+    .map(url => allSources.find(source => source.url === url) || { url, title: url.replace(/^https:\/\/(?:www\.)?/, '').split('/')[0] });
+  const done = coordinator.steps.filter(step => step.status === 'done').length;
+  const meta = [
+    done + ' of ' + coordinator.steps.length + ' steps done',
+    coordinator.agents?.length ? coordinator.agents.join(', ') : '',
+    coordinator.sourceCount ? coordinator.sourceCount + (coordinator.sourceCount === 1 ? ' source' : ' sources') : '',
+  ].filter(Boolean).join(' · ');
+  function saveStep(index, step, destination) {
+    if (typeof onSave !== 'function') return;
+    const text = `${step.label} · ${step.heading || coordinator.topic || ''}\n\n${step.detail || step.text || ''}`.trim();
+    const saved = onSave(stepSources(step), destination, text);
+    if (saved) {
+      setSavedStep(index);
+      notify?.(destination === 'canvas' ? 'Step sent to Canvas.' : 'Step saved to Notes.');
+    }
+  }
   return <section className="or-coordinator" aria-label="Coordinator plan">
     <h3 className="or-coordinator-title">Coordinator plan{coordinator.topic ? ' · ' + coordinator.topic : ''}</h3>
+    <p className="or-coordinator-meta">{meta}</p>
+    {coordinator.note && <p className="or-coordinator-note">{coordinator.note}</p>}
     <ol className="or-coordinator-steps">
       {coordinator.steps.map((step, index) => <li key={index}>
-        <details className="or-coordinator-step" data-status={step.status} data-kind={step.kind} open={index === 0 || step.status === 'failed'}>
+        <details className="or-coordinator-step" data-status={step.status} data-kind={step.kind} data-agent={step.agent} open={index === 0 || step.status === 'failed'}>
           <summary>
-            <span className="or-coordinator-index" aria-hidden="true">{index + 1}</span>
+            <span className="or-coordinator-index" aria-hidden="true">{step.status === 'done' ? '✓' : index + 1}</span>
             <strong>{step.label}</strong>
-            <small>{step.sourceCount ? step.sourceCount + (step.sourceCount === 1 ? ' source' : ' sources') : ''}</small>
+            <span className="or-coordinator-agent">{step.agent}</span>
+            <small>{[STATUS_TEXT[step.status] || step.status,
+              step.sourceCount ? step.sourceCount + (step.sourceCount === 1 ? ' source' : ' sources') : ''].filter(Boolean).join(' · ')}</small>
           </summary>
           <div className="or-coordinator-body">
             <p className="or-coordinator-question">{step.question}</p>
-            {step.heading && <p className="or-coordinator-heading">{step.heading}</p>}
-            {step.status === 'failed'
-              ? <p className="or-coordinator-fail">This step could not finish. Try the request again or ask for this step on its own.</p>
-              : step.text && <p>{step.text.length > 340 ? step.text.slice(0, 337).trimEnd() + '…' : step.text}</p>}
-            {step.quiz && <p className="or-coordinator-quiz-note">Quiz questions are ready in the final result below.</p>}
+            {editing === index
+              ? <div className="or-coordinator-editor">
+                <label htmlFor={`or-coordinator-edit-${index}`}>Edit this result</label>
+                <textarea id={`or-coordinator-edit-${index}`} rows="5" value={draft} onChange={event => setDraft(event.target.value)} />
+                <div className="or-coordinator-editor-actions">
+                  <button type="button" onClick={() => { onEditStep?.(index, draft); setEditing(-1); notify?.('Step updated.'); }}>Save changes</button>
+                  <button type="button" onClick={() => setEditing(-1)}>Cancel</button>
+                </div>
+              </div>
+              : <>
+                {step.heading && <p className="or-coordinator-heading">{step.heading}</p>}
+                {step.status === 'failed'
+                  ? <p className="or-coordinator-fail">{step.error || 'This step could not finish.'} Try the request again or ask for this step on its own.</p>
+                  : (step.detail || step.text) && <p>{String(step.detail || step.text).slice(0, 520)}{String(step.detail || step.text).length > 520 ? '…' : ''}</p>}
+                {step.quiz && <p className="or-coordinator-quiz-note">Quiz questions are ready in the final result below.</p>}
+                {step.edited && <p className="or-coordinator-edited">Edited by you</p>}
+              </>}
+            {editing !== index && <div className="or-coordinator-actions" role="group" aria-label={'Step ' + (index + 1) + ' actions'}>
+              {step.status === 'done' && <button type="button" onClick={() => { setEditing(index); setDraft(step.detail || step.text || ''); }}>Edit</button>}
+              {typeof onFollowUp === 'function' && <button type="button" onClick={() => onFollowUp({ question: step.question, workflow: step.workflow || 'auto' })}>Run again</button>}
+              {step.status === 'done' && typeof onSave === 'function' && <button type="button" onClick={() => saveStep(index, step, 'notes')}>Save to Notes</button>}
+              {step.status === 'done' && typeof onSave === 'function' && <button type="button" onClick={() => saveStep(index, step, 'canvas')}>{savedStep === index ? 'Sent to Canvas' : 'Send to Canvas'}</button>}
+            </div>}
           </div>
         </details>
       </li>)}
@@ -473,13 +519,15 @@ export function OrbitResults({ result, streaming, ...actions }) {
   const sources = useMemo(() => sourceList(result?.sources), [result?.sources]);
   if (!result) return null;
   const { agent, kind } = result;
-  const specific = { market: MarketResult, study: StudyResult, address: AddressResult, workspace: WorkspaceResult };
+  const specific = { market: MarketResult, study: StudyResult, address: AddressResult, workspace: WorkspaceResult,
+    learning: LearningResult, flashcards: FlashcardsResult, exam: ExamResult, teach: TeachResult };
   const Result = Object.hasOwn(specific, kind) ? specific[kind] : Answer;
   const label = result.label || AGENT_LABELS[agent] || 'Turbo AI';
   const symbol = agent === 'stocks' ? 'chart' : kind === 'study' ? 'book' : kind === 'workspace' ? 'tabs' : 'spark';
   return <div className={`orbit-results or-agent-${agent || 'general'} or-kind-${kind}`}>
     <header className="or-result-header"><span className="or-agent-tag"><Icon name={symbol} size={16} />{label}</span></header>
-    {result.coordinator && <CoordinatorPlan coordinator={result.coordinator} />}
+    {result.coordinator && <CoordinatorPlan coordinator={result.coordinator} allSources={sources}
+      onEditStep={actions.onEditStep} onSave={actions.onSave} onFollowUp={actions.onFollowUp} notify={actions.notify} />}
     <Result result={result} sources={sources} {...actions} />
     {!streaming && <Actions result={result} sources={sources} {...actions} />}
   </div>;

@@ -28,6 +28,11 @@ import { loadReadings } from './readings.js';
 import { loadHighlights } from './highlights.js';
 import { ACCENTS, AMBIENT_MOODS, CONTRASTS, applyAccent, applyContrast, normalizeAccent, normalizeContrast, normalizeMood } from './themes.js';
 import { deviceCacheSummary, deviceData, deviceSummary } from './device-data.js';
+import { mountMobile } from './mobile.js';
+import { initPrivacy, applyPrivacyIndicator } from './privacy.js';
+import './design-system.css';
+import './mobile.css';
+import './privacy.css';
 
 const escape = (value = '') => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -40,7 +45,8 @@ const settings = {
   motion: storedSettings.motion === 'off' ? 'off' : 'system',
   accent: normalizeAccent(storedSettings.accent),
   mood: normalizeMood(storedSettings.mood),
-  contrast: normalizeContrast(storedSettings.contrast)
+  contrast: normalizeContrast(storedSettings.contrast),
+  bottomNav: storedSettings.bottomNav === 'hide' ? 'hide' : 'show'
 };
 const pageState = objectFromStorage('orbit.pages');
 const readings = new Map();
@@ -54,7 +60,7 @@ let links = Array.isArray(storedLinks) ? storedLinks.filter(link =>
 ).map(link => ({ ...link, folder: normalizeFolder(link.folder) })) : [];
 // Orbit Today is a view of the selected space. Its Study and Workshop
 // shortcuts are virtual so they don't create duplicate Canvas cards.
-const startTabs = space => space.id === 'home' ? space.tabs : [
+const startTabs = space => space.id === 'home' || space.id === 'research' ? space.tabs : [
   { ...SPACES[0].tabs[0], virtual: true, url: 'orbit://' + space.id + '/today' }, ...space.tabs,
 ];
 const spaces = () => SPACES.map(space => ({
@@ -99,6 +105,7 @@ let toastTimer;
 let linkEditId;
 let previousView;
 let focusCard;
+let privacyCenter;
 
 const current = () => visits[visitIndex];
 const currentSpace = () => spaces().find(space => space.id === current().spaceId);
@@ -140,6 +147,28 @@ const app = orbitWorkspace.legacy;
 const tracker = trackWorkspace(app);
 const ambient = mountAmbient();
 const toast = document.querySelector('#toast');
+const mobile = mountMobile({
+  app,
+  actions: {
+    home: () => selectTab(current().spaceId, 'today'),
+    openSpaces: () => setDrawer(true),
+    closeSpaces: () => setDrawer(false),
+    isDrawerOpen: () => mobileSidebar,
+    canvas: () => { if (!canvas) toggleCanvas(); else app.querySelector('#canvas-toggle')?.focus({ preventScroll: true }); },
+    isCanvas: () => canvas,
+    search: () => openCommand(),
+    ask: () => orbitWorkspace.show('ask'),
+    back: () => { if (visitIndex <= 0) return false; traverse(-1); return true; },
+    forward: () => { if (visitIndex >= visits.length - 1) return false; traverse(1); return true; },
+    findTab: (spaceId, tabId) => spaces().find(space => space.id === spaceId)?.tabs.find(tab => tab.id === tabId),
+    filter: title => {
+      if (!title) return;
+      updateTabFilter(title);
+      app.querySelector('#tab-filter')?.focus({ preventScroll: true });
+    },
+    remove: tab => removeSavedTab(tab),
+  },
+});
 
 function persistNavigation() {
   save('orbit.tabs', lastTabs);
@@ -192,7 +221,7 @@ const categories = {
   reading: 'Reading list', article: 'Reading list', notes: 'Notes', document: 'Notes',
   checklist: 'Checklist', palette: 'Color palette', links: 'Bookmarks', bookmarks: 'Bookmarks',
   'answer-note': 'Turbo AI note', bookmark: 'Saved link', schedule: 'Study planner', library: 'Library', studio: 'Idea board',
-  agents: 'TurboUniverse chat and app directory'
+  agents: 'TurboUniverse chat and app directory', research: 'Research project'
 };
 const categoryIcon = tab => tab.category === 'canvas-card' ? 'canvas' : tab.category === 'agents' ? 'sparkles' : tab.category === 'radio' ? 'headphones' : /reading|article|links|bookmark|web/.test(tab.category) ? 'globe' : isDashboard(tab) ? 'orbit' : 'note';
 const categoryLabel = tab => tab.category === 'answer-note' && tab.origin !== 'assistant' ? 'Note' : categories[tab.category] ?? tab.category ?? 'Page';
@@ -291,6 +320,11 @@ function savedLinkPage(tab) {
 function sidebar(space, tab) {
   return `<aside class="sidebar${mobileSidebar ? ' sidebar-open' : ''}" id="workspace-sidebar" aria-label="Workspaces">
     <div class="sidebar-scroll">
+      <div class="sidebar-quicknav" role="group" aria-label="Page history">
+        <button type="button" data-action="back" ${visitIndex === 0 ? 'disabled' : ''}>${icon('left', 15)} Back</button>
+        <button type="button" data-action="forward" ${visitIndex === visits.length - 1 ? 'disabled' : ''}>Forward ${icon('right', 15)}</button>
+        <button type="button" data-action="home">${icon('home', 15)} Home</button>
+      </div>
       <div class="section-caption">Spaces</div>
       <nav class="space-list" aria-label="Switch space">
         ${spaces().map(item => `<button type="button" class="space-button${item.id === space.id ? ' selected' : ''}" data-space="${item.id}" style="--space-color:${item.color}" ${item.id === space.id ? 'aria-current="true"' : ''}>
@@ -547,27 +581,45 @@ function dialogs() {
   return `<dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
     <form id="settings-form">
       <div class="settings-heading"><h2 id="settings-title">Workspace settings</h2><button type="button" class="icon-button" data-action="close-dialog" aria-label="Close settings">${icon('close')}</button></div>
-      <label for="settings-name">Display name</label><input id="settings-name" name="name" maxlength="32" placeholder="Your name" value="${escape(settings.name)}">
-      <label for="settings-engine">Search engine</label><select id="settings-engine" name="engine"><option value="duckduckgo" ${settings.engine === 'duckduckgo' ? 'selected' : ''}>DuckDuckGo</option><option value="google" ${settings.engine === 'google' ? 'selected' : ''}>Google</option></select>
-      <label for="settings-accent">Accent color</label><select id="settings-accent" name="accent">${ACCENTS.map(item => `<option value="${item.id}" ${settings.accent === item.id ? 'selected' : ''}>${escape(item.label)}</option>`).join('')}</select>
-      <label for="settings-mood">Ambient background</label><select id="settings-mood" name="mood">${AMBIENT_MOODS.map(item => `<option value="${item.id}" ${settings.mood === item.id ? 'selected' : ''}>${escape(item.label)}</option>`).join('')}</select>
-      <label for="settings-motion">Ambient background motion</label><select id="settings-motion" name="motion"><option value="system" ${settings.motion === 'system' ? 'selected' : ''}>Follow device settings</option><option value="off" ${settings.motion === 'off' ? 'selected' : ''}>Off</option></select>
-      <label for="settings-contrast">Interface contrast</label><select id="settings-contrast" name="contrast">${CONTRASTS.map(item => `<option value="${item.id}" ${settings.contrast === item.id ? 'selected' : ''}>${escape(item.label)}</option>`).join('')}</select>
-      <details class="settings-shortcuts"><summary>Keyboard shortcuts</summary><ul>
-        <li><span><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>K</kbd></span><em>Search or run a command</em></li>
-        <li><span><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd></span><em>Toggle Canvas</em></li>
-        <li><span><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd></span><em>Reopen a closed source tab</em></li>
-        <li><span><kbd>Esc</kbd></span><em>Clear a filter or close an overlay</em></li>
-        <li><span><kbd>@</kbd></span><em>Mention an agent in Turbo AI</em></li>
-      </ul></details>
-      <div class="settings-backup"><span>Notes backup</span><div><button type="button" class="utility-button" id="export-notes">Export notes</button><button type="button" class="utility-button" id="import-notes">Import notes</button></div><input id="import-notes-file" type="file" accept=".json,application/json" hidden aria-label="Import notes file"><p id="notes-backup-status" class="dialog-copy" role="status"></p></div>
-      <div class="settings-backup"><span>Study progress</span><div><button type="button" class="utility-button" id="clear-study-progress">Reset study progress</button></div><p id="study-progress-status" class="dialog-copy" role="status"></p></div>
-      <details class="settings-device" id="device-data"><summary>Saved in this browser</summary>
-        ${deviceDataHtml(persisted)}
-      </details>
-      <button type="submit" class="primary-button">Save settings</button>
+      <section class="settings-group" aria-labelledby="settings-group-workspace">
+        <h3 id="settings-group-workspace">Workspace</h3>
+        <label for="settings-name">Display name</label><input id="settings-name" name="name" maxlength="32" placeholder="Your name" value="${escape(settings.name)}">
+        <label for="settings-engine">Search engine</label><select id="settings-engine" name="engine"><option value="duckduckgo" ${settings.engine === 'duckduckgo' ? 'selected' : ''}>DuckDuckGo</option><option value="google" ${settings.engine === 'google' ? 'selected' : ''}>Google</option></select>
+      </section>
+      <section class="settings-group" aria-labelledby="settings-group-appearance">
+        <h3 id="settings-group-appearance">Appearance</h3>
+        <label for="settings-accent">Accent color</label><select id="settings-accent" name="accent">${ACCENTS.map(item => `<option value="${item.id}" ${settings.accent === item.id ? 'selected' : ''}>${escape(item.label)}</option>`).join('')}</select>
+        <label for="settings-mood">Ambient background</label><select id="settings-mood" name="mood">${AMBIENT_MOODS.map(item => `<option value="${item.id}" ${settings.mood === item.id ? 'selected' : ''}>${escape(item.label)}</option>`).join('')}</select>
+        <label for="settings-motion">Ambient background motion</label><select id="settings-motion" name="motion"><option value="system" ${settings.motion === 'system' ? 'selected' : ''}>Follow device settings</option><option value="off" ${settings.motion === 'off' ? 'selected' : ''}>Off</option></select>
+        <label for="settings-bottom-nav">Bottom navigation</label><select id="settings-bottom-nav" name="bottomNav"><option value="show" ${settings.bottomNav !== 'hide' ? 'selected' : ''}>Show on small screens</option><option value="hide" ${settings.bottomNav === 'hide' ? 'selected' : ''}>Hide</option></select>
+        <p class="dialog-copy">The bottom bar gives one-handed reach to Home, Spaces, Canvas, Search and Ask on phones and tablets.</p>
+      </section>
+      <section class="settings-group" aria-labelledby="settings-group-access">
+        <h3 id="settings-group-access">Access and shortcuts</h3>
+        <label for="settings-contrast">Interface contrast</label><select id="settings-contrast" name="contrast">${CONTRASTS.map(item => `<option value="${item.id}" ${settings.contrast === item.id ? 'selected' : ''}>${escape(item.label)}</option>`).join('')}</select>
+        <details class="settings-shortcuts"><summary>Keyboard shortcuts</summary><ul>
+          <li><span><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>K</kbd></span><em>Search or run a command</em></li>
+          <li><span><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd></span><em>Toggle Canvas</em></li>
+          <li><span><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd></span><em>Reopen a closed source tab</em></li>
+          <li><span><kbd>Esc</kbd></span><em>Clear a filter or close an overlay</em></li>
+          <li><span><kbd>@</kbd></span><em>Mention an agent in Turbo AI</em></li>
+        </ul></details>
+      </section>
+      <section class="settings-group" aria-labelledby="settings-group-data">
+        <h3 id="settings-group-data">Data and backup</h3>
+        <div class="settings-backup"><span>Notes backup</span><div><button type="button" class="utility-button" id="export-notes">Export notes</button><button type="button" class="utility-button" id="import-notes">Import notes</button></div><input id="import-notes-file" type="file" accept=".json,application/json" hidden aria-label="Import notes file"><p id="notes-backup-status" class="dialog-copy" role="status"></p></div>
+        <div class="settings-backup"><span>Study progress</span><div><button type="button" class="utility-button" id="clear-study-progress">Reset study progress</button></div><p id="study-progress-status" class="dialog-copy" role="status"></p></div>
+        <div class="settings-backup"><span>Privacy</span><div><button type="button" class="utility-button" id="open-privacy-center">Open Privacy Center</button></div><p class="dialog-copy">See what is stored, what can leave this device, and remove saved data.</p></div>
+        <details class="settings-device" id="device-data"><summary>Saved in this browser</summary>
+          ${deviceDataHtml(persisted)}
+        </details>
+      </section>
+      <div class="settings-footer">
+        <button type="submit" class="primary-button">Save settings</button>
+      </div>
     </form>
   </dialog>
+  <dialog id="privacy-dialog" class="settings-dialog" aria-label="Privacy Center"><div id="privacy-center"></div></dialog>
   <dialog id="link-dialog" class="settings-dialog" aria-labelledby="link-dialog-title">
     <form id="link-form">
       <div class="settings-heading"><h2 id="link-dialog-title">Add a saved link</h2><button type="button" class="icon-button" data-action="close-dialog" aria-label="Close link editor">${icon('close')}</button></div>
@@ -608,6 +660,23 @@ function renderWorkspace(tab) {
   const workspace = app.querySelector('#workspace');
   if (canvas) return;
   if (isDashboard(tab)) workspace.innerHTML = dashboard(currentSpace());
+  else if (isAnswer(tab) && tab.category === 'answer-note') {
+    // The notes studio loads on demand so the rest of the app stays light.
+    let canceled = false;
+    let unmount;
+    disposePage = () => { canceled = true; unmount?.(); };
+    workspace.innerHTML = '<p class="orbit-turbo-wait" role="status">Opening notes studio…</p>';
+    import('./NoteStudio.jsx').then(({ openNoteStudio }) => {
+      if (canceled) return;
+      unmount = openNoteStudio(workspace, {
+        noteId: tab.id, spaceId: tab.spaceId, onOpenSource: source => orbitWorkspace.open(source), notify: showToast,
+        onUpdated(note) { const index = notes.findIndex(item => item.id === note.id); if (index >= 0) notes[index] = note; else notes.push(note); },
+        onRemoved(id) { const index = notes.findIndex(item => item.id === id); if (index >= 0) notes.splice(index, 1); },
+      });
+    }).catch(() => {
+      if (!canceled) workspace.innerHTML = '<p class="orbit-turbo-wait" role="alert">The notes studio could not open. Reload Orbit and try again.</p>';
+    });
+  }
   else if (isAnswer(tab)) {
     disposePage = noteEditor(workspace, tab, {
       onChange: () => saveAnswerNotes([tab]),
@@ -627,6 +696,22 @@ function renderWorkspace(tab) {
         else showToast('That tab has been removed.', 'error');
       },
       notify: showToast,
+    });
+  }
+  else if (tab.category === 'research') {
+    // The research lab loads only on this page. Its data stays on this device.
+    let canceled = false;
+    let unmount;
+    disposePage = () => { canceled = true; unmount?.(); };
+    workspace.innerHTML = '<p class="orbit-turbo-wait" role="status">Opening research lab…</p>';
+    import('./ResearchLab.jsx').then(({ openResearchLab }) => {
+      if (canceled || !workspace.isConnected) return;
+      unmount = openResearchLab(workspace, {
+        onOpenSource: source => orbitWorkspace.open(source),
+        notify: showToast,
+      });
+    }).catch(() => {
+      if (!canceled) workspace.innerHTML = '<p class="orbit-turbo-wait" role="alert">The research lab could not open. Reload Orbit and try again.</p>';
     });
   }
   else if (tab.category === 'bookmark') workspace.innerHTML = savedLinkPage(tab);
@@ -703,17 +788,25 @@ function render(resume) {
   if (canvas) {
     const all = searchableSpaces(true);
     const container = app.querySelector('#workspace');
-    // Canvas markup and styles are only needed on this view, so they load now
-    // and stay out of the first visit.
-    void import('./canvas.js').then(({ mountCanvas }) => {
+    // The board studio and the tab overview load only on this view, and only
+    // the chosen one is mounted at a time.
+    void import('./canvas-workspace.js').then(({ mountCanvasWorkspace }) => {
       if (!canvas || !container.isConnected) return;
-      disposeCanvas = mountCanvas(container, {
+      disposeCanvas = mountCanvasWorkspace(container, {
         spaces: all, activeSpaceId: space.id, activeTabId: tab.id, focusCard, notify: showToast,
         openTab: (spaceId, tabId) => {
           const sourceId = all.find(item => item.id === spaceId)?.tabs.find(item => item.id === tabId)?.sourceId;
           if (sourceId) orbitWorkspace.selectSource(sourceId);
           else selectTab(spaceId, tabId);
         },
+        openNote: noteId => {
+          const found = all.flatMap(item => (item.tabs || []).map(tab => ({ spaceId: item.id, tab })))
+            .find(({ tab }) => tab.id === noteId);
+          if (found) selectTab(found.spaceId, noteId);
+          else showToast('That note is no longer saved.', 'error');
+        },
+        openUrl: url => orbitWorkspace.open({ url, title: 'Canvas website card' }),
+        openSpace: selectSpace,
       });
       focusCard = undefined;
     }).catch(() => {
@@ -725,6 +818,7 @@ function render(resume) {
   headerSearch = bindSearchField(app.querySelector('#command'), searchOptions);
   const hero = app.querySelector('#open-orbit-dashboard');
   heroSearch = hero ? bindSearchField(hero, searchOptions) : undefined;
+  mobile.sync({ space, tab, drawer: mobileSidebar, canvas, bottomNav: settings.bottomNav !== 'hide' });
   tracker.enter(view, resume?.scroll);
   ambient.setMode(settings.motion);
   ambient.setMood(settings.mood);
@@ -796,7 +890,7 @@ function syncSettingsForm() {
   const form = app.querySelector('#settings-form');
   if (!form) return;
   form.querySelector('#settings-name').value = settings.name;
-  for (const key of ['engine', 'accent', 'mood', 'motion', 'contrast']) {
+  for (const key of ['engine', 'accent', 'mood', 'motion', 'contrast', 'bottomNav']) {
     const field = form.querySelector('#settings-' + key);
     if (field) field.value = settings[key];
   }
@@ -808,6 +902,26 @@ function syncSettingsForm() {
   const open = panel.open;
   panel.innerHTML = '<summary>Saved in this browser</summary>' + deviceDataHtml(deviceData());
   panel.open = open;
+}
+
+function openPrivacyCenter() {
+  const dialog = app.querySelector('#privacy-dialog');
+  if (!dialog) return;
+  closeDialog(app.querySelector('#settings-dialog'));
+  if (privacyCenter) {
+    dialog.showModal();
+    privacyCenter.refresh?.();
+    dialog.querySelector('[data-privacy-close]')?.focus({ preventScroll: true });
+    return;
+  }
+  dialog.showModal();
+  import('./privacy-center.js').then(({ mountPrivacyCenter }) => {
+    if (!dialog.open || privacyCenter) return;
+    privacyCenter = mountPrivacyCenter(dialog.querySelector('#privacy-center'), { notify: showToast });
+    dialog.querySelector('[data-privacy-close]')?.focus({ preventScroll: true });
+  }).catch(() => {
+    dialog.querySelector('#privacy-center').innerHTML = '<p class="dialog-copy" role="alert">The Privacy Center could not open. Reload Orbit and try again.</p>';
+  });
 }
 
 function openDialog(id, focusSelector) {
@@ -1237,6 +1351,10 @@ function setDrawer(open) {
   app.querySelector('.shell').classList.toggle('drawer-open', open);
   app.querySelector('.sidebar').classList.toggle('sidebar-open', open);
   app.querySelector('#sidebar-toggle').setAttribute('aria-expanded', String(open));
+  // A drawer covers the page on a phone, so keep the hidden page out of the
+  // tab order and the screen reader until it closes.
+  const page = app.querySelector('#workspace');
+  if (page) page.inert = open && matchMedia('(max-width: 730px)').matches;
   if (open) app.querySelector('.space-button.selected')?.focus({ preventScroll: true });
   else app.querySelector('#sidebar-toggle').focus({ preventScroll: true });
 }
@@ -1288,6 +1406,7 @@ app.addEventListener('click', async event => {
     if (error) showToast(error, 'error');
   }   else if (control.id === 'settings-toggle') openDialog('#settings-dialog', '#settings-name');
   else if (control.id === 'add-note') openNoteDialog();
+  else if (control.id === 'open-privacy-center') openPrivacyCenter();
   else if (control.id === 'export-notes') exportNotesFile();
   else if (control.id === 'import-notes') app.querySelector('#import-notes-file')?.click();
   else if (control.id === 'clear-study-progress') resetStudyProgress();
@@ -1305,7 +1424,7 @@ app.addEventListener('click', async event => {
 });
 
 app.addEventListener('cancel', event => {
-  if (!event.target.matches('#settings-dialog, #link-dialog, #note-dialog, #remove-link-dialog')) return;
+  if (!event.target.matches('#settings-dialog, #privacy-dialog, #link-dialog, #note-dialog, #remove-link-dialog')) return;
   event.preventDefault();
   closeDialog(event.target);
 }, true);
@@ -1374,6 +1493,7 @@ app.addEventListener('submit', event => {
     settings.accent = normalizeAccent(values.get('accent'));
     settings.mood = normalizeMood(values.get('mood'));
     settings.contrast = normalizeContrast(values.get('contrast'));
+    settings.bottomNav = values.get('bottomNav') === 'hide' ? 'hide' : 'show';
     const persisted = save('orbit.settings', settings);
     closeDialog(form.closest('dialog'));
     render();
@@ -1419,7 +1539,26 @@ document.addEventListener('keydown', event => {
 });
 
 toast.querySelector('#dismiss-toast').addEventListener('click', hideToast);
+const privacyRecovery = initPrivacy({ notify: showToast });
+window.addEventListener('orbit:privacy-change', () => applyPrivacyIndicator());
+window.addEventListener('orbit:storage-failed', () => showToast('Browser storage is full. Export a backup, then remove old chats, research or cached files in the Privacy Center.', 'error'));
+try {
+  const privacyNotice = sessionStorage.getItem('orbit.privacy.notice');
+  if (privacyNotice) { sessionStorage.removeItem('orbit.privacy.notice'); showToast(privacyNotice, 'success'); }
+} catch { /* session storage is optional */ }
+if (privacyRecovery?.recovered) showToast('Orbit found an interrupted restore and put back your earlier data.', 'success');
 subscribeAudio(syncFocusRadio);
+// Turbo AI creates a real, editable board. Open Canvas on that board at once.
+window.addEventListener('orbit-open-board', event => {
+  const id = event.detail?.id;
+  if (!id) return;
+  import('./board-system.js').then(({ activateBoard }) => {
+    activateBoard(id);
+    try { localStorage.setItem('orbit.canvas-mode.v1', 'board'); } catch { /* still open the board view */ }
+    if (!canvas) toggleCanvas();
+    else render();
+  }).catch(() => showToast('The new board could not open. Open Canvas and choose it.', 'error'));
+});
 render();
 
 // A hash link can arrive after the page is open, from Back and Forward too.

@@ -1,6 +1,27 @@
 import { publicAddress } from './state.js';
+import { agentFollowUps } from './agent-system.js';
+
+const TOOLED = new Set(['factcheck', 'presentation', 'organizer', 'dataanalyst', 'critic', 'translator', 'brainstorm', 'teacher']);
 
 export function followUps(result) {
+  // A coordinated plan keeps the useful next moves from its last real step.
+  if (result.coordinator?.steps?.length) {
+    const topic = result.coordinator.topic || '';
+    const last = [...result.coordinator.steps].reverse().find(step => step.status === 'done') || result.coordinator.steps.at(-1);
+    const failed = result.coordinator.steps.some(step => step.status === 'failed');
+    const choices = [];
+    if (failed) choices.push({ question: 'Retry the failed step', workflow: last?.workflow || 'auto' });
+    if (!failed && last?.kind !== 'factcheck') choices.push({ question: 'Fact-check these findings', workflow: 'factcheck' });
+    if (!['presentation'].includes(last?.kind)) choices.push({ question: 'Create a presentation outline from this', workflow: 'presentation' });
+    if (topic && topic.length <= 70) choices.push({ question: 'Quiz me on ' + topic, workflow: 'study' });
+    choices.push({ question: 'Organize this into a checklist', workflow: 'organize' });
+    return choices.slice(0, 4);
+  }
+  if (TOOLED.has(result.agent)) {
+    const topic = result.heading && result.heading.length <= 80 ? result.heading.replace(/^(?:Data summary|Fact check|Checklist|Lesson|Presentation outline|Critique)(?: · )?/i, '') : '';
+    const choices = agentFollowUps(result.agent, topic);
+    if (choices.length) return choices;
+  }
   if (result.minutes) {
     const choices = [result.minutes <= 15 ? 25 : 15, result.minutes >= 45 ? 30 : 45]
       .map(minutes => ({ question: 'Fit that into ' + minutes + ' minutes', workflow: 'tabs' }));

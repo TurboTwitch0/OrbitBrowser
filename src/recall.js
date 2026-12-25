@@ -30,17 +30,32 @@ function contains(haystack, token) {
   return token.length >= 6 && haystack.includes(token.slice(0, -2));
 }
 
+// Search reads saved chats on every keystroke. Reuse the parsed rows until the
+// stored value changes in this tab or another tab.
+let cachedWorkspace;
+let cachedChat;
+let cachedRows;
+function storedJson(key) {
+  try { return localStorage.getItem(key) || ''; } catch { return ''; }
+}
+function parseStored(raw) {
+  try { return raw ? JSON.parse(raw) : null; } catch { return null; }
+}
+
 /** Saved question and answer pairs from the dashboard and the Turbo AI chat, newest first. */
 export function pastExchanges() {
+  const workspaceRaw = storedJson(DASHBOARD_KEY);
+  const chatRaw = storedJson(CHAT_KEY);
+  if (cachedRows && workspaceRaw === cachedWorkspace && chatRaw === cachedChat) return cachedRows;
   const rows = [];
-  const workspace = read(DASHBOARD_KEY, null);
+  const workspace = parseStored(workspaceRaw);
   const turns = Array.isArray(workspace?.turns) ? workspace.turns.slice(-MAX_TURNS) : [];
   for (const turn of [...turns].reverse()) {
     if (!retainedTurn(turn) || turn.result.kind === 'unavailable' || !turn.result.text.trim()) continue;
     rows.push({ id: 'turn-' + (turn.id || rows.length), question: tidy(turn.question, 300),
       answer: turn.result.text, source: 'Ask Turbo AI', when: Number(turn.when) || 0 });
   }
-  const chat = read(CHAT_KEY, null);
+  const chat = parseStored(chatRaw);
   const threads = Array.isArray(chat?.threads) ? [...chat.threads] : [];
   threads.sort((a, b) => (Number(b?.updated) || 0) - (Number(a?.updated) || 0));
   for (const thread of threads) {
@@ -55,7 +70,11 @@ export function pastExchanges() {
     }
   }
   // Stable sorting preserves dashboard and thread order for older untimed turns.
-  return rows.sort((a, b) => b.when - a.when).slice(0, MAX_EXCHANGES);
+  const result = rows.sort((a, b) => b.when - a.when).slice(0, MAX_EXCHANGES);
+  cachedWorkspace = workspaceRaw;
+  cachedChat = chatRaw;
+  cachedRows = result;
+  return result;
 }
 
 /** Answer a recall command from saved local chats, or return null for other questions. */

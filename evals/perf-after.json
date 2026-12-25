@@ -1,0 +1,140 @@
+{
+  "measuredAt": "2026-12-21T21:34:13.254Z",
+  "dist": "/workspace/chats/32a14867e2d901dab489e253/dist",
+  "chromium": "159.0.8154.6",
+  "trials": 3,
+  "inventory": {
+    "entry": "/assets/index-DkRtZ0rK.js",
+    "initialFiles": 6,
+    "initialRawBytes": 560288,
+    "initialGzipBytes": 226527,
+    "files": {
+      "/assets/inter-latin-wght-normal-Dx4kXJAl.woff2": {
+        "rawBytes": 48256,
+        "gzipBytes": 48254
+      },
+      "/assets/instrument-serif-latin-400-normal-DnYpCC2O.woff2": {
+        "rawBytes": 21032,
+        "gzipBytes": 21054
+      },
+      "/assets/index-DkRtZ0rK.js": {
+        "rawBytes": 355970,
+        "gzipBytes": 124266
+      },
+      "/assets/browser-tabs-DmaWhoey.js": {
+        "rawBytes": 9651,
+        "gzipBytes": 4014
+      },
+      "/assets/match-DlrUdrCj.js": {
+        "rawBytes": 2126,
+        "gzipBytes": 1000
+      },
+      "/assets/index-DsXmmDFU.css": {
+        "rawBytes": 123253,
+        "gzipBytes": 27939
+      }
+    },
+    "precacheFiles": 41
+  },
+  "dashboardEmpty": {
+    "clickToInputMs": 153,
+    "turnsShown": 0,
+    "transcriptScrollHeight": 659,
+    "heapUsedBytes": 7762476,
+    "heapDeltaBytes": 2320796,
+    "longTaskTotalMs": 0,
+    "typing": {
+      "keys": 54,
+      "handlerAverageMs": 0.19,
+      "handlerP95Ms": 0.4,
+      "handlerWorstMs": 1.8
+    },
+    "requestCount": 31
+  },
+  "dashboardLong": {
+    "clickToInputMs": 218,
+    "turnsShown": 16,
+    "transcriptScrollHeight": 35925,
+    "heapUsedBytes": 10109052,
+    "heapDeltaBytes": 4390184,
+    "longTaskTotalMs": 0,
+    "typing": {
+      "keys": 54,
+      "handlerAverageMs": 0.19,
+      "handlerP95Ms": 0.3,
+      "handlerWorstMs": 0.5
+    },
+    "requestCount": 31
+  },
+  "desktopCold": {
+    "fcpMs": 372,
+    "lcpMs": 372,
+    "domContentLoadedMs": 194.4,
+    "loadMs": 237.7,
+    "longTaskCount": 1,
+    "longTaskTotalMs": 59,
+    "totalBlockingMs": 9,
+    "longestTaskMs": 59,
+    "requests": 9,
+    "resourceCount": 8,
+    "jsRequests": 3,
+    "jsTransferBytes": 130178,
+    "cssRequests": 1,
+    "cssTransferBytes": 28239,
+    "totalTransferBytes": 253815,
+    "duplicateResources": []
+  },
+  "mobileCold": {
+    "fcpMs": 840,
+    "lcpMs": 840,
+    "domContentLoadedMs": 397.4,
+    "loadMs": 766.6,
+    "longTaskCount": 1,
+    "longTaskTotalMs": 467,
+    "totalBlockingMs": 417,
+    "longestTaskMs": 467,
+    "requests": 9,
+    "resourceCount": 8,
+    "jsRequests": 3,
+    "jsTransferBytes": 130178,
+    "cssRequests": 1,
+    "cssTransferBytes": 28239,
+    "totalTransferBytes": 253815,
+    "duplicateResources": []
+  },
+  "searchLargeWorkspace": {
+    "keystrokes": 57,
+    "keyAverageMs": 12.69,
+    "keyP95Ms": 30.9,
+    "keyWorstMs": 76.3,
+    "frameAverageMs": 30.03,
+    "suggestionsVisible": true
+  },
+  "canvas150": {
+    "openMs": 420,
+    "renderedCards": 150,
+    "totalCards": 150,
+    "zoomFrameMedianMs": 32,
+    "zoomFrameWorstMs": 82.2,
+    "settleFrameMs": 2
+  },
+  "canvas600": {
+    "openMs": 598,
+    "renderedCards": 600,
+    "totalCards": 600,
+    "zoomFrameMedianMs": 25.5,
+    "zoomFrameWorstMs": 221.6,
+    "settleFrameMs": 0.6
+  },
+  "serviceWorker": {
+    "controlled": true,
+    "registered": true,
+    "cacheNames": 2,
+    "cachedByCache": {
+      "orbit-shell-files-v1-2f4b0f9f93a1cbb2fb1e": 42,
+      "orbit-shell-meta-v1": 1
+    },
+    "shellRequests": 7,
+    "requestCount": 9
+  }
+}

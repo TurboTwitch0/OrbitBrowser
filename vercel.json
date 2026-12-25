@@ -7,6 +7,9 @@
   "functions": {
     "api/turbo-chat.js": {
       "maxDuration": 60
+    },
+    "api/orbit-reader.js": {
+      "maxDuration": 30
     }
   },
   "headers": [

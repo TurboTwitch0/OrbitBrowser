@@ -28,8 +28,9 @@ function cleanNote(value) {
   return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, MAX_NOTE) : '';
 }
 
-export function loadHighlights() {
-  const stored = read(HIGHLIGHTS_KEY, []);
+function parseHighlights(raw) {
+  let stored;
+  try { stored = JSON.parse(raw); } catch { return []; }
   if (!Array.isArray(stored)) return [];
   const seen = new Set();
   const items = [];
@@ -41,11 +42,25 @@ export function loadHighlights() {
     const key = url.href + '\n' + fold(quote);
     if (seen.has(key)) continue;
     seen.add(key);
-    items.push({ id: row.id, url: url.href, title: cleanTitle(row.title, url.hostname), quote,
+    items.push({ id: row.id, url: url.href, hostname: url.hostname, title: cleanTitle(row.title, url.hostname), quote,
       note: cleanNote(row.note), createdAt: Number.isFinite(row.createdAt) ? row.createdAt : 0 });
     if (items.length >= HIGHLIGHTS_LIMIT) break;
   }
   return items;
+}
+
+// Search reads the whole highlight list on every keystroke. Reuse the cleaned
+// list until the stored value changes in this tab or another tab.
+let cachedRaw;
+let cachedItems;
+export function loadHighlights() {
+  let raw;
+  try { raw = localStorage.getItem(HIGHLIGHTS_KEY); } catch { return []; }
+  if (!cachedItems || raw !== cachedRaw) {
+    cachedItems = parseHighlights(raw);
+    cachedRaw = raw;
+  }
+  return cachedItems;
 }
 
 export function highlightsFor(url) {

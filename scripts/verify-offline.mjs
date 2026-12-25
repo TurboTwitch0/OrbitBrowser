@@ -50,8 +50,13 @@ try {
   assert.match(await page.locator('.orbit-remote-excerpt').first().innerText(), /growing cilantro/);
   await page.getByRole('button', { name: 'Close browser', exact: true }).click();
   await page.goto(origin + '/#orbit-dashboard');
+  await page.locator('#orbit-dashboard-query').waitFor();
+  // Let the lazily mounted dashboard finish its first render before typing.
+  await page.waitForTimeout(400);
   await enter('#orbit-dashboard-query', 'What is 5 × 7?');
-  assert.match(await page.locator('.orbit-agent-turn').first().innerText(), /\b35\b/);
+  const answer = page.locator('.orbit-agent-turn').filter({ hasText: 'Calculator' });
+  await answer.first().waitFor({ timeout: 8000 });
+  assert.match(await answer.first().innerText(), /\b35\b/);
   await page.goto(origin + '/orbitbrowser/#turbo-ai');
   await enter('#turbo-input', 'What is 9 × 8?');
   assert.match(await page.locator('.turbo-message[data-role=assistant]:not([aria-busy=true])').first().innerText(), /\b72\b/);
@@ -165,17 +170,18 @@ try {
     }
   });
   const savedBody = () => notes.evaluate(() => JSON.parse(localStorage.getItem('orbit.answer-notes.v1'))[0].text);
-  const status = notes.locator('.orbit-answer-note [role=status]');
+  // Notes now open in the Notes studio, which reports its own save state.
+  const status = notes.locator('.ns-save');
   await body.fill('Edit '.repeat(2000));
   await body.blur();
-  await status.filter({ hasText: 'only available for this session' }).waitFor();
+  await status.filter({ hasText: 'Not saved' }).waitFor({ timeout: 6000 });
   assert.equal(await savedBody(), 'Last saved version');
   await notes.evaluate(() => {
     for (const key of Object.keys(localStorage)) if (key.startsWith('quota-test-')) localStorage.removeItem(key);
   });
   await body.fill('Saved after making space');
   await body.blur();
-  await status.filter({ hasText: 'Saved on this device' }).waitFor();
+  await status.filter({ hasText: 'Saved on this device' }).waitFor({ timeout: 6000 });
   assert.equal(await savedBody(), 'Saved after making space');
   assert.deepEqual(errors, []);
   await notes.close();

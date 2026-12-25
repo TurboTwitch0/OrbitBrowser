@@ -1,15 +1,32 @@
 import { studyResult } from './router.js';
 import { digest } from './evidence.js';
+import { claimsFrom, factCheckClaims, presentationOutline } from './agent-tools.js';
 
 // Plans and runs multi-step requests with the existing Orbit workflows.
 // Each step is real work (research, comparison, local synthesis); nothing is
 // simulated, and every step checks cancellation before it starts.
 
-const actionAhead = /(?:please\s+)?(?:research|look\s+up|look\s+into|find\s+out(?:\s+about)?|find\s+information|investigate|compare|create|make|build|write|summari[sz]e|generate|give|quiz|test|practice|turn|prepare|explain|study|organi[sz]e|draft)\b/i;
+const actionAhead = /(?:please\s+)?(?:research|look\s+up|look\s+into|find\s+out(?:\s+about)?|find\s+information|investigate|compare|fact[- ]?check|verify|check\s+the|create|make|build|write|summari[sz]e|generate|give|quiz|test|practice|turn|prepare|explain|study|organi[sz]e|plan|critique|review|analy[sz]e|translate|teach|brainstorm|draft)\b/i;
 const splitPattern = new RegExp(
   String.raw`(?:,\s*|\s+(?:and(?:\s+then)?|then|also)\s+)(?=${actionAhead.source})`, 'i',
 );
 const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
+const KINDS = {
+  research: { label: 'Research', agent: 'Research' },
+  compare: { label: 'Compare', agent: 'Compare' },
+  study: { label: 'Study guide', agent: 'Study' },
+  quiz: { label: 'Quiz', agent: 'Study' },
+  explain: { label: 'Explain', agent: 'Teacher' },
+  summarize: { label: 'Summarize', agent: 'Summarize' },
+  factcheck: { label: 'Fact-check', agent: 'FactCheck' },
+  presentation: { label: 'Presentation', agent: 'Presentation' },
+  organize: { label: 'Organize', agent: 'Organizer' },
+  critique: { label: 'Critique', agent: 'Critic' },
+  analyze: { label: 'Analyze data', agent: 'DataAnalyst' },
+  translate: { label: 'Translate', agent: 'Translator' },
+  teach: { label: 'Teach', agent: 'Teacher' },
+  brainstorm: { label: 'Brainstorm', agent: 'Brainstorm' },
+};
 
 function stripTopic(value) {
   return clean(value).replace(/^(?:the|my|this|that|some|a|an)\s+/i, '').replace(/[.!?]+$/, '').trim();
@@ -33,9 +50,17 @@ function classify(clause) {
   if (compare) {
     const rest = stripTopic(compare[1]);
     const namedPair = /\b(?:[A-Za-z][\w-]*\s+)?(?:and|vs\.?|versus|with|to)\s+[A-Za-z]/i.test(rest);
-    const vague = !rest || (!namedPair && /^(?:different|various|several|two|some|the|those|these|them|both|options?|technolog|approaches|methods|types|sources?|results?)/i.test(rest)) ||
-      /^(?:it|that|this|them|those|these|both|the (?:two|sources|results|options))$/i.test(rest);
+    const vague = !rest || (!namedPair && /^(?:different|various|several|two|some|the|those|these|them|both|options?|technolog|approaches|methods|types|sources?|results?|findings?)/i.test(rest)) ||
+      /^(?:it|that|this|them|those|these|both|the (?:two|sources|results|options|findings))$/i.test(rest);
     return { kind: 'compare', label: 'Compare', workflow: 'research', question: vague ? 'Compare those two' : text, topic: rest, vague };
+  }
+  if (/(?:^|\b)(?:fact[- ]?check|verify)\b/i.test(text) && /(?:findings?|claims?|facts?|sources?|results?|statements?)/i.test(text)) {
+    const topic = topicFrom(text);
+    return { kind: 'factcheck', label: 'Fact-check', workflow: 'factcheck', question: 'Fact-check those findings', topic };
+  }
+  if (/\b(?:presentation|slide deck|slides|pitch deck)\b/i.test(text)) {
+    const topic = topicFrom(text);
+    return { kind: 'presentation', label: 'Presentation', workflow: 'presentation', question: 'Create a presentation outline' + (topic ? ' for ' + topic : ''), topic };
   }
   if (/\b(?:study guide|study notes|revision notes|revision guide|cheat sheet)\b/i.test(text) && !/\b(?:quiz|test me|flash\s?cards?)\b/i.test(text)) {
     const topic = topicFrom(text);
@@ -44,6 +69,24 @@ function classify(clause) {
   if (/\b(?:quiz|test me|test us|flash\s?cards?|practice questions|self[- ]test)\b/i.test(text)) {
     const topic = topicFrom(text);
     return { kind: 'quiz', label: 'Quiz', workflow: 'study', question: 'Quiz me on ' + (topic || '{topic}'), topic };
+  }
+  if (/^(?:critique|review|give feedback on|improve)\b/i.test(text)) {
+    return { kind: 'critique', label: 'Critique', workflow: 'critique', question: text, topic: topicFrom(text) };
+  }
+  if (/^(?:analy[sz]e|calculate with|summari[sz]e (?:the )?(?:data|table|numbers))\b/i.test(text)) {
+    return { kind: 'analyze', label: 'Analyze data', workflow: 'analyze', question: text, topic: topicFrom(text) };
+  }
+  if (/^translate\b/i.test(text)) {
+    return { kind: 'translate', label: 'Translate', workflow: 'translate', question: text, topic: topicFrom(text) };
+  }
+  if (/^(?:teach me|walk me through|explain step by step)\b/i.test(text)) {
+    return { kind: 'teach', label: 'Teach', workflow: 'teach', question: text, topic: topicFrom(text) };
+  }
+  if (/^(?:brainstorm|come up with|suggest (?:some )?(?:ideas|options))\b/i.test(text)) {
+    return { kind: 'brainstorm', label: 'Brainstorm', workflow: 'brainstorm', question: text, topic: topicFrom(text) };
+  }
+  if (/^(?:organi[sz]e|sort|group)\b/i.test(text)) {
+    return { kind: 'organize', label: 'Organize', workflow: 'organize', question: text, topic: topicFrom(text) };
   }
   if (/^(?:explain|describe|clarify)\b/i.test(text)) {
     const rest = stripTopic(text.replace(/^(?:explain|describe|clarify)\s+/i, '').replace(/^(?:the\s+)?(?:result|answer|it|that)\b/i, ''));
@@ -76,19 +119,101 @@ function citationFallback(topic, collected) {
   return digest('Summarize', topic || 'Key points', points.slice(0, 4), collected.slice(0, 3), { private: true });
 }
 
+const short = (value, limit = 700) => clean(value).slice(0, limit);
+
+/** Compose the plain-text plan that gives the user the full ordered record. */
+export function composeCoordinatorPlan(steps, coordinator = {}) {
+  const lines = steps.map((step, index) => {
+    const meta = [step.agent, step.status === 'done' ? 'done' : step.status || 'pending',
+      step.sourceCount ? step.sourceCount + (step.sourceCount === 1 ? ' source' : ' sources') : ''].filter(Boolean).join(' · ');
+    return `${index + 1}. ${step.label} — ${meta}${step.edited ? ' · edited' : ''}\n   ${short(step.detail || step.text || step.error || '', 240) || 'No output.'}`;
+  });
+  return ['Coordinator plan' + (coordinator.topic ? ' · ' + coordinator.topic : ''), ...lines].join('\n');
+}
+
+// The step header already prints the heading. Do not repeat it in the body.
+function bodyWithoutHeading(result) {
+  const text = clean(result?.text || '');
+  const heading = clean(result?.heading || '');
+  if (!text || !heading) return text;
+  if (text === heading) return '';
+  return clean(text.startsWith(heading) ? text.slice(heading.length) : text);
+}
+
+function stepRecord(step, result, startedAt) {
+  const agent = KINDS[step.kind]?.agent || step.label;
+  const failed = !result || result.kind === 'unavailable';
+  const body = bodyWithoutHeading(result);
+  const sourceUrls = Array.isArray(result?.sources) ? result.sources.map(source => source?.url).filter(Boolean).slice(0, 8) : [];
+  return {
+    kind: step.kind, label: step.label, agent, question: step.question, workflow: step.workflow || 'auto',
+    status: failed ? 'failed' : 'done',
+    startedAt, endedAt: Date.now(), durationMs: Math.max(0, Date.now() - startedAt),
+    heading: short(result?.heading || result?.label || '', 140),
+    text: short(body, 700),
+    detail: short(body, 1600),
+    sourceCount: Array.isArray(result?.sources) ? result.sources.length : 0,
+    sourceUrls,
+    error: failed ? short(result?.text || 'This step did not return an answer.', 240) : '',
+    edited: false,
+  };
+}
+
+function collectedPoints(results) {
+  const points = [];
+  for (const entry of results) {
+    for (const point of Array.isArray(entry.result?.points) ? entry.result.points : []) {
+      if (typeof point === 'string' && point.length >= 20) points.push(point.replace(/\s*\[\d+\]\s*$/, '').trim());
+    }
+    for (const note of Array.isArray(entry.result?.study?.notes) ? entry.result.study.notes : []) {
+      if (typeof note?.text === 'string' && note.text.length >= 20) points.push(note.text.trim());
+    }
+  }
+  return [...new Set(points)].slice(0, 8);
+}
+
+export function rebuildCoordinator(result) {
+  if (!result?.coordinator?.steps?.length) return result;
+  const plan = composeCoordinatorPlan(result.coordinator.steps, result.coordinator);
+  const lastDone = [...result.coordinator.steps].reverse().find(step => step.status === 'done');
+  const base = result.coordinator.baseText ?? result.text ?? '';
+  const body = lastDone?.edited ? lastDone.detail : base;
+  return { ...result, text: [body, plan].filter(Boolean).join('\n\n'), coordinator: { ...result.coordinator, plan } };
+}
+
+/** Replace one intermediate result. Only the edited step and the plan change. */
+export function updateCoordinatorStep(result, index, text) {
+  if (!result?.coordinator?.steps?.[index]) return result;
+  const next = clean(text).slice(0, 1600);
+  if (!next) return result;
+  const steps = result.coordinator.steps.map((step, i) => i === index
+    ? { ...step, detail: next, text: short(next, 700), heading: step.heading || short(next, 140), edited: true, editedAt: Date.now() }
+    : step);
+  return rebuildCoordinator({ ...result, coordinator: { ...result.coordinator, steps, baseText: result.coordinator.baseText ?? result.text } });
+}
+
 export async function runCoordinator(steps, {
-  runWorkflow, context, previous: prior, browse = 'auto', signal, semantic, answerLocal, localReady, pageScope, onStep = () => {},
+  runWorkflow, context, previous: prior, browse = 'auto', signal, semantic, answerLocal, localReady, pageScope,
+  onStep = () => {}, onStepEvent = () => {},
 } = {}) {
   let previous = prior;
   let topic = '';
   let topicSource = '';
   const collected = [];
   const results = [];
+  const stepRecords = [];
+
+  const emit = (event) => {
+    try { onStepEvent(event); } catch { /* a UI callback must not stop the work */ }
+  };
 
   for (const [index, step] of steps.entries()) {
     signal?.throwIfAborted?.();
     const question = step.question.replaceAll('{topic}', topic || 'these sources');
+    const agent = KINDS[step.kind]?.agent || step.label;
+    const startedAt = Date.now();
     onStep(`Coordinator · Step ${index + 1}/${steps.length}: ${step.label}`);
+    emit({ type: 'step-start', index, total: steps.length, label: step.label, agent, question, startedAt });
     const options = { context, previous, browse, signal, semantic, answerLocal, localReady, pageScope, onStep };
     let result;
     let asked = question;
@@ -119,6 +244,17 @@ export async function runCoordinator(steps, {
           ].join('\n\n'),
         };
       }
+    } else if (step.kind === 'factcheck') {
+      const claims = claimsFrom(previous?.result);
+      onStep('Coordinator · Checking ' + claims.length + (claims.length === 1 ? ' claim' : ' claims') + ' against ' + collected.length + ' collected sources');
+      const checked = factCheckClaims(claims, collected, { topic });
+      result = checked.error
+        ? { kind: 'unavailable', label: 'FactCheck', heading: 'Fact check', text: checked.error, sources: [] }
+        : checked;
+    } else if (step.kind === 'presentation') {
+      const points = collectedPoints(results);
+      onStep('Coordinator · Building slides from ' + points.length + ' collected ' + (points.length === 1 ? 'point' : 'points'));
+      result = presentationOutline({ topic: topicSource || topic, points, sources: collected });
     } else if (step.kind === 'summarize' && collected.length) {
       const summary = previous?.result && previous.result.kind !== 'unavailable'
         ? await runWorkflow('Summarize those sources', { ...options, workflow: 'summarize' })
@@ -148,20 +284,26 @@ export async function runCoordinator(steps, {
     }
     results.push({ kind: step.kind, label: step.label, question: asked, result });
     previous = { question: asked, result };
+    const record = stepRecord({ ...step, question: asked }, result, startedAt);
+    stepRecords.push(record);
+    emit({ type: 'step-end', index, total: steps.length, ...record });
   }
 
   const successful = results.filter(entry => entry.result.kind !== 'unavailable');
   const finalEntry = successful.at(-1) || results.at(-1);
   const final = { ...finalEntry.result };
+  const records = stepRecords;
+  const baseText = typeof final.text === 'string' ? final.text : '';
   final.coordinator = {
-    title: 'Coordinator plan', topic: topicSource || undefined,
-    steps: results.map(({ kind, label, question, result }) => ({
-      kind, label, question, status: result.kind === 'unavailable' ? 'failed' : 'done',
-      heading: clean(result.heading || result.label || '').slice(0, 140),
-      text: clean(result.text || '').replace(/\s+/g, ' ').slice(0, 700),
-      sourceCount: Array.isArray(result.sources) ? result.sources.length : 0,
-      quiz: Boolean(result.study?.questions?.length),
-    })),
+    title: 'Coordinator plan', topic: topicSource || undefined, baseText,
+    steps: records,
+    agents: [...new Set(records.map(record => record.agent))],
+    sourceCount: collected.length,
+    failed: records.filter(record => record.status === 'failed').length,
   };
+  const plan = composeCoordinatorPlan(records, final.coordinator);
+  final.coordinator.plan = plan;
+  final.text = [baseText, plan].filter(Boolean).join('\n\n');
+  if (final.coordinator.failed) final.coordinator.note = final.coordinator.failed + ' of ' + records.length + ' steps could not finish. Open the step to see why.';
   return final;
 }

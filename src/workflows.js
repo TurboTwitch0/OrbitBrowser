@@ -22,6 +22,9 @@ import { applyAnswerStyle, applyMemoryStyle, resolveFollowupQuestion, contextual
 import { rememberedName, memoryAnswerStyle } from './memory.js';
 import { explainConfidence } from './confidence.js';
 import { planCoordinator, runCoordinator } from './agent-coordinator.js';
+import { analyzeData, claimsFrom, critiqueText, dataFromQuestion, factCheckClaims, organizeChecklist, presentationOutline } from './agent-tools.js';
+import { agentSystemById } from './agent-system.js';
+import { buildTeachLesson, saveTeachSession } from './learning.js';
 
 const localResult = (text, heading = 'Answer') => ({ kind: 'local', agent: 'general', label: 'Turbo AI', heading, text, sources: [] });
 const failure = (text, label) => ({ kind: 'unavailable', label, text, sources: [] });
@@ -256,12 +259,145 @@ async function codeAnswer(question, { signal, onStep, onSources, answerLocal, br
   return failure('No matching MDN documentation was found. Try a web API or JavaScript method name, or load the local model.', 'Code');
 }
 
+// Agents with their own deterministic tools. They never invent output: a tool
+// that cannot work returns a clear failure instead of a guess.
+const TOOL_WORKFLOWS = new Set(['factcheck', 'presentation', 'organize', 'analyze', 'critique', 'translate', 'brainstorm', 'teach']);
+const TOOL_AGENT = {
+  factcheck: 'factcheck', presentation: 'presentation', organize: 'organizer', analyze: 'dataanalyst',
+  critique: 'critic', translate: 'translator', brainstorm: 'brainstorm', teach: 'teacher',
+};
+
+function requestTopic(question) {
+  return cleanText(question)
+    .replace(/^(?:fact[- ]?check|verify|create|make|build|prepare|write|explain|teach me|translate|analy[sz]e|organi[sz]e|critique|review)\b/i, ' ')
+    .replace(/\b(?:a\s+|an\s+|the\s+)?(?:presentation|slide deck|slides|outline|checklist|plan|findings|claims|facts|data|table|numbers)\b/gi, ' ')
+    .replace(/\b(?:for|on|about|from|into|to|in)\s+/i, ' ').replace(/[:?!.]+$/, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+const cleanText = value => String(value ?? '').replace(/\s+/g, ' ').trim();
+
+function evidenceFrom(result) {
+  const sources = !result?.private || result.publicEvidence ? (result?.sources || []).filter(item => item?.url && item?.excerpt) : [];
+  const points = [];
+  for (const point of Array.isArray(result?.points) ? result.points : []) {
+    if (typeof point === 'string' && point.length >= 20) points.push(point.replace(/\s*\[\d+\]\s*$/, '').trim());
+  }
+  for (const note of Array.isArray(result?.study?.notes) ? result.study.notes : []) {
+    if (typeof note?.text === 'string' && note.text.length >= 20) points.push(note.text.trim());
+  }
+  return { sources, points: [...new Set(points)] };
+}
+
+async function toolWorkflow(kind, question, { previous, browse, signal, onStep, answerLocal, localReady }) {
+  const last = previous?.result;
+  const label = agentSystemById(TOOL_AGENT[kind])?.name || 'Turbo AI';
+  const finish = (result) => ({ ...result, label: result.label || label, agent: TOOL_AGENT[kind] });
+  const evidence = evidenceFrom(last);
+
+  if (kind === 'analyze') {
+    const data = dataFromQuestion(question);
+    if (!data) return failure('Paste CSV, TSV or a list of numbers after a colon. Example: Analyze: size\n3\n5\n8', label);
+    onStep('Reading the pasted data');
+    const column = /\bcolumn\s+["“']?([\w .-]{1,40})/i.exec(question)?.[1]?.trim() || '';
+    onStep('Computing count, average and spread');
+    const analysis = analyzeData(data, { column });
+    if (analysis.error) return failure(analysis.error, label);
+    return finish(analysis);
+  }
+
+  if (kind === 'critique') {
+    const pasted = question.replace(/^(?:critique|review|give feedback on|improve)\b[:\s]*/i, '').trim();
+    const target = pasted.length >= 20 ? pasted : (typeof last?.text === 'string' ? last.text : '');
+    if (!target) return failure('Add the text to review, or ask for a critique after an answer.', label);
+    onStep('Counting words, sentences and patterns');
+    const review = critiqueText(target, { sources: evidence.sources, label });
+    if (review.error) return failure(review.error, label);
+    return finish({ ...review, sources: evidence.sources });
+  }
+
+  if (kind === 'factcheck') {
+    let sources = evidence.sources;
+    const asked = question.replace(/^(?:fact[- ]?check|verify)\b[:\s]*/i, '').trim();
+    let claims = claimsFrom(last);
+    if (asked.length >= 20 && !/^(?:those|these|the) (?:findings|claims|facts|sources|results)/i.test(asked)) claims = [asked];
+    if (!claims.length) return failure('Give a claim to check, or research a topic first and then ask for a fact check.', label);
+    if (!sources.length && browse === 'auto') {
+      const topic = requestTopic(asked) || claims[0].slice(0, 80);
+      if (topic) {
+        onStep('Looking up the claims');
+        try { sources = await streamSources(topic, { signal, onStep }); } catch { signal.throwIfAborted(); }
+      }
+    }
+    onStep('Matching each claim to a source passage');
+    const checked = factCheckClaims(claims, sources, { topic: last?.heading || requestTopic(asked) });
+    if (checked.error) return failure(checked.error, label);
+    return finish(checked);
+  }
+
+  if (kind === 'presentation') {
+    let { sources, points } = evidence;
+    const topic = requestTopic(question) || last?.heading || '';
+    if (!points.length && !sources.length && browse === 'auto' && topic) {
+      onStep('Looking up the topic');
+      try { sources = await streamSources(topic, { signal, onStep }); } catch { signal.throwIfAborted(); }
+      onStep('Selecting key sentences');
+      points = sources.flatMap(source => keySentences(source.excerpt, 2)).slice(0, 6);
+    }
+    if (!points.length && !sources.length) {
+      return failure('No findings were collected yet. Research the topic first, or add the facts you want on the slides.', label);
+    }
+    onStep('Building slides and speaker notes');
+    return finish(presentationOutline({ topic, points, sources }));
+  }
+
+  if (kind === 'organize') {
+    const points = evidence.points.length ? evidence.points : claimsFrom(last);
+    onStep('Ordering the work');
+    return finish(organizeChecklist({
+      topic: requestTopic(question) || last?.heading || '',
+      steps: last?.coordinator?.steps || [], points, sources: evidence.sources,
+      questions: last?.points || [],
+    }));
+  }
+
+  if (kind === 'teach') {
+    let { sources } = evidence;
+    const citedPoints = evidence.points;
+    const topic = requestTopic(question) || last?.heading || sources[0]?.title || '';
+    if (!sources.some(source => source.excerpt) && browse === 'auto' && topic) {
+      onStep('Looking up the topic');
+      try { sources = await streamSources(topic, { signal, onStep }); } catch { signal.throwIfAborted(); }
+    }
+    onStep('Building a progressive lesson with understanding checks');
+    const built = buildTeachLesson({ subject: topic, sources, notes: citedPoints.join(' '), now: new Date() });
+    if (built.ok) {
+      saveTeachSession(built.lesson);
+      return finish({ kind: 'teach', heading: 'Teach Me · ' + topic,
+        sources, citations: [], teach: built.lesson,
+        caveat: 'This lesson uses only the cited passages. It does not add new facts.',
+        text: built.lesson.intro + ' Every check is saved as a real quiz answer.' });
+    }
+    if (sources.length || citedPoints.length) return failure(built.error, label);
+  }
+
+  // Translator, brainstorm and teacher need the on-device model. Say so plainly.
+  if (!answerLocal || !localReady) {
+    const need = kind === 'translate' ? 'Translation' : kind === 'brainstorm' ? 'Brainstorming' : 'This lesson';
+    return failure(`${need} needs the on-device model. Open Browse Web Off or load the model below, then try again.`, label);
+  }
+  onStep(kind === 'translate' ? 'Translating on this device' : kind === 'brainstorm' ? 'Generating options on this device' : 'Preparing the lesson on this device');
+  const text = await answerLocal(question, { signal, agent: TOOL_AGENT[kind] });
+  return finish({ ...localResult(text, label), private: true });
+}
+
 async function runWorkflowCore(question, {
   workflow = 'auto', context, previous, source, browse = 'auto', signal,
   localReady, answerLocal, pageScope, semantic, onStep = () => {}, onPartial = () => {},
 }) {
   signal.throwIfAborted();
   const name = agentById(workflow)?.name || 'Turbo AI';
+  if (TOOL_WORKFLOWS.has(workflow)) {
+    return toolWorkflow(workflow, question, { previous, browse, signal, onStep, answerLocal, localReady });
+  }
   const preview = !source && !pageScope && !['tabs', 'code', 'study', 'summarize'].includes(workflow) ? instantPreview(question) : {};
   if (['clock', 'calendar', 'percent'].includes(preview.answer?.kind)) {
     onStep(preview.answer.label + ' on this device');
@@ -515,7 +651,7 @@ export async function runWorkflow(question, options = {}) {
   }
 
   // Advanced and word-problem math is solved locally with visible steps.
-  if (!source && !pageScope && resolved && (workflow === 'math' || looksLikeMath(resolved))) {
+  if (!source && !pageScope && resolved && !TOOL_WORKFLOWS.has(workflow) && (workflow === 'math' || looksLikeMath(resolved))) {
     const mathText = resolved
       .replace(/^(?:(?:please|pls)\s+)?(?:(?:can|could)\s+you\s+)?(?:help\s+me\s+)?/i, '')
       .replace(/^(?:i\s+(?:don'?t|do\s+not)\s+know\s+)?(?:how\s+(?:do\s+i|to|can\s+i)\s+)?(?=(?:solve|calculate|compute)\b)/i, '');
@@ -524,7 +660,9 @@ export async function runWorkflow(question, options = {}) {
     if (solved) return finish({ ...localResult(solved.text, 'Math'), label: 'Math', private: true }, null);
   }
 
-  if (freshInfo && ['weather', 'price', 'result'].includes(freshInfo.kind)) {
+  // A tool agent reads the text the user gave it. A word such as “rain” in a
+  // data column must not turn the request into a live-weather answer.
+  if (freshInfo && ['weather', 'price', 'result'].includes(freshInfo.kind) && !TOOL_WORKFLOWS.has(workflow)) {
     const fresh = freshnessAnswer(resolved);
     if (fresh) return finish(fresh, null);
   }

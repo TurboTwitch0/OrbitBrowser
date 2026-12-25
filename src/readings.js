@@ -54,7 +54,8 @@ function parseReadings(raw) {
     if (!url || seen.has(url.href) || !paragraphs.length) continue;
     seen.add(url.href);
     const title = typeof item.title === 'string' && item.title.trim() ? item.title.trim().slice(0, 180) : url.hostname;
-    readings.push(Object.freeze({ url: url.href, title, paragraphs: Object.freeze(paragraphs), truncated: truncated || item.truncated === true,
+    readings.push(Object.freeze({ url: url.href, hostname: url.hostname, title, paragraphs: Object.freeze(paragraphs),
+      text: paragraphs.join('\n'), truncated: truncated || item.truncated === true,
       savedAt: Number.isFinite(item.savedAt) ? item.savedAt : 0 }));
     if (readings.length >= READINGS_LIMIT) break;
   }

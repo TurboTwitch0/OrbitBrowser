@@ -1,0 +1,10 @@
+{
+  "model": "lite",
+  "when": "2026-12-22T05:18:48.936Z",
+  "verified": false,
+  "runs": [],
+  "speed": null,
+  "notes": [
+    "The test browser could not start (browserType.launchPersistentContext: Target page, context or browser has been closed). No inference was attempted, so this is not a model result."
+  ]
+}

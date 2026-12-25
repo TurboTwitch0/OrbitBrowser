@@ -104,7 +104,7 @@ function getLayout(spaces, viewportWidth) {
 }
 
 /** Mount the tab canvas in an empty pane. Call the result before removing the pane. */
-export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, openTab, notify, focusCard }) {
+export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, openTab, notify, focusCard, onSwitchBoard }) {
   const activeSpace = spaces.find((space) => space.id === activeSpaceId) || spaces[0];
   let positions = readStorage(STORAGE_KEY);
   let viewSettings = readStorage(VIEW_STORAGE_KEY);
@@ -148,6 +148,7 @@ export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, ope
             <button type="button" class="atlas-history" data-canvas-redo title="Redo layout change (Ctrl+Shift+Z)" aria-label="Redo canvas change" disabled>Redo</button>
           </div>
           <button type="button" class="atlas-export" data-canvas-export title="Export canvas as Markdown" aria-label="Export canvas">Export</button>
+          <button type="button" class="atlas-export" data-canvas-board title="Open the visual board" aria-label="Board view">Board</button>
           <button type="button" class="atlas-reset" data-canvas-reset title="Reset layout" aria-label="Reset layout">${icon('reset')}<span>Reset layout</span></button>
           <div class="atlas-zoom" role="group" aria-label="Canvas zoom">
             <button type="button" data-canvas-zoom="out" aria-label="Zoom out" title="Zoom out (−)">${icon('minus')}</button>
@@ -482,6 +483,7 @@ export function mountCanvas(container, { spaces, activeSpaceId, activeTabId, ope
     if (target.hasAttribute('data-canvas-undo')) undo();
     if (target.hasAttribute('data-canvas-redo')) redo();
     if (target.hasAttribute('data-canvas-export')) exportOutline();
+    if (target.hasAttribute('data-canvas-board')) onSwitchBoard?.();
     if (target.dataset.canvasZoom === 'in') zoom(1.2);
     if (target.dataset.canvasZoom === 'out') zoom(1 / 1.2);
     if (target.dataset.canvasZoom === 'fit') fitEverything();

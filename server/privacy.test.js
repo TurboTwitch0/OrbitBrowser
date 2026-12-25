@@ -1,0 +1,285 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import {
+  PRIVACY_KEY, PRIVATE_KEY, TRASH_KEY, JOURNAL_KEY, BACKUP_FORMAT, BACKUP_VERSION,
+  writeAllowed, featureEnabled, setFeature, isPrivateSession, setPrivateSession, installPrivacyGuard,
+  reloadPrivacy, storageReport, clearStorage, trashEntries, restoreClear, createBackup, validateBackup,
+  restoreBackup, recoverInterruptedWrites, undoLastRestore, quotaStatus, storageBytes,
+} from '../src/privacy.js';
+import { parseWebAddress, publicAddress } from '../src/state.js';
+import { renderMarkdown } from '../src/turbo-chat-tools.js';
+import { importNotesJson, MAX_IMPORT_NOTE_CHARS } from '../src/note-tools.js';
+
+const fixture = async name => JSON.parse(await readFile(new URL('../test/fixtures/privacy/' + name, import.meta.url), 'utf8'));
+
+// A storage object with the same method shape as the browser Storage object.
+// The guard patches the prototype once, as it does in a browser.
+class MemoryStorage {
+  constructor() { this.data = new Map(); }
+  get length() { return this.data.size; }
+  key(index) { return [...this.data.keys()][index] ?? null; }
+  getItem(key) { return this.data.has(key) ? this.data.get(key) : null; }
+  setItem(key, value) { this.data.set(String(key), String(value)); }
+  removeItem(key) { this.data.delete(key); }
+  clear() { this.data.clear(); }
+}
+
+function useStorage() {
+  // Keep the same instances: the guard patches the shared prototype once, as
+  // the browser does. A new instance would capture the patched method.
+  if (!(globalThis.localStorage instanceof MemoryStorage)) globalThis.localStorage = new MemoryStorage();
+  if (!(globalThis.sessionStorage instanceof MemoryStorage)) globalThis.sessionStorage = new MemoryStorage();
+  localStorage.data.clear();
+  sessionStorage.data.clear();
+  installPrivacyGuard();
+  reloadPrivacy();
+  setPrivateSession(false);
+  reloadPrivacy();
+}
+
+function seed(values) {
+  for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value);
+}
+
+function removeOrbitKeys() {
+  for (let index = localStorage.length - 1; index >= 0; index--) {
+    const key = localStorage.key(index);
+    if (key?.startsWith('orbit')) localStorage.removeItem(key);
+  }
+}
+
+test('private session blocks activity and content keys but keeps preferences', async () => {
+  useStorage();
+  const matrix = await fixture('private-session-matrix.json');
+  for (const key of matrix.blocked) {
+    assert.equal(writeAllowed(key, { privateSession: true, featureMap: {} }), false, key);
+  }
+  for (const key of matrix.allowed) {
+    assert.equal(writeAllowed(key, { privateSession: true, featureMap: {} }), true, key);
+  }
+  assert.equal(writeAllowed('another-app-key', { privateSession: true, featureMap: {} }), true);
+});
+
+test('the storage guard blocks writes and deletes in a private session and keeps old data', () => {
+  useStorage();
+  seed({ 'orbit.navigation': '{"index":1}', 'orbit.settings': '{"name":"Ada"}' });
+  setPrivateSession(true);
+  assert.equal(isPrivateSession(), true);
+  assert.equal(sessionStorage.getItem(PRIVATE_KEY), '1');
+
+  localStorage.setItem('orbit.navigation', '{"index":2}');
+  sessionStorage.setItem('orbit.turbo.drafts.v1', 'a private prompt');
+  localStorage.removeItem('orbit.navigation');
+  localStorage.setItem('orbit.settings', '{"name":"Grace"}');
+
+  assert.equal(localStorage.getItem('orbit.navigation'), '{"index":1}');
+  assert.equal(sessionStorage.getItem('orbit.turbo.drafts.v1'), null);
+  assert.equal(localStorage.getItem('orbit.settings'), '{"name":"Grace"}');
+
+  setPrivateSession(false);
+  assert.equal(localStorage.getItem('orbit.navigation'), '{"index":1}', 'ending the session must not delete old data');
+  localStorage.setItem('orbit.navigation', '{"index":3}');
+  assert.equal(localStorage.getItem('orbit.navigation'), '{"index":3}');
+});
+
+test('a feature switch blocks new saves for its keys only', () => {
+  useStorage();
+  seed({ 'orbit.navigation': 'old' });
+  assert.equal(setFeature('history', false), true);
+  assert.equal(featureEnabled('history'), false);
+  assert.equal(writeAllowed('orbit.navigation'), false);
+  assert.equal(writeAllowed('orbit.settings'), true);
+  localStorage.setItem('orbit.navigation', 'new');
+  assert.equal(localStorage.getItem('orbit.navigation'), 'old');
+  localStorage.setItem('orbit.settings', '{"name":"Ada"}');
+  assert.equal(localStorage.getItem('orbit.settings'), '{"name":"Ada"}');
+  setFeature('history', true);
+  localStorage.setItem('orbit.navigation', 'new');
+  assert.equal(localStorage.getItem('orbit.navigation'), 'new');
+});
+
+test('a corrupt or old privacy record keeps every existing key and only fills defaults', () => {
+  useStorage();
+  seed({ 'orbit.navigation': '{"index":1}', [PRIVACY_KEY]: '{"features":{"history":false},"future":true}' });
+  reloadPrivacy();
+  assert.equal(featureEnabled('history'), false);
+  assert.equal(featureEnabled('chats'), true);
+  assert.equal(localStorage.getItem('orbit.navigation'), '{"index":1}');
+  const saved = JSON.parse(localStorage.getItem(PRIVACY_KEY));
+  assert.equal(saved.features.history, false);
+  assert.equal(saved.future, true);
+});
+
+test('selective clear keeps a reversible copy and restores it', async () => {
+  useStorage();
+  const values = await fixture('workspace-seed.json');
+  seed(values);
+  const before = localStorage.getItem('orbit.navigation');
+  const result = clearStorage(['orbit.navigation'], 'Browsing history');
+  assert.equal(result.ok, true);
+  assert.equal(result.reversible, true);
+  assert.equal(localStorage.getItem('orbit.navigation'), null);
+  assert.equal(localStorage.getItem('orbit.answer-notes.v1'), values['orbit.answer-notes.v1']);
+  assert.equal(trashEntries().length, 1);
+  const restored = restoreClear(result.entry.id);
+  assert.equal(restored.ok, true);
+  assert.equal(localStorage.getItem('orbit.navigation'), before);
+  assert.equal(trashEntries().length, 0);
+});
+
+test('restoring an older clear never overwrites newer data', async () => {
+  useStorage();
+  seed(await fixture('workspace-seed.json'));
+  const result = clearStorage(['orbit.navigation'], 'Browsing history');
+  localStorage.setItem('orbit.navigation', '{"index":9}');
+  const restored = restoreClear(result.entry.id);
+  assert.equal(restored.ok, false);
+  assert.equal(restored.skipped, 1);
+  assert.equal(restored.kept, true);
+  assert.equal(localStorage.getItem('orbit.navigation'), '{"index":9}');
+  assert.equal(trashEntries().length, 1, 'the undo copy stays when a newer value blocked it');
+});
+
+test('complete backup round-trip keeps unknown app keys and leaves out trash and journal', async () => {
+  useStorage();
+  const values = await fixture('workspace-seed.json');
+  seed(values);
+  const backup = createBackup(new Date('2026-01-02T03:04:05.000Z'));
+  assert.equal(backup.format, BACKUP_FORMAT);
+  assert.equal(backup.version, BACKUP_VERSION);
+  assert.ok(backup.keys['orbit.settings']);
+  assert.ok(backup.keys['orbit.answer-notes.v1']);
+  assert.ok(backup.keys['orbit.research.v1']);
+  assert.equal(backup.keys[TRASH_KEY], undefined);
+  assert.equal(backup.keys[JOURNAL_KEY], undefined);
+  assert.equal(backup.keys[PRIVACY_KEY], undefined);
+  assert.equal(backup.keys['another-app-key'], undefined);
+
+  removeOrbitKeys();
+  const restored = restoreBackup(backup);
+  assert.equal(restored.ok, true);
+  assert.equal(localStorage.getItem('orbit.settings'), values['orbit.settings']);
+  assert.equal(localStorage.getItem('orbit.research.v1'), values['orbit.research.v1']);
+  assert.equal(localStorage.getItem('another-app-key'), 'keep this');
+  assert.ok(JSON.parse(localStorage.getItem(JOURNAL_KEY)).stage === 'done');
+});
+
+test('restore validation rejects bad format, version, checksum and size', async () => {
+  useStorage();
+  seed(await fixture('workspace-seed.json'));
+  const backup = JSON.parse(createBackup().json);
+  assert.equal(validateBackup(backup).ok, true);
+
+  assert.equal(validateBackup('not json').ok, false);
+  assert.equal(validateBackup({ ...backup, format: 'other' }).ok, false);
+  assert.equal(validateBackup({ ...backup, version: 99 }).ok, false);
+  assert.equal(validateBackup({ ...backup, checksum: 'fnv1a-00000000' }).ok, false);
+  assert.equal(validateBackup({ ...backup, checksum: '' }).ok, false);
+  const damaged = { ...backup, keys: { ...backup.keys } };
+  damaged.keys['orbit.settings'] = '{"name":"Mallory"}';
+  assert.equal(validateBackup(damaged).ok, false);
+  assert.equal(validateBackup({ ...backup, keys: {} }).ok, false);
+  assert.equal(validateBackup({ ...backup, keys: { 'orbit.settings': 'x'.repeat(2 * 1024 * 1024 + 1) } }).ok, false);
+
+});
+
+test('an interrupted restore is rolled back on the next load', () => {
+  useStorage();
+  seed({ 'orbit.settings': '{"name":"New"}' });
+  localStorage.setItem(JOURNAL_KEY, JSON.stringify({
+    version: 1, stage: 'restoring', at: '2026-01-01T00:00:00.000Z',
+    previous: { 'orbit.settings': '{"name":"Old"}', 'orbit.navigation': null },
+  }));
+  const recovery = recoverInterruptedWrites();
+  assert.equal(recovery.recovered, true);
+  assert.equal(localStorage.getItem('orbit.settings'), '{"name":"Old"}');
+  assert.equal(localStorage.getItem('orbit.navigation'), null);
+  assert.equal(localStorage.getItem(JOURNAL_KEY), null);
+});
+
+test('the last restore can be undone', async () => {
+  useStorage();
+  const values = await fixture('workspace-seed.json');
+  seed(values);
+  const backup = createBackup();
+  localStorage.setItem('orbit.settings', '{"name":"After backup"}');
+  const restored = restoreBackup(backup);
+  assert.equal(restored.ok, true);
+  assert.equal(localStorage.getItem('orbit.settings'), values['orbit.settings']);
+  const undone = undoLastRestore();
+  assert.equal(undone.ok, true);
+  assert.equal(localStorage.getItem('orbit.settings'), '{"name":"After backup"}');
+  assert.equal(localStorage.getItem(JOURNAL_KEY), null);
+});
+
+test('quota status warns before the browser runs out of space', async t => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'navigator', original);
+    else delete globalThis.navigator;
+  });
+  const set = estimate => Object.defineProperty(globalThis, 'navigator', { value: { storage: { estimate } }, configurable: true });
+  set(async () => ({ usage: 50, quota: 100 }));
+  assert.equal((await quotaStatus()).level, 'ok');
+  set(async () => ({ usage: 82, quota: 100 }));
+  assert.equal((await quotaStatus()).level, 'warn');
+  set(async () => ({ usage: 97, quota: 100 }));
+  assert.equal((await quotaStatus()).level, 'critical');
+  set(async () => { throw new Error('blocked'); });
+  assert.equal((await quotaStatus()).available, false);
+});
+
+test('public URL handling rejects credentials, private hosts and unsafe schemes', async () => {
+  const cases = await fixture('url-bypass.json');
+  for (const value of cases.valid) assert.ok(publicAddress(value), value);
+  for (const value of cases.invalid) {
+    assert.equal(publicAddress(value), null, value);
+    const parsed = parseWebAddress(value);
+    if (parsed) assert.equal(publicAddress(value), null, value);
+  }
+  assert.equal(parseWebAddress('example.org/article').href, 'https://example.org/article');
+});
+
+test('Markdown escapes raw HTML and never emits script or event handlers', async () => {
+  const { payloads } = await fixture('markdown-xss.json');
+  for (const payload of payloads) {
+    const html = renderMarkdown(payload);
+    assert.doesNotMatch(html, /<(?:script|iframe|img|svg|a\s)/i, payload);
+    if (payload.includes('<')) assert.match(html, /&lt;/, payload);
+  }
+});
+
+test('note import caps text and drops unsafe source links', async () => {
+  useStorage();
+  const sample = await fixture('notes-import.json');
+  const result = importNotesJson(sample, { targetSpaceId: 'home' });
+  assert.equal(result.ok, true);
+  assert.equal(result.added.length, 1, 'the duplicate note is skipped');
+  assert.equal(result.added[0].sources.length, 1);
+  assert.equal(result.added[0].sources[0].url, 'https://example.org/safe');
+
+  const oversized = { kind: 'orbit-notes', version: 1, notes: [{ text: 'x'.repeat(MAX_IMPORT_NOTE_CHARS + 1) }] };
+  assert.equal(importNotesJson(oversized).ok, false);
+  assert.match(importNotesJson(oversized).error, /200,000/);
+});
+
+test('storage report counts saved Orbit data and leaves out the undo list', async () => {
+  useStorage();
+  seed(await fixture('workspace-seed.json'));
+  const report = storageReport();
+  assert.ok(report.total > 0);
+  assert.ok(report.keys.includes('orbit.settings'));
+  assert.equal(report.keys.includes(TRASH_KEY), false);
+  assert.equal(report.keys.includes(JOURNAL_KEY), false);
+  assert.ok(storageBytes('abc') === 3);
+});
+
+test('private mode blocks a session draft and a local history write at the same time', () => {
+  useStorage();
+  setPrivateSession(true);
+  sessionStorage.setItem('orbit.turbo.drafts.v1', '{"prompt":"secret"}');
+  localStorage.setItem('orbit.recent-searches.v1', '["private query"]');
+  assert.equal(sessionStorage.getItem('orbit.turbo.drafts.v1'), null);
+  assert.equal(localStorage.getItem('orbit.recent-searches.v1'), null);
+});

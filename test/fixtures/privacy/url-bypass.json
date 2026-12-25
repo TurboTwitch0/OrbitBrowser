@@ -1,0 +1,19 @@
+{
+  "valid": [
+    "https://example.org/article",
+    "https://en.wikipedia.org/wiki/Tower",
+    "https://sub.example.co.uk/path?q=1"
+  ],
+  "invalid": [
+    "http://example.org/article",
+    "https://user:pass@example.org/article",
+    "https://example.org/article?token=abc123",
+    "https://localhost/page",
+    "https://127.0.0.1/page",
+    "https://example.test/page",
+    "javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "https://example.org:8443/page",
+    "https://example.org/page with space"
+  ]
+}

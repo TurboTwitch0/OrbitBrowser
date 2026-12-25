@@ -286,17 +286,19 @@ test('blocked sites stay in the tab and support retry, Reader, external open, su
   await button('View note').click();
   const editor = page.getByRole('textbox', { name: 'Note text' });
   assert.match(await editor.inputValue(), /the atmosphere/);
-  assert.equal((await page.locator('.orbit-answer-note > header > span').innerText()).trim(), 'Turbo AI note');
+  assert.match(await page.locator('.ns-head').innerText(), /Notes studio/i);
   await editor.fill('Edited findings about the atmosphere.');
   await button('Close browser').click();
   await page.reload();
   assert.equal(await editor.inputValue(), 'Edited findings about the atmosphere.');
   await page.locator('#canvas-toggle').click();
+  await page.getByRole('button', { name: 'Tabs view' }).click();
   await page.locator('#workspace').getByText('Summarize Example', { exact: true }).first().waitFor();
   await page.locator('#canvas-toggle').click();
   await button('Remove note').click();
-  await button('Remove').click();
-  await editor.waitFor({ state: 'detached' });
+  await page.getByRole('alertdialog', { name: 'Remove note' }).getByRole('button', { name: 'Remove note' }).click();
+  await page.waitForFunction(() => !(JSON.parse(localStorage.getItem('orbit.answer-notes.v1') || '[]'))
+    .some(note => note.title === 'Summarize Example'));
   assert.equal(await page.evaluate(() => localStorage.getItem('orbit.answer-notes.v1')), '[]');
 });
 
@@ -1174,6 +1176,7 @@ test('a paused Canvas restores its filter, scope and active space through a relo
   await enter('#command-input', 'example.com');
   await page.locator('.orbit-recovery').waitFor();
   await button('Canvas').click();
+  await page.getByRole('button', { name: 'Tabs view' }).click();
   await page.locator('[data-canvas-filter="current"]').click();
   const input = page.locator('[data-canvas-search]');
   await input.fill('reaction');
@@ -1216,6 +1219,7 @@ test('a subject Practice button starts a saved quiz without a network lookup', a
 test('Canvas controls fit on a phone and keyboard moves can be undone', async t => {
   const { page, button } = await launch(t, '/', { viewport: { width: 390, height: 700 } });
   await button('Canvas').click();
+  await page.getByRole('button', { name: 'Tabs view' }).click();
   await page.locator('.atlas').waitFor();
   await page.locator('[data-canvas-card]').first().waitFor();
   const fits = () => page.evaluate(() => {
@@ -1253,6 +1257,69 @@ test('Canvas controls fit on a phone and keyboard moves can be undone', async t 
   assert.notEqual(await position(), before);
   await undo.click();
   assert.equal(await position(), before);
+});
+
+test('Canvas board adds and connects cards, undoes changes, applies a template and exports Markdown', async t => {
+  const { page, button } = await launch(t);
+  await button('Canvas').click();
+  await page.locator('.cb-root').waitFor();
+  const cards = page.locator('.cb-card');
+  const initial = await cards.count();
+  assert.ok(initial >= 6, 'the starter board has cards');
+  await button('Add sticky note').click();
+  assert.equal(await cards.count(), initial + 1);
+  await button('Connect (C)').click();
+  await cards.first().click();
+  await cards.nth(1).click();
+  assert.equal(await page.locator('.cb-edge-line').count(), 1);
+  await page.keyboard.press('Control+z');
+  assert.equal(await page.locator('.cb-edge-line').count(), 0);
+  await page.keyboard.press('Control+Shift+z');
+  assert.equal(await page.locator('.cb-edge-line').count(), 1);
+  await cards.first().click();
+  await cards.nth(1).click({ modifiers: ['Shift'] });
+  await page.getByRole('button', { name: /Group in frame/ }).click();
+  assert.equal(await page.locator('.cb-frame').count(), 1);
+  await page.keyboard.press('Control+z');
+  assert.equal(await page.locator('.cb-frame').count(), 0);
+  await button('Templates').click();
+  await page.getByRole('menuitem', { name: /Mind map/ }).click();
+  assert.equal(await page.locator('.cb-title-input').inputValue(), 'Mind map');
+  assert.equal(await cards.count(), 5);
+  await button('Export').click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: /Markdown outline/ }).click();
+  const file = await download;
+  assert.match(file.suggestedFilename(), /\.md$/);
+  await button('Export').click();
+  const pngDownload = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: /PNG image/ }).click();
+  assert.match((await pngDownload).suggestedFilename(), /\.png$/);
+  await page.reload();
+  // Canvas was open before the reload, so it resumes in board mode.
+  await page.locator('.cb-root').waitFor();
+  assert.equal(await page.locator('.cb-title-input').inputValue(), 'Mind map');
+  assert.equal(await page.locator('.cb-card').count(), 5);
+});
+
+test('Turbo AI turns saved notes into an editable Canvas board without a model call', async t => {
+  const { page, calls } = await launch(t, '/#orbit-dashboard', { init: () => {
+    localStorage.setItem('orbit.answer-notes.v1', JSON.stringify([
+      { id: 'note-11111111-1111-1111-1111-111111111111', title: 'Cells', text: 'Cells need glucose for energy. [[Energy]]', spaceId: 'home', category: 'answer-note', createdAt: 1, updatedAt: 2, tags: ['biology'], folder: 'Biology' },
+      { id: 'note-22222222-2222-2222-2222-222222222222', title: 'Energy', text: 'Energy comes from food and sunlight.', spaceId: 'home', category: 'answer-note', createdAt: 1, updatedAt: 1, tags: [], folder: '' },
+    ]));
+  } });
+  await page.locator('#orbit-dashboard-query').waitFor();
+  await page.locator('#orbit-dashboard-query').fill('Create a mind map from my notes about cells');
+  await page.locator('#orbit-dashboard-query').press('Enter');
+  await page.locator('.cb-root').waitFor({ timeout: 15000 });
+  assert.equal(await page.locator('.cb-title-input').inputValue(), 'Notes · cells');
+  assert.equal(await page.locator('.cb-card').count(), 2);
+  assert.equal(await page.locator('.cb-edge-line').count(), 1);
+  assert.match(await page.locator('.cb-card').nth(1).innerText(), /Cells/);
+  await page.locator('.cb-card').nth(1).click();
+  assert.match(await page.locator('.cb-inspector').innerText(), /Title/);
+  assert.deepEqual(calls, []);
 });
 
 test('journal title and contents are searchable without sending private metadata to a provider', async t => {
@@ -1566,6 +1633,49 @@ test('coordinator runs multi-step requests with visible steps and shared evidenc
   const activity = page.locator('.orbit-agent-turn').last().locator('.orbit-agent-activity');
   await activity.locator('summary').click();
   assert.match(await activity.innerText(), /Coordinator · Step 4\/4: Quiz/);
+});
+
+test('coordinated agents show real steps, edit one result and save that result to Notes', async t => {
+  const { page, enter, calls } = await launch(t, '/#orbit-dashboard');
+  await enter('#orbit-dashboard-query', 'Research renewable energy, compare the options, fact-check the findings, and create a presentation outline.');
+  const plan = page.locator('.or-coordinator');
+  await plan.waitFor();
+  assert.deepEqual(await plan.locator('summary strong').allTextContents(), ['Research', 'Compare', 'Fact-check', 'Presentation']);
+  assert.deepEqual(await plan.locator('.or-coordinator-agent').allTextContents(), ['Research', 'Compare', 'FactCheck', 'Presentation']);
+  assert.match(await plan.locator('.or-coordinator-meta').innerText(), /4 of 4 steps done/);
+  assert.equal(calls.length, 1, 'one lookup feeds all four steps');
+  const first = plan.locator('.or-coordinator-step').first();
+  await first.getByRole('button', { name: 'Edit', exact: true }).click();
+  await first.locator('textarea').fill('My edited research notes on renewable energy.');
+  await first.getByRole('button', { name: 'Save changes', exact: true }).click();
+  assert.match(await first.innerText(), /My edited research notes/);
+  const savedTurn = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.agent-workspace.v1')).turns.at(-1).result);
+  assert.equal(savedTurn.coordinator.steps[0].edited, true);
+  assert.match(savedTurn.coordinator.plan, /My edited research notes/);
+  await first.getByRole('button', { name: 'Save to Notes', exact: true }).click();
+  const note = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.answer-notes.v1') || '[]').at(-1));
+  assert.match(note.text, /My edited research notes/);
+});
+
+test('new agents compute real statistics and measured critiques', async t => {
+  const { page } = await launch(t, '/#orbit-dashboard');
+  const input = page.locator('#orbit-dashboard-query');
+  await page.locator('.orbit-agent-form [data-mention]').click();
+  await page.getByRole('option', { name: /@DataAnalyst/ }).click();
+  await input.fill('Analyze:\nrain\n3\n7\n11');
+  await input.press('Enter');
+  const analysis = page.locator('.orbit-agent-turn').last();
+  await analysis.locator('.or-kind-digest').waitFor();
+  assert.match(await analysis.innerText(), /Data summary/);
+  assert.match(await analysis.innerText(), /mean 7/);
+  await page.locator('.orbit-agent-form [data-mention]').click();
+  await page.getByRole('option', { name: /@Critic/ }).click();
+  await input.fill('Critique this text');
+  await input.press('Enter');
+  const critique = page.locator('.orbit-agent-turn').last();
+  await critique.locator('.or-kind-digest').waitFor();
+  assert.match(await critique.innerText(), /Critique/);
+  assert.match(await critique.innerText(), /words in/);
 });
 
 
@@ -3309,4 +3419,36 @@ test('universal search keeps scientific answers, time zones, saved searches and 
   assert.match(await saved.innerText(), /Reaction rates/);
   await saved.getByRole('button', { name: 'Delete saved search Reaction rates' }).click();
   await page.waitForFunction(() => !JSON.parse(localStorage.getItem('orbit.saved-searches.v1') || '[]').length);
+});
+
+test('a redirected address is reported and the final address opens in the same tab', async t => {
+  const { page, enter } = await launch(t);
+  await page.route('**/api/orbit-reader', route => route.fulfill({
+    json: { url: 'https://www.example.org/landing', redirected: true, title: 'Landing',
+      paragraphs: ['This page moved to a new address.'], blockedBy: null },
+  }));
+  await page.route('https://example.com/**', route => route.fulfill({ contentType: 'text/html', body: '<main>Embedded</main>' }));
+  await enter('#command-input', 'example.com');
+  const notice = page.locator('.orbit-remote-redirect');
+  await notice.waitFor();
+  assert.match(await notice.innerText(), /redirected to www\.example\.org/);
+  await notice.getByRole('button', { name: 'Open the final address' }).click();
+  await page.waitForFunction(() => document.querySelector('.orbit-remote-address input')?.value === 'https://www.example.org/landing');
+  assert.equal(await page.locator('.orbit-source-tab').count(), 1);
+});
+
+test('an unreadable page can be tried as an embedded page on request', async t => {
+  const { page, enter, button } = await launch(t);
+  await page.route('**/api/orbit-reader', route => route.fulfill({
+    status: 502, json: { error: 'This page needs sign-in or blocks automated reading. Open it on your device instead.', reason: 'signin' },
+  }));
+  await page.route('https://example.com/**', route => route.fulfill({ contentType: 'text/html', body: '<main>Embedded copy</main>' }));
+  await enter('#command-input', 'example.com');
+  await page.locator('.orbit-recovery').waitFor();
+  assert.equal(await page.locator('iframe').count(), 0);
+  await button('Try embedded page').click();
+  await page.locator('iframe').waitFor();
+  assert.equal(await page.locator('iframe').getAttribute('src'), 'https://example.com/');
+  await page.frameLocator('iframe').getByText('Embedded copy').waitFor();
+  assert.equal(await page.locator('.orbit-recovery').count(), 0);
 });

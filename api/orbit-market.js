@@ -195,11 +195,28 @@ function parseFeed(payload, symbol) {
 }
 
 export function createOrbitMarketHandler({ fetcher = globalThis.fetch, newsFetcher = globalThis.fetch } = {}) {
+  const clients = new Map();
   return async function orbitMarket(request, response) {
+    response.setHeader('Cache-Control', 'private, no-store');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
     if (request.method !== 'GET') {
       response.setHeader('Allow', 'GET');
       return send(response, 405, { error: 'Use GET to look up market history.' });
     }
+    const site = request.headers?.['sec-fetch-site'];
+    if (site && site !== 'same-origin' && site !== 'same-site' && site !== 'none') {
+      return send(response, 403, { error: 'Open this request in Orbit.' });
+    }
+    const now = Date.now();
+    const client = request.socket?.remoteAddress || 'local';
+    const record = clients.get(client) || { count: 0, reset: now + 60_000 };
+    if (record.reset <= now) { record.count = 0; record.reset = now + 60_000; }
+    if (record.count >= 30 || !record.count && clients.size >= 2048) {
+      response.setHeader('Retry-After', String(Math.ceil((record.reset - now) / 1000)));
+      return send(response, 429, { error: 'Too many market lookups. Try again in a minute.' });
+    }
+    record.count++;
+    clients.set(client, record);
     const symbol = requestSymbol(request);
     if (!symbol) return send(response, 400, { error: 'Enter a valid ticker symbol, such as AAPL or BRK-B.' });
     const signal = AbortSignal.timeout(TIMEOUT_MS);

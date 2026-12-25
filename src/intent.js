@@ -12,18 +12,9 @@ import { looksLikeMath } from './math-reason.js';
 import { normalizeQuestion } from './language.js';
 import { autocomplete, findPassage, loadSavedSearches, loadSearchFrequency, parseSearchQuery, savedSearchMatches, searchWorkspace } from './search-engine.js';
 import { loadHighlights } from './highlights.js';
+import { AGENT_MENU } from './agent-system.js';
 
-export const AGENT_MENU = [
-  { id: 'research', name: 'Research', icon: 'search', detail: 'Find answers with public sources' },
-  { id: 'compare', name: 'Compare', icon: 'canvas', detail: 'Compare topics, websites and documents' },
-  { id: 'summarize', name: 'Summarize', icon: 'note', detail: 'Condense a page, notes or pasted text' },
-  { id: 'study', name: 'Study', icon: 'study', detail: 'Build study notes and recall questions' },
-  { id: 'planner', name: 'Planner', icon: 'clock', detail: 'Plan sessions, tasks and Canvas steps' },
-  { id: 'code', name: 'Code', icon: 'code', detail: 'Explore code and developer documentation' },
-  { id: 'writer', name: 'Writer', icon: 'note', detail: 'Improve grammar, tone and clarity' },
-  { id: 'math', name: 'Math', icon: 'bolt', detail: 'Solve math problems with clear steps' },
-  { id: 'tabs', name: 'TabManager', icon: 'tabs', detail: 'Find tabs and notes across your spaces' },
-];
+export { AGENT_MENU };
 export const agentById = id => AGENT_MENU.find(item => item.id === id);
 export const HISTORY_KEY = 'orbit.recent-searches.v1';
 const normalize = value => value.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -221,8 +212,7 @@ function highlightMatches(filter) {
     const titleScore = matchScore(highlight.title, filter);
     const hit = titleScore ? null : bodyHit(highlight, [highlight.quote, highlight.note].join(' '), filter);
     if (!titleScore && !hit) return [];
-    let host = '';
-    try { host = new URL(highlight.url).hostname.replace(/^www\./, ''); } catch { return []; }
+    const host = String(highlight.hostname || '').replace(/^www\./, '');
     return [{ type: 'highlight', icon: 'note', title: highlight.title, subtitle: 'Highlight · ' + host,
       url: highlight.url, description: hit?.snippet || highlight.quote, quote: hit?.match || highlight.quote, match: titleScore || 48 }];
   }).sort(ranked).slice(0, 2);
@@ -234,8 +224,7 @@ function readingMatches(filter) {
     const titleScore = matchScore(reading.title, filter);
     const hit = titleScore ? null : readingHit(reading, filter);
     if (!titleScore && !hit) return [];
-    let host = '';
-    try { host = new URL(reading.url).hostname.replace(/^www\./, ''); } catch { return []; }
+    const host = String(reading.hostname || '').replace(/^www\./, '');
     return [{ type: 'reading', icon: 'globe', title: reading.title, subtitle: 'Saved reading · ' + host,
       url: reading.url, description: hit?.snippet, quote: hit?.match, match: titleScore || 46 }];
   }).sort(ranked).slice(0, 3);
@@ -401,6 +390,15 @@ export function chooseWorkflow(question, selected = 'auto', context) {
   if (selected === 'compare') return 'research';
   if (selected === 'writer') return 'write';
   if (selected === 'math') return 'math';
+  // The newer agents keep their own workflow so each one formats its own answer.
+  if (selected === 'organizer') return workspaceRequest(text, context) ? 'tabs' : 'organize';
+  if (selected === 'dataanalyst') return 'analyze';
+  if (selected === 'translator') return 'translate';
+  if (selected === 'factcheck') return 'factcheck';
+  if (selected === 'presentation') return 'presentation';
+  if (selected === 'critic') return 'critique';
+  if (selected === 'brainstorm') return 'brainstorm';
+  if (selected === 'teacher') return 'teach';
   if (selected === 'auto') {
     const asksStudy = /\b(?:make|create|build|write|generate|give|prepare)\b[^.?!]{0,40}\b(?:study notes?|study guide|revision notes|cheat sheet|practice quiz|quiz)\b/i.test(text)
       || /^(?:quiz|test|practice test) me\b/i.test(text);
@@ -414,6 +412,11 @@ export function chooseWorkflow(question, selected = 'auto', context) {
       && /\b(?:explain|help|understand|walk|teach|learn|what is|how do|how does)\b/i.test(text)) return 'math';
     if (/\b(?:plan|schedule|organi[sz]e|prioriti[sz]e)\b/i.test(text)
       && /\b(?:week|day|today|tomorrow|tasks?|session|project|study)\b/i.test(text)) return 'tabs';
+    if (/^(?:fact[- ]?check|verify (?:the )?(?:claims|findings|facts))\b/i.test(text)) return 'factcheck';
+    if (/^(?:analy[sz]e|data analysis)\b/i.test(text) && /[:\n]/.test(text)) return 'analyze';
+    if (/^(?:create|make|build|prepare|write)\b[^.?!]{0,40}\b(?:presentation|slide deck|slides)\b/i.test(text)) return 'presentation';
+    if (/^(?:translate)\b/i.test(text) && /\b(?:into|to|in)\s+[A-Z][a-z]+\b/.test(text)) return 'translate';
+    if (/^(?:critique|review|give feedback on)\b/i.test(text) && /\b(?:text|writing|answer|paragraph|essay|plan)\b/i.test(text)) return 'critique';
   }
   if (selected === 'tabs' || selected === 'planner' || workspaceRequest(text, context)) return 'tabs';
   if (selected === 'summarize' || summaryCommand.test(text)) return 'summarize';

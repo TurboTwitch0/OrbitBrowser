@@ -13,7 +13,9 @@ async function request(path, body, signal, timeout) {
   if (!response.ok) {
     const error = await response.json().catch(() => null);
     const message = typeof error?.error === 'string' ? error.error : 'Orbit could not reach this site.';
-    throw Object.assign(new Error(message), { status: response.status });
+    throw Object.assign(new Error(message), {
+      status: response.status, reason: typeof error?.reason === 'string' ? error.reason : undefined,
+    });
   }
   return response;
 }
@@ -24,28 +26,68 @@ export async function getInstantData(body, signal) {
 }
 
 const articleCache = new Map();
+const pendingPages = new Map();
 
-export async function getReaderPage(value, signal, { citation = false } = {}) {
+// Share one request between the two mounts a view switch can create. A request
+// stops only after every caller has cancelled, so one tab cannot abort another.
+async function sharedPageRequest(url, signal, timeout) {
+  const key = url.href;
+  let entry = pendingPages.get(key);
+  if (!entry) {
+    const controller = new AbortController();
+    entry = { controller, waiters: 0, promise: null };
+    entry.promise = request('/api/orbit-reader', { url: key }, controller.signal, timeout)
+      .then(response => response.json())
+      .finally(() => pendingPages.delete(key));
+    pendingPages.set(key, entry);
+  }
+  entry.waiters++;
+  const stop = () => { entry.waiters--; if (!entry.waiters) entry.controller.abort(); };
+  if (!signal) return entry.promise;
+  signal.throwIfAborted();
+  const abort = () => stop();
+  signal.addEventListener('abort', abort, { once: true });
+  try {
+    return await Promise.race([entry.promise, new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(Object.assign(new Error('Loading stopped.'), { name: 'AbortError' })), { once: true });
+    })]);
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
+export async function getReaderPage(value, signal, { citation = false, fresh = false } = {}) {
   const url = publicAddress(value);
   if (!url || url.origin === globalThis.location?.origin) throw new Error('Enter a public HTTPS website address.');
   url.hash = '';
   signal?.throwIfAborted();
   // Reuse the same public Wikipedia text when a footnote opens immediately
-  // after research. Embed checks and explicit retries always fetch afresh.
+  // after research. Explicit retries always fetch afresh, and a normal tab
+  // open always checks the site again.
   const reuse = citation && url.hostname === 'en.wikipedia.org';
   const prior = reuse && articleCache.get(url.href);
-  if (prior && prior.until > Date.now()) return prior.page;
-  const response = await request('/api/orbit-reader', { url: url.href }, signal, 11500);
-  const data = await response.json();
+  if (!fresh && prior && prior.until > Date.now()) return prior.page;
+  if (globalThis.navigator?.onLine === false) {
+    throw Object.assign(new Error('You are offline. Reconnect to open this page.'), { reason: 'offline' });
+  }
+  const data = await sharedPageRequest(url, signal, 21000).catch(error => {
+    if (error.name === 'AbortError' || error.name === 'TimeoutError') throw error;
+    if (error instanceof TypeError && !globalThis.navigator?.onLine) {
+      throw Object.assign(new Error('You are offline. Reconnect to open this page.'), { reason: 'offline' });
+    }
+    throw error;
+  });
   const destination = publicAddress(data?.url);
   if (!destination || destination.origin === globalThis.location?.origin || !Array.isArray(data.paragraphs)) {
     throw new Error('The site returned an unreadable page.');
   }
   const page = {
     url: destination.href,
+    redirected: data.redirected === true || destination.href !== url.href,
     title: typeof data.title === 'string' ? data.title.trim().slice(0, 180) : '',
     paragraphs: data.paragraphs.filter(line => typeof line === 'string' && line.trim()).slice(0, 90),
     blockedBy: data.blockedBy || null, truncated: data.truncated === true,
+    requiresJavaScript: data.requiresJavaScript === true,
   };
   if (reuse && destination.hostname === 'en.wikipedia.org' && page.paragraphs.length) {
     if (articleCache.size >= 4) articleCache.delete(articleCache.keys().next().value);

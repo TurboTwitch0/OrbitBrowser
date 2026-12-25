@@ -1,0 +1,653 @@
+{
+  "date": "2026-12-22T00:54:29.262Z",
+  "results": [
+    {
+      "size": "320 phone",
+      "step": "home",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "320 phone",
+      "step": "spaces drawer",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "320 phone",
+      "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "320 phone",
+      "step": "long-press menu",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "320 phone",
+      "step": "keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "320 phone",
+      "step": "text 200%",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "320 phone",
+      "step": "canvas",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "360 phone",
+      "step": "home",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "360 phone",
+      "step": "spaces drawer",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "360 phone",
+      "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "360 phone",
+      "step": "long-press menu",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "360 phone",
+      "step": "keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "360 phone",
+      "step": "text 200%",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "360 phone",
+      "step": "canvas",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "375 phone",
+      "step": "home",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "375 phone",
+      "step": "spaces drawer",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "375 phone",
+      "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "375 phone",
+      "step": "long-press menu",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "375 phone",
+      "step": "keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "375 phone",
+      "step": "text 200%",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "375 phone",
+      "step": "canvas",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
+      "step": "home",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
+      "step": "spaces drawer",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
+      "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
+      "step": "long-press menu",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
+      "step": "keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
+      "step": "text 200%",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
+      "step": "canvas",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "412 phone",
+      "step": "home",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "412 phone",
+      "step": "spaces drawer",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "412 phone",
+      "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "412 phone",
+      "step": "long-press menu",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "412 phone",
+      "step": "keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "412 phone",
+      "step": "text 200%",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "412 phone",
+      "step": "canvas",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "430 phone",
+      "step": "home",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "430 phone",
+      "step": "spaces drawer",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "430 phone",
+      "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "430 phone",
+      "step": "long-press menu",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "430 phone",
+      "step": "keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "430 phone",
+      "step": "text 200%",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "430 phone",
+      "step": "canvas",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "768 tablet",
+      "step": "home",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "768 tablet",
+      "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "768 tablet",
+      "step": "bottom nav spaces",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "768 tablet",
+      "step": "long-press menu",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "768 tablet",
+      "step": "keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "768 tablet",
+      "step": "text 200%",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "768 tablet",
+      "step": "canvas",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1024 tablet landscape",
+      "step": "home",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1024 tablet landscape",
+      "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1024 tablet landscape",
+      "step": "bottom nav",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1024 tablet landscape",
+      "step": "keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1024 tablet landscape",
+      "step": "text 200%",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1024 tablet landscape",
+      "step": "canvas",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 short height",
+      "step": "home",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 short height",
+      "step": "spaces drawer",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 short height",
+      "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 short height",
+      "step": "long-press menu",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 short height",
+      "step": "keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 short height",
+      "step": "text 200%",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 short height",
+      "step": "canvas",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "844 landscape",
+      "step": "home",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "844 landscape",
+      "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "844 landscape",
+      "step": "bottom nav spaces",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "844 landscape",
+      "step": "long-press menu",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "844 landscape",
+      "step": "keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "844 landscape",
+      "step": "text 200%",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "844 landscape",
+      "step": "canvas",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "932 landscape",
+      "step": "home",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "932 landscape",
+      "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "932 landscape",
+      "step": "bottom nav",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "932 landscape",
+      "step": "keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "932 landscape",
+      "step": "text 200%",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "932 landscape",
+      "step": "canvas",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1024 short landscape",
+      "step": "home",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1024 short landscape",
+      "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1024 short landscape",
+      "step": "bottom nav",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1024 short landscape",
+      "step": "keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1024 short landscape",
+      "step": "text 200%",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1024 short landscape",
+      "step": "canvas",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "320 phone",
+      "step": "long chat",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "320 phone",
+      "step": "long chat keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "320 phone",
+      "step": "large note",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "320 phone",
+      "step": "large note keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "320 phone",
+      "step": "reader",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "320 phone",
+      "step": "reader controls",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "320 phone",
+      "step": "reader find",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "320 phone",
+      "step": "reader keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
+      "step": "long chat",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
+      "step": "long chat keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
+      "step": "large note",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
+      "step": "large note keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
+      "step": "reader",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
+      "step": "reader controls",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
+      "step": "reader find",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
+      "step": "reader keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "768 tablet",
+      "step": "long chat",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "768 tablet",
+      "step": "long chat keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "768 tablet",
+      "step": "large note",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "768 tablet",
+      "step": "large note keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "768 tablet",
+      "step": "reader",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "768 tablet",
+      "step": "reader controls",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "768 tablet",
+      "step": "reader find",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "768 tablet",
+      "step": "reader keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "320 phone",
+      "step": "note draft",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
+      "step": "edge swipe",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
+      "step": "swipe closed",
+      "ok": true,
+      "problems": []
+    }
+  ]
+}

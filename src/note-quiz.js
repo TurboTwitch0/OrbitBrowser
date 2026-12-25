@@ -15,6 +15,7 @@ export function noteQuizRequest(text) {
   let match = /^(?:quiz|test|practice) me(?: on| with| from)? (?:my )?(?:saved )?(?:(?:study|revision|notebook) )?notes?(?: (?:about|on|from|mentioning|covering) (.+?))?[?.!]*$/i.exec(value);
   if (!match) match = /^(?:make|create|start|give me)(?: me)?(?: a| an)? (?:multiple[- ]choice |practice |mock )?(?:quiz|exam|test|flashcards?)(?: (?:from|on|about|using)) (?:my )?(?:(?:study|revision|notebook) )?notes?(?: (?:about|on|from|mentioning|covering) (.+?))?[?.!]*$/i.exec(value);
   if (!match) match = /^quiz me on what i (?:wrote|noted)(?: down)?(?: (?:about|on|from) (.+?))?[?.!]*$/i.exec(value);
+  if (!match) match = /^(?:start|make|create|build)(?: me)?(?: a| an)? (?:study )?session(?: (?:from|using|with))? (?:my )?(?:(?:study|revision|notebook) )?notes?(?: (?:about|on|from|covering) (.+?))?[?.!]*$/i.exec(value);
   if (!match) return null;
   return { topic: cleanTopic(match[1]), multiple: /\b(?:multiple[- ]choice|mcq|exam|mock test|practice test)\b/i.test(value) };
 }

@@ -99,7 +99,7 @@ test('workspace scans and actionable Canvas plans reference real tabs and stay o
     if (/in Study/.test(prompt)) assert.ok(result.items.every(item => item.spaceId === 'study'));
     if (prompt.startsWith('Turn')) {
       const tasks = planTasks(result.items);
-      assert.equal(tasks.length, 9);
+      assert.equal(tasks.length, 10);
       assert.equal(tasks.find(task => task.sourceId)?.sourceId, 'biology');
       assert.match(tasks[0].title, /Little observations/);
       assert.ok(!tasks[0].done);

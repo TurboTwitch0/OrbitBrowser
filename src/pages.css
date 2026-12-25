@@ -363,3 +363,13 @@ button.library-book { display: block; border: 0; width: 100%; text-align: left; 
 .checklist-bottom .page-text-button { font-size: 8px; color: #8d9b72; }
 @media(max-width:760px) { .library-reader { padding: 23px; } .library-reader > h2 { font-size: 36px; } .library-linked-read { flex-wrap: wrap; gap: 15px; } .library-linked-read > div { flex: 1 0 100%; } .library-linked-read > button:first-of-type { margin-left: 0; } .studio-note-input { font-size: 26px; } .studio-note-lilac .studio-note-input { font-size: 32px; } .schedule-editor { padding: 18px; } }
 @media(max-width:480px) { .journal-writing p { font-size: 11px; } .journal-title-input { font-size: 30px; } .journal-editor-body { font-size: 12px; } .library-reader { padding: 20px; } .library-reader .page-editor-heading { align-items: start; } .library-reader > h2 { font-size: 35px; } .library-reader > p { font-size: 11px; } .studio-note-input { font-size: 35px; } .studio-note-lilac .studio-note-input { font-size: 43px; } .studio-note-paper .studio-note-input { font-size: 13px; } .studio-tools { flex-wrap: wrap; gap: 15px; } .schedule-week { flex-wrap: wrap; gap: 15px; } .schedule-form-grid { grid-template-columns: 1fr; } .schedule-form-grid input { font-size: 14px; } .schedule-complete { font-size: 8px; } .page-action-button { font-size: 10px; padding: 10px 14px; } }
+
+/* Empty pages should still feel finished. */
+.page-empty-state {
+  border: 1px dashed #b9b7a9;
+  border-radius: 12px;
+  background: #fffdf61f;
+  padding: 42px 20px;
+}
+.page-empty-state > h2 { margin: 0 0 6px; font-size: 32px; letter-spacing: -.02em; }
+.page-empty-state > p { margin: 0 auto; max-width: 34ch; font-size: 12px; line-height: 1.55; color: #8c846e; }

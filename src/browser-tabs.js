@@ -3,7 +3,7 @@ import { publicAddress } from './state.js';
 export const DOCK_STORAGE = 'orbit.source-browser.v1';
 export const RESUME_STORAGE = 'orbit.resume.v1';
 const MAX_HISTORY = 24;
-const MAX_TABS = 20;
+export const MAX_TABS = 20;
 const id = () => crypto.randomUUID();
 
 export function sourceEntry(value) {
@@ -32,12 +32,19 @@ export function restoreDock(saved) {
   const tabs = [];
   for (const item of list.slice(0, MAX_TABS)) {
     if (!Array.isArray(item?.entries)) continue;
-    const entries = item.entries.slice(-MAX_HISTORY).map(sourceEntry).filter(Boolean);
+    const valid = item.entries.map(sourceEntry).map((entry, at) => ({ entry, at })).filter(item => item.entry);
+    // A trimmed history must keep pointing at the entry it held before the trim.
+    const current = Number.isInteger(item.index) ? valid.findIndex(entry => entry.at === item.index) : -1;
+    const offset = Math.max(0, valid.length - MAX_HISTORY);
+    const entries = valid.slice(offset).map(item => item.entry);
     if (!entries.length) continue;
-    const index = Number.isInteger(item.index) ? Math.max(0, Math.min(entries.length - 1, item.index)) : entries.length - 1;
+    const index = current >= offset ? current - offset : entries.length - 1;
     const validId = typeof item.id === 'string' && /^[\da-f-]{36}$/i.test(item.id) && !tabs.some(t => t.id === item.id);
-    const spaceId = ['home', 'study', 'workshop'].includes(item.spaceId) ? item.spaceId : 'home';
-    tabs.push({ id: validId ? item.id : id(), entries, index, spaceId, pinned: item.pinned === true });
+    const spaceId = ['home', 'study', 'workshop', 'research'].includes(item.spaceId) ? item.spaceId : 'home';
+    tabs.push({ id: validId ? item.id : id(), entries, index, spaceId, pinned: item.pinned === true,
+      ...(typeof item.group === 'string' && item.group ? { group: item.group.slice(0, 80) } : {}),
+      ...(item.suspended === true ? { suspended: true } : {}),
+      ...(Number.isFinite(item.usedAt) && item.usedAt > 0 ? { usedAt: item.usedAt } : {}) });
   }
   const closed = [];
   for (const item of (Array.isArray(saved?.closed) ? saved.closed : []).slice(-10)) {
@@ -45,8 +52,10 @@ export function restoreDock(saved) {
     if (!entry) continue;
     closed.push({
       entry,
-      spaceId: ['home', 'study', 'workshop'].includes(item?.spaceId) ? item.spaceId : 'home',
+      spaceId: ['home', 'study', 'workshop', 'research'].includes(item?.spaceId) ? item.spaceId : 'home',
       pinned: item?.pinned === true,
+      group: typeof item?.group === 'string' ? item.group.slice(0, 80) : '',
+      closedAt: Number.isFinite(item?.closedAt) ? item.closedAt : 0,
     });
   }
   return {
@@ -103,7 +112,7 @@ export function duplicateSourceTab(dock, tabId) {
   const index = dock.tabs.findIndex(tab => tab.id === tabId);
   if (index < 0 || dock.tabs.length >= MAX_TABS) return dock;
   const original = dock.tabs[index];
-  const copy = { id: id(), spaceId: original.spaceId, index: original.index, pinned: false,
+  const copy = { id: id(), spaceId: original.spaceId, index: original.index, pinned: false, group: original.group || '',
     entries: original.entries.map(entry => ({ ...entry, ...(entry.view ? { view: { ...entry.view } } : {}) })) };
   const tabs = [...dock.tabs.slice(0, index + 1), copy, ...dock.tabs.slice(index + 1)];
   return { ...dock, tabs, activeId: copy.id, visible: true };
@@ -122,19 +131,21 @@ export function closeSourceTab(dock, tabId) {
   const tabs = dock.tabs.filter(tab => tab.id !== tabId);
   const activeId = dock.activeId === tabId ? (tabs[index] ?? tabs.at(-1))?.id : dock.activeId;
   const closed = entry
-    ? [...(dock.closed || []), { entry, spaceId: tab.spaceId, pinned: tab.pinned === true }].slice(-10)
+    ? [...(dock.closed || []), { entry, spaceId: tab.spaceId, pinned: tab.pinned === true, group: tab.group || '', closedAt: Date.now() }].slice(-60)
     : (dock.closed || []);
   return { ...dock, tabs, activeId, visible: dock.visible && Boolean(tabs.length), closed };
 }
 
-export function reopenClosedSourceTab(dock) {
+// `at` counts from the end of the closed list, so 0 reopens the most recent.
+export function reopenClosedSourceTab(dock, at = 0) {
   const closed = Array.isArray(dock.closed) ? dock.closed : [];
   if (!closed.length || dock.tabs.length >= MAX_TABS) return dock;
-  const last = closed[closed.length - 1];
-  const entry = sourceEntry(last?.entry);
-  if (!entry) return { ...dock, closed: closed.slice(0, -1) };
-  const spaceId = ['home', 'study', 'workshop'].includes(last?.spaceId) ? last.spaceId : 'home';
-  const tab = { id: id(), spaceId, entries: [entry], index: 0, pinned: last?.pinned === true };
+  const index = closed.length - 1 - Math.max(0, Math.min(at, closed.length - 1));
+  const item = closed[index];
+  const entry = sourceEntry(item?.entry);
+  if (!entry) return { ...dock, closed: closed.filter((_, i) => i !== index) };
+  const spaceId = ['home', 'study', 'workshop', 'research'].includes(item?.spaceId) ? item.spaceId : 'home';
+  const tab = { id: id(), spaceId, entries: [entry], index: 0, pinned: item?.pinned === true, group: item?.group || '' };
   const tabs = [...dock.tabs, tab];
-  return { ...dock, tabs, activeId: tab.id, visible: true, closed: closed.slice(0, -1) };
+  return { ...dock, tabs, activeId: tab.id, visible: true, closed: closed.filter((_, i) => i !== index) };
 }

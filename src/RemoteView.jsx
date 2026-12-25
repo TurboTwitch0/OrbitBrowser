@@ -138,7 +138,7 @@ function Reader({ source, title, paragraphs, excerpt, truncated, offset, onScrol
   );
 }
 
-function Recovery({ entry, message, onRetry, onReader, onSummarize, onClose }) {
+function Recovery({ entry, message, onRetry, onReader, onEmbed, onSummarize, onClose }) {
   const url = publicAddress(entry?.url);
   return <section className="orbit-recovery" aria-label="Page recovery">
     <div>
@@ -149,6 +149,7 @@ function Recovery({ entry, message, onRetry, onReader, onSummarize, onClose }) {
         <button type="button" onClick={onRetry}><Icon name="refresh" /> Retry</button>
         {url && <>
           <button type="button" onClick={onReader}><Icon name="note" /> Open in Reader View</button>
+          {onEmbed && <button type="button" onClick={onEmbed}><Icon name="globe" /> Try embedded page</button>}
           <button type="button" onClick={() => onSummarize(entry)}><Icon name="sparkles" /> Summarize with Turbo AI</button>
           <a href={url.href} title="Open on my device" {...external}><Icon name="diagonal" /> Open Externally</a>
         </>}
@@ -173,7 +174,7 @@ export class BrowserBoundary extends Component {
   }
 }
 
-function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restore, passage, onLocated, onAskPage }) {
+function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOnly, restore, passage, onLocated, onAskPage }) {
   const excerpt = entry.excerpt;
   const [previous] = useState(() => {
     const record = restore();
@@ -185,6 +186,10 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
   const [page, setPage] = useState(() => target === 'reader' ? previous?.page ?? null : null);
   const [error, setError] = useState('');
   const [loaded, setLoaded] = useState(false);
+  // An explicit request can try the embed after the text check failed.
+  const [embedOnly, setEmbedOnly] = useState(false);
+  const abortLoading = useRef(null);
+  const freshLoad = useRef(false);
   const url = source.href;
   const title = page?.title || entry.title || source.hostname;
   const hasText = Boolean(page?.paragraphs.length);
@@ -200,10 +205,13 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
   const [highlights, setHighlights] = useState(() => highlightsFor(url));
   const [highlightStatus, setHighlightStatus] = useState('');
   const [noteEdit, setNoteEdit] = useState(null);
-  const blocked = !reader && Boolean(page?.blockedBy);
-  const message = error || (blocked ? 'This site blocks embedded pages. You can read the public text or open the original.' :
-    target === 'reader' && page && !hasText ? 'This page has no readable public text. It may require JavaScript or sign-in.' : '');
-  const frame = !reader && page && !message;
+  const blocked = !reader && !embedOnly && Boolean(page?.blockedBy);
+  const emptyReader = target === 'reader' && page && !hasText;
+  const message = error || (blocked ? 'This site blocks its pages from opening inside another site. Read the public text, open the original, or summarize what Orbit can reach.' :
+    emptyReader ? (page.requiresJavaScript
+      ? 'This page builds its text with JavaScript. Reader cannot run scripts, so it found no public text. Try the web page or open the original.'
+      : 'This page has no readable public text. It may need sign-in, a subscription, or JavaScript.') : '');
+  const frame = !reader && !message && (Boolean(page) || embedOnly);
   const summarySource = hasText ? { ...entry, title, paragraphs: page.paragraphs } : entry;
   const article = useRef(null);
   const selected = useRef('');
@@ -242,18 +250,23 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
         return;
       }
     }
+    if (!reader && embedOnly) return;
     const controller = new AbortController();
-    getReaderPage(url, controller.signal, { citation: target === 'reader' && Boolean(passage) }).then(data => {
+    abortLoading.current = () => controller.abort();
+    const fresh = freshLoad.current;
+    freshLoad.current = false;
+    getReaderPage(url, controller.signal, { citation: target === 'reader' && Boolean(passage), fresh }).then(data => {
       if (controller.signal.aborted) return;
       setPage(data);
       onPage(data, target, !attempt && previous?.mode === target ? previous.scrollTop : 0);
     }).catch(reason => {
       if (controller.signal.aborted) return;
       setError(reason.name === 'TimeoutError' ? 'The site took too long to respond.' :
+        reason.reason === 'offline' ? 'You are offline. Reconnect, or read a saved copy in Reader View.' :
         reason instanceof TypeError ? 'The site could not be reached. Check your connection and try again.' : reason.message);
     });
-    return () => controller.abort();
-  }, [url, target, page, attempt]);
+    return () => { abortLoading.current = null; controller.abort(); };
+  }, [url, target, page, attempt, embedOnly]);
 
   useEffect(() => {
     if (!frame) return;
@@ -272,6 +285,8 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
   function changeView(next, refresh = false) {
     setError('');
     setLoaded(false);
+    setEmbedOnly(false);
+    freshLoad.current = refresh;
     const reset = refresh || (next === 'web' && page && (page.offline || page === previous?.page));
     if (reset) setPage(null);
     onPage(reset ? null : page, next);
@@ -279,12 +294,28 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
     setAttempt(count => count + 1);
   }
 
+  function tryEmbed() {
+    setError('');
+    setLoaded(false);
+    freshLoad.current = true;
+    setPage(null);
+    setTarget('web');
+    setEmbedOnly(true);
+    setAttempt(count => count + 1);
+  }
+
+  function stopLoading() {
+    if (!abortLoading.current) return;
+    abortLoading.current();
+    setError('Opening stopped. Try again when you are ready.');
+  }
+
   function read() {
     if (target !== 'excerpt' && !hasText && excerpt) changeView('excerpt');
     else changeView('reader', !hasText);
   }
 
-  const waiting = !message && target !== 'excerpt' && (!page || !reader && !loaded);
+  const waiting = !message && !embedOnly && target !== 'excerpt' && (!page || !reader && !loaded);
   function saveHighlight() {
     const quote = selected.current.trim();
     selected.current = '';
@@ -392,11 +423,16 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
         </li>)}</ul>
       </details>}
     </div>}
+    {!message && page?.redirected && page.url !== url && <p className="orbit-remote-redirect" role="status">
+      This address redirected to {publicAddress(page.url)?.hostname || 'another page'}.
+      {onFollow && <button type="button" onClick={() => onFollow(page.url)}>Open the final address</button>}
+    </p>}
     <div ref={article} className="orbit-remote-document">
       {message && <Recovery entry={summarySource} message={message} onSummarize={onSummarize}
-        onRetry={() => changeView('web', true)} onReader={read} />}
-      {waiting && <div className="orbit-remote-loading" role="status"><Icon name="orbit" size={28} />
-        {reader ? 'Preparing Reader View…' : 'Opening ' + source.hostname + '…'}</div>}
+        onRetry={() => changeView('web', true)} onReader={read} onEmbed={blocked ? undefined : tryEmbed} />}
+      {waiting && <div className="orbit-remote-loading" role="status" aria-busy="true"><Icon name="orbit" size={28} />
+        {reader ? 'Preparing Reader View…' : 'Opening ' + source.hostname + '…'}
+        <button type="button" className="orbit-remote-stop" onClick={stopLoading}>Stop loading</button></div>}
       {!message && reader && !waiting && <Reader source={source} title={title}
         passage={target === 'excerpt' && passage && !excerpt.includes(passage.quote) ? null : passage} onLocated={onLocated}
         excerpt={target === 'excerpt'} paragraphs={target === 'excerpt' ? [excerpt] : page.paragraphs}
@@ -404,7 +440,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, readerOnly, restor
         onScroll={top => onPage(page, target, top)}
         truncated={page?.truncated} />}
       {frame && <iframe key={attempt} data-loaded={loaded} className="orbit-remote-frame" title={'Source page: ' + title}
-        src={url} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"
+        src={url} sandbox="allow-scripts allow-forms allow-same-origin" referrerPolicy="no-referrer"
         allow="camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-read 'none'; clipboard-write 'none'; payment 'none'"
         onLoad={() => setLoaded(true)} onError={() => setError('The browser could not load this page.')} />}
     </div>
@@ -477,6 +513,7 @@ export function RemoteView({
       {(readerOnly, attempt) => <RemoteDocument key={attempt} entry={entry} source={source} readerOnly={readerOnly}
         passage={passage?.id === tab.id && passage.url === source.href ? passage : null} onLocated={onLocated} onAskPage={onAskPage}
         onSummarize={onSummarize} restore={() => attempt ? null : restorePage(tab.id, entry)}
+        onFollow={value => onNavigate(value)}
         onPage={(page, mode, offset) => onPage(tab.id, entry.url, page, mode, offset)} />}
     </BrowserBoundary>}
   </aside>;

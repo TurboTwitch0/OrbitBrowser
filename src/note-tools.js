@@ -3,8 +3,10 @@ import { sourceEntry } from './browser-tabs.js';
 
 // Portable note templates, Markdown export and validated JSON import.
 const clean = (value, limit) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, limit);
-const spaces = new Set(['home', 'study', 'workshop']);
+const spaces = new Set(['home', 'study', 'workshop', 'research']);
 const categories = new Set(['answer-note', 'answer-tab', 'canvas-card']);
+export const MAX_IMPORT_NOTE_CHARS = 200000;
+export const MAX_IMPORT_TOTAL_CHARS = 5000000;
 
 export const NOTE_TEMPLATES = Object.freeze([
   { id: 'blank', label: 'Blank note', title: '', body: '' },
@@ -141,10 +143,18 @@ export function importNotesJson(payload, { targetSpaceId = 'home', existing = []
   const targets = new Map();
   const added = [];
   let skipped = 0;
+  let totalChars = 0;
   for (const row of rows) {
     if (typeof row?.text !== 'string' || (!row.text.trim() && !(own && typeof row.title === 'string' && row.title.trim()))) {
       skipped++;
       continue;
+    }
+    if (row.text.length > MAX_IMPORT_NOTE_CHARS) {
+      return { ok: false, error: 'One note is larger than 200,000 characters. Split it before importing.' };
+    }
+    totalChars += row.text.length;
+    if (totalChars > MAX_IMPORT_TOTAL_CHARS) {
+      return { ok: false, error: 'The notes file is larger than 5 million characters. Import it in smaller parts.' };
     }
     const fields = portableFields(row, spaces.has(targetSpaceId) ? targetSpaceId : 'home');
     const key = JSON.stringify(fields);

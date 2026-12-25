@@ -2,9 +2,14 @@ import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, us
 import { createRoot } from 'react-dom/client';
 import { createPortal, flushSync } from 'react-dom';
 import { RemoteView } from './RemoteView.jsx';
-import { DOCK_STORAGE, RESUME_STORAGE, addSourceTabs, closeSourceTab, currentSource, duplicateSourceTab, navigateSource, reopenClosedSourceTab, restoreDock, sourceEntry, togglePinSourceTab } from './browser-tabs.js';
+import { DOCK_STORAGE, MAX_TABS, RESUME_STORAGE, addSourceTabs, closeSourceTab, currentSource, duplicateSourceTab, navigateSource, reopenClosedSourceTab, restoreDock, sourceEntry, togglePinSourceTab } from './browser-tabs.js';
 import { read, save } from './state.js';
 import { getReaderPage } from './online.js';
+import { TabManager } from './TabManager.jsx';
+import {
+  MANAGER_STORAGE, MAX_SESSIONS, createSession, groupTabs, newId, normalizeManager, parseTabCommand, planOrganize,
+  previewTabCommand, restoreSessionTabs, resumeTab, suspendPlan, suspendTabs, takeSnapshot, withRestorePoint, withSnapshot,
+} from './tab-manager.js';
 
 // Keep the separate chunk and render as soon as it resolves. Suspending a
 // second time after the panel import delayed even a preloaded composer.
@@ -56,6 +61,12 @@ export function App({ workspace, bridge, split, legacy }) {
   const skipPending = useRef(false);
   const [dock, renderDock] = useState(() => restoreDock(read(DOCK_STORAGE, null)));
   const dockRef = useRef(dock);
+  const managerRef = useRef(normalizeManager(read(MANAGER_STORAGE, null)));
+  const [manager, setManagerState] = useState(managerRef.current);
+  const [managerOpen, setManagerOpen] = useState(false);
+  const [managerCommand, setManagerCommand] = useState('');
+  const [undoLabel, setUndoLabel] = useState('');
+  const undoStack = useRef([]);
   const pages = useRef(new Map());
   const views = useRef(new WeakMap());
   const checkpoint = useRef(read(RESUME_STORAGE, null));

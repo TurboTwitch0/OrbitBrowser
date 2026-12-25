@@ -118,7 +118,13 @@
 .orbit-agent-examples button:active { transform: scale(.98); }
 .orbit-agent-examples span { color: #f7b79d; font-size: .69rem; }
 .orbit-agent-examples strong { color: #eadfeb; font-size: .76rem; font-weight: 570; line-height: 1.4; }
-.orbit-agent-turn { margin: 0 0 16px; min-width: 0; }
+.orbit-agent-turn {
+  margin: 0 0 16px; min-width: 0;
+  /* Long chats keep 16 saved turns. Skip layout and paint for turns that are
+     off screen; the remembered size keeps scroll positions stable. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 2200px;
+}
 .orbit-agent-question {
   width: fit-content;
   max-width: 95%;

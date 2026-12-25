@@ -83,8 +83,8 @@ export function addMemory(rawText, { type, expiresInDays, now = Date.now() } = {
   return { ok: true, item };
 }
 
-export function exportMemories() {
-  const memories = listMemories().map(item => ({ text: item.text, type: item.type, pinned: item.pinned,
+export function exportMemories(now = Date.now()) {
+  const memories = listMemories(now).map(item => ({ text: item.text, type: item.type, pinned: item.pinned,
     created: item.created, updated: item.updated, ...(item.expiresAt ? { expiresAt: item.expiresAt } : {}) }));
   return JSON.stringify({ app: 'Orbit Browser', kind: 'orbit-memory', version: 1, exported: new Date().toISOString(), memories }, null, 2);
 }

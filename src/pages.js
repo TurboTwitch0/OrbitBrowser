@@ -18,6 +18,9 @@ export const SPACES = [
     { id: 'palette', title: 'Colors to come back to', category: 'palette', icon: 'palette', color: '#f1b28f', url: 'orbit://workshop/palette' },
     { id: 'studio', title: 'Ideas in the making', category: 'studio', icon: 'lightbulb', color: '#ddd0aa', url: 'orbit://workshop/studio' },
   ] },
+  { id: 'research', label: 'Research', color: '#8fb8ff', description: 'Read closely. Cite exactly. Keep the gaps visible.', tabs: [
+    { id: 'lab', title: 'Research lab', category: 'research', icon: 'research', color: '#bcd4ff', url: 'orbit://research/lab' },
+  ] },
 ];
 
 const localState = { tasks: { 'gather': true, 'moodboard': true }, mood: 'quiet', saved: false, copied: null };

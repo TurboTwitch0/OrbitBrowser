@@ -259,22 +259,18 @@ function parseDocDate(...values) {
 }
 
 function readingDocs() {
-  return loadReadings().map(reading => {
-    let hostname = '';
-    try { hostname = new URL(reading.url).hostname.replace(/^www\./, ''); } catch { /* keep blank */ }
-    return { kind: 'reading', id: 'reading:' + reading.url, type: 'reading', title: reading.title, text: reading.paragraphs.join('\n'),
-      url: reading.url, hostname, savedAt: reading.savedAt, tags: [] };
-  });
+  return loadReadings().map(reading => ({
+    kind: 'reading', id: 'reading:' + reading.url, type: 'reading', title: reading.title, text: reading.text || reading.paragraphs.join('\n'),
+    url: reading.url, hostname: String(reading.hostname || '').replace(/^www\./, ''), savedAt: reading.savedAt, tags: [],
+  }));
 }
 
 function highlightDocs() {
-  return loadHighlights().map(highlight => {
-    let hostname = '';
-    try { hostname = new URL(highlight.url).hostname.replace(/^www\./, ''); } catch { /* keep blank */ }
-    return { kind: 'highlight', id: 'highlight:' + highlight.id, type: 'highlight', title: highlight.title,
-      text: [highlight.quote, highlight.note].filter(Boolean).join('\n'), quote: highlight.quote,
-      url: highlight.url, hostname, savedAt: highlight.createdAt, tags: [], raw: highlight };
-  });
+  return loadHighlights().map(highlight => ({
+    kind: 'highlight', id: 'highlight:' + highlight.id, type: 'highlight', title: highlight.title,
+    text: [highlight.quote, highlight.note].filter(Boolean).join('\n'), quote: highlight.quote,
+    url: highlight.url, hostname: String(highlight.hostname || '').replace(/^www\./, ''), savedAt: highlight.createdAt, tags: [], raw: highlight,
+  }));
 }
 
 function chatDocs() {

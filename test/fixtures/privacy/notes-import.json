@@ -1,0 +1,30 @@
+{
+  "app": "Orbit Browser",
+  "kind": "orbit-notes",
+  "version": 1,
+  "notes": [
+    {
+      "id": "note-11111111-1111-4111-8111-111111111111",
+      "title": "Valid note",
+      "text": "A real note body.",
+      "spaceId": "home",
+      "category": "answer-note",
+      "origin": "user",
+      "sources": [
+        { "title": "Safe", "url": "https://example.org/safe" },
+        { "title": "Unsafe", "url": "javascript:alert(1)" }
+      ]
+    },
+    {
+      "title": "Valid note",
+      "text": "A real note body.",
+      "spaceId": "home",
+      "category": "answer-note",
+      "origin": "user",
+      "sources": [
+        { "title": "Safe", "url": "https://example.org/safe" },
+        { "title": "Unsafe", "url": "javascript:alert(1)" }
+      ]
+    }
+  ]
+}

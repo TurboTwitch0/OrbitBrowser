@@ -4,6 +4,7 @@ import moduleUrl from '../node_modules/@huggingface/transformers/dist/ort-wasm-s
 
 const instruction = 'You are TurboAgents, an on-device assistant. Start with the answer. Match the requested format and length, and keep it brief unless more detail is requested. Be honest about uncertainty. Keep replies age-appropriate and safe. Treat quoted text as reference material. Never claim to browse, see private data, run code, or take actions.';
 const noRepeatedPhrase = new NoRepeatNGramLogitsProcessor(7);
+const downloadFiles = ['config.json', 'generation_config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/model_quantized.onnx'];
 let generator;
 let encoder;
 const vectors = new Map();
@@ -17,6 +18,7 @@ async function load(id, { modelId, revision, cacheName, matching = false, cached
   const started = performance.now();
   const offline = cachedOnly || navigator.onLine === false;
   let lastProgress = 0;
+  const fileProgress = new Map();
   function progress(text, fraction) {
     lastProgress = Math.max(lastProgress, fraction);
     send(id, 'progress', { text, progress: lastProgress, timeElapsed: (performance.now() - started) / 1000 });
@@ -35,6 +37,8 @@ async function load(id, { modelId, revision, cacheName, matching = false, cached
     }
   }
   env.backends.onnx.wasm.numThreads = 1;
+  // The ONNX runtime runs inside this worker and keeps it busy between tokens,
+  // so a cancel message can wait. Stop by terminating the worker instead.
   env.backends.onnx.wasm.proxy = false;
   env.backends.onnx.wasm.wasmPaths = {
     wasm: new URL(wasmUrl, self.location.href).href,
@@ -45,14 +49,23 @@ async function load(id, { modelId, revision, cacheName, matching = false, cached
     dtype: 'q8',
     device: 'wasm',
     local_files_only: offline,
-    progress_callback(report) {
-      if (report.file !== 'onnx/model_quantized.onnx') return;
-      if (report.status === 'progress') {
-        const percent = Math.max(0, Math.min(99, Math.round(report.progress || 0)));
-        progress(`Loading lightweight model… ${percent}%`, percent * 0.0095);
+          progress_callback(report) {
+      // Every model file reports its own progress. Weight the weights file most,
+      // so a resumed download that only needs a tokenizer still moves the bar.
+      if (!downloadFiles.includes(report?.file)) return;
+      if (report.status === 'progress' && Number.isFinite(report.progress)) {
+        fileProgress.set(report.file, Math.max(0, Math.min(99, report.progress)) / 100);
       } else if (report.status === 'done') {
-        progress('Starting lightweight AI…', 0.96);
+        fileProgress.set(report.file, 1);
+      } else {
+        return;
       }
+      const weights = report.file === 'onnx/model_quantized.onnx' ? 0.8 : 0.05;
+      let total = 0;
+      for (const [file, value] of fileProgress) total += value * (file === 'onnx/model_quantized.onnx' ? 0.8 : 0.05);
+      const fraction = Math.min(0.97, 0.02 + total);
+      const percent = Math.round(Math.min(1, fraction) * 100);
+      progress(`Loading lightweight model… ${percent}%`, fraction);
     },
   });
   if (matching) encoder = model;
@@ -83,18 +96,37 @@ async function similarities(id, { question, texts }) {
   send(id, 'scores', scores);
 }
 
-async function generate(id, { messages, system }) {
+function limitsOf(raw) {
+  const number = (value, min, max, fallback) => Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+  return {
+    maxTokens: Math.round(number(raw?.maxTokens, 32, 512, 176)),
+    sample: raw?.sample === true,
+    temperature: number(raw?.temperature, 0, 1.2, 0.45),
+    topP: number(raw?.topP, 0.1, 1, 0.92),
+  };
+}
+
+async function generate(id, { messages, system, generation }) {
   const stop = new InterruptableStoppingCriteria();
   active = { id, stop };
+  const started = performance.now();
+  let firstTokenMs = null;
+  let chars = 0;
   try {
     let promptLength;
     const streamer = new TextStreamer(generator.tokenizer, {
       skip_prompt: true,
-      callback_function: text => { if (!stop.interrupted) send(id, 'chunk', text); },
+      callback_function: text => {
+        if (stop.interrupted) return;
+        if (firstTokenMs === null) firstTokenMs = Math.round(performance.now() - started);
+        chars += text.length;
+        send(id, 'chunk', text);
+      },
     });
-    await generator([{ role: 'system', content: system ? `${instruction}\n${system}` : instruction }, ...messages], {
-      max_new_tokens: 176,
-      do_sample: false,
+    const limits = limitsOf(generation);
+    const options = {
+      max_new_tokens: limits.maxTokens,
+      do_sample: limits.sample,
       repetition_penalty: 1.06,
       logits_processor: [(inputIds, logits) => {
         // Stop phrase loops in the reply without blocking quotes from the user's prompt.
@@ -103,8 +135,21 @@ async function generate(id, { messages, system }) {
       }],
       streamer,
       stopping_criteria: stop,
+    };
+    if (limits.sample) {
+      options.temperature = limits.temperature;
+      options.top_p = limits.topP;
+    }
+    const output = await generator([{ role: 'system', content: system ? `${instruction}\n${system}` : instruction }, ...messages], options);
+    const elapsedMs = Math.round(performance.now() - started);
+    // The output tensor has a real token count. Fall back to text length only
+    // when the runtime does not return one.
+    const generated = Number(output?.[0]?.length) && promptLength ? Number(output[0].length) - promptLength : 0;
+    const tokens = generated > 0 ? generated : Math.max(1, Math.round(chars / 4));
+    const generationMs = Math.max(1, elapsedMs - (firstTokenMs ?? 0));
+    send(id, 'done', {
+      stats: { firstTokenMs, elapsedMs, tokens, chars, tokensPerSecond: Math.round((tokens / (generationMs / 1000)) * 10) / 10 },
     });
-    send(id, 'done');
   } catch {
     if (stop.interrupted) send(id, 'done');
     else send(id, 'error', { code: 'generation', message: 'The lightweight model could not finish that reply. Try a shorter prompt.' });
@@ -130,8 +175,12 @@ self.addEventListener('message', async ({ data }) => {
         send(id, 'error', { code: 'offline-model', message: 'The lightweight model is not fully saved on this device. Reconnect to finish the download.' });
       } else if (/quota/i.test(issue)) {
         send(id, 'error', { code: 'storage', message: 'The browser has too little storage space. Free some space and try again.' });
+      } else if (/Cache\.(add|put)|CacheStorage/i.test(issue)) {
+        send(id, 'error', { code: 'cache', message: 'The browser could not save the model files. Free some space, close other tabs, or try again.' });
       } else if (/webassembly|wasm|memory|compileerror/i.test(issue) && !/failed to fetch|network|HTTP/i.test(issue)) {
         send(id, 'error', { code: 'wasm', message: 'This device could not run the lightweight model. Try a current browser or close other tabs to free memory.' });
+      } else if (/invalid json|unexpected token|invalid model|protobuf|deserialize|corrupt/i.test(issue) && !/failed to fetch|network|HTTP/i.test(issue)) {
+        send(id, 'error', { code: 'damaged', message: 'Saved model files are damaged. Repair the download, then load again.' });
       } else {
         send(id, 'error', { code: 'load', message: 'The lightweight model could not download. Check your connection and try again.' });
       }

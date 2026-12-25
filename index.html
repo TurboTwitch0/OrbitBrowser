@@ -2,9 +2,16 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <meta name="theme-color" content="#0d0e16">
+    <meta name="color-scheme" content="dark">
+    <link rel="manifest" href="/orbit.webmanifest">
     <link rel="icon" href="/orbit.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/icon-180.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Orbit">
     <link rel="preload" as="font" type="font/woff2" href="/node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2" crossorigin>
     <link rel="preload" as="font" type="font/woff2" href="/node_modules/@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2" crossorigin>
     <meta name="description" content="Search the web, ask about a page, take cited notes and track study progress in one browser workspace. Notes, chats and models stay on your device.">
@@ -30,6 +37,9 @@
       <span class="toast-message" role="status" aria-live="polite"></span>
       <button id="dismiss-toast" type="button" aria-label="Dismiss notification">×</button>
     </div>
+    <noscript>
+      <p style="padding:24px;font:16px/1.6 system-ui,sans-serif;color:#f3eee8">Orbit Browser needs JavaScript. Turn it on, then reload this page. Your saved notes and chats stay on this device.</p>
+    </noscript>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

@@ -1,0 +1,11 @@
+{
+  "payloads": [
+    "<script>alert(1)</script>",
+    "<img src=x onerror=alert(1)>",
+    "[click](javascript:alert(1))",
+    "<a href=\"javascript:alert(1)\">click</a>",
+    "**bold** <iframe src=\"https://evil.example\"></iframe>",
+    "```html\n<script>alert(1)</script>\n```",
+    "| a | b |\n| --- | --- |\n| <svg onload=alert(1)> | x |"
+  ]
+}

@@ -322,7 +322,7 @@ test('memory supports expiry, export and safe merge import', t => {
   assert.equal(listMemories(now).length, 1);
   assert.equal(listMemories(now + 8 * 86400000).length, 0);
   addMemory('I prefer bullet points', { now });
-  const exported = exportMemories();
+  const exported = exportMemories(now);
   const parsed = JSON.parse(exported);
   assert.equal(parsed.kind, 'orbit-memory');
   assert.ok(parsed.memories.length >= 2);

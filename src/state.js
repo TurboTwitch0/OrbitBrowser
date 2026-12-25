@@ -10,6 +10,9 @@ export function save(key, value) {
     localStorage.setItem(key, JSON.stringify(value));
     return true;
   } catch {
+    // Storage can be full, disabled or over quota. The shell listens and shows
+    // one plain warning instead of pretending the write worked.
+    try { globalThis.dispatchEvent?.(new CustomEvent('orbit:storage-failed', { detail: { key } })); } catch { /* no DOM */ }
     return false;
   }
 }

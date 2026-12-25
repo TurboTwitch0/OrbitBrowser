@@ -12,6 +12,6 @@ export default publicPost(async (body, response, options) => {
     sendJSON(response, 200, page);
   } catch (error) {
     if (!(error instanceof ReaderError)) throw error;
-    sendJSON(response, error.status, { error: error.message });
+    sendJSON(response, error.status, { error: error.message, reason: error.reason });
   }
-});
+}, { timeout: 19000 });

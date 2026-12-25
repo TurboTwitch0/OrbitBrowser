@@ -1,0 +1,26 @@
+{
+  "strongDesktop": {
+    "webgpu": true, "fallbackAdapter": false, "shaderF16": true,
+    "cores": 16, "memoryGB": 16, "saveData": false
+  },
+  "capableLaptop": {
+    "webgpu": true, "fallbackAdapter": false, "shaderF16": false,
+    "cores": 8, "memoryGB": 8, "saveData": false
+  },
+  "softwareWebgpu": {
+    "webgpu": true, "fallbackAdapter": true, "shaderF16": false,
+    "cores": 8, "memoryGB": 8, "saveData": false
+  },
+  "noWebgpu": {
+    "webgpu": false, "fallbackAdapter": false, "shaderF16": false,
+    "cores": 8, "memoryGB": 8, "saveData": false
+  },
+  "smallPhone": {
+    "webgpu": true, "fallbackAdapter": false, "shaderF16": true,
+    "cores": 8, "memoryGB": 3, "saveData": false
+  },
+  "dataSaver": {
+    "webgpu": true, "fallbackAdapter": false, "shaderF16": true,
+    "cores": 8, "memoryGB": 8, "saveData": true
+  }
+}
