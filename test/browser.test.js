@@ -4414,3 +4414,77 @@ test('rotating with Spaces open restores the workspace and keeps both drawer con
   await page.keyboard.press('Escape');
   assert.ok(await toggle.evaluate(el => document.activeElement === el));
 });
+
+test('immediate dialog closure saves the latest draft, and editing a saved link leaves the new link draft alone', async t => {
+  const { page, button } = await launch(t);
+  const noteBody = page.locator('#note-body');
+  const openNote = button('New note').first();
+  await openNote.click();
+  await noteBody.fill('First version');
+  await page.waitForFunction(() => localStorage.getItem('orbit.draft.note.v1')?.includes('First version'));
+  await noteBody.fill('Revised just before closing');
+  await page.keyboard.press('Escape');
+  await openNote.click();
+  assert.equal(await noteBody.inputValue(), 'Revised just before closing');
+  await page.locator('#note-title').fill('Field notes');
+  await button('Create note').click();
+  await page.locator('.note-studio').waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.draft.note.v1')), null);
+
+  const newLink = page.locator('#add-link');
+  await newLink.click();
+  await page.locator('#link-url').fill('https://example.com/first');
+  await button('Save link').click();
+  await page.locator('#edit-link').waitFor();
+  await newLink.click();
+  await page.locator('#link-url').fill('https://example.org/draft');
+  await page.locator('#link-title').fill('Still working');
+  await button('Close link editor').click();
+  await page.locator('#edit-link').click();
+  assert.equal(await page.locator('#link-url').inputValue(), 'https://example.com/first');
+  await page.locator('#link-title').fill('Renamed');
+  await button('Save link').click();
+  await newLink.click();
+  assert.equal(await page.locator('#link-url').inputValue(), 'https://example.org/draft');
+  assert.equal(await page.locator('#link-title').inputValue(), 'Still working');
+  await page.locator('#link-url').fill('https://example.org/private?token=secret1234');
+  await page.keyboard.press('Escape');
+  assert.doesNotMatch(await page.evaluate(() => localStorage.getItem('orbit.draft.link.v1') || ''), /secret1234/);
+});
+
+test('a stale draft cannot clear another window’s edit and refused writes keep the dialog open', async t => {
+  const { page, button } = await launch(t);
+  const other = await page.context().newPage();
+  await other.goto(origin);
+  await button('New note').first().click();
+  await other.getByRole('button', { name: 'New note', exact: true }).first().click();
+  await other.locator('#note-body').fill('Other window');
+  await other.keyboard.press('Escape');
+  await page.waitForFunction(() => localStorage.getItem('orbit.draft.note.v1')?.includes('Other window'));
+  const body = page.locator('#note-body');
+  await body.fill('Keep my text');
+  const warnings = [];
+  page.on('dialog', async dialog => { warnings.push(dialog.message()); await dialog.dismiss(); });
+  await page.keyboard.press('Escape');
+  assert.match(warnings[0] || '', /another window/i);
+  assert.equal(await body.inputValue(), 'Keep my text');
+  assert.ok(await body.isVisible());
+  await page.locator('#note-title').fill('Separate note');
+  await button('Create note').click();
+  await page.locator('.note-studio').waitFor();
+  await button('New note').first().click();
+  assert.equal(await body.inputValue(), 'Other window');
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'orbit.draft.note.v1') throw new DOMException('Full', 'QuotaExceededError');
+      return set.call(this, key, value);
+    };
+  });
+  await body.fill('Space ran out');
+  await button('Close note editor').click();
+  assert.match(warnings.at(-1), /storage/i);
+  assert.ok(await body.isVisible());
+  assert.equal(await body.inputValue(), 'Space ran out');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.draft.note.v1')).body), 'Other window');
+});

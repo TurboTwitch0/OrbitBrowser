@@ -1012,8 +1012,8 @@ function openDialog(id, focusSelector) {
   return true;
 }
 
-function closeDialog(dialog) {
-  if (!dialog?.open) return;
+function closeDialog(dialog, { saved = false } = {}) {
+  if (!dialog?.open || !mobile.endDraft(dialog, saved)) return;
   dialog.close();
   disarmReset(dialog);
   restoreFocus?.focus({ preventScroll: true });
@@ -1196,7 +1196,7 @@ function openNoteDialog() {
   dialog.querySelector('#note-body').value = '';
   dialog.querySelector('#note-title').removeAttribute('aria-invalid');
   dialog.querySelector('#note-error').hidden = true;
-  openDialog('#note-dialog', '#note-title');
+  if (openDialog('#note-dialog', '#note-title')) mobile.beginDraft(dialog);
 }
 
 function finishNote(form) {
@@ -1232,7 +1232,7 @@ function finishNote(form) {
     return;
   }
   notes.push(note);
-  closeDialog(form.closest('dialog'));
+  closeDialog(form.closest('dialog'), { saved: true });
   tabFilter = '';
   selectTab(note.spaceId, note.id);
   // The new editor has its own visible save status on phones.
@@ -1321,7 +1321,9 @@ function openLinkEditor(link = null, prefill = '') {
   dialog.querySelector('#link-title').value = link?.title ?? '';
   dialog.querySelector('#link-folder').value = link?.folder ?? '';
   dialog.querySelector('#link-error').hidden = true;
-  openDialog('#link-dialog', link || prefill ? '#link-title' : '#link-url');
+  if (openDialog('#link-dialog', link || prefill ? '#link-title' : '#link-url') && !link) {
+    mobile.beginDraft(dialog, { prefilled: Boolean(prefill) });
+  }
 }
 
 // Merge one change into the latest collection. The current window can keep
@@ -1379,7 +1381,7 @@ function finishLink(form) {
   };
   const error = changeBookmark(existing, link);
   if (error) return showError(error);
-  closeDialog(form.closest('dialog'));
+  closeDialog(form.closest('dialog'), { saved: true });
   tabFilter = '';
   selectTab(link.spaceId, link.id);
   showToast(existing ? 'Link updated' : 'Link saved', 'success');

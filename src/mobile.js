@@ -4,7 +4,7 @@
 
 import { icon } from './icons.js';
 import { hasCredentials, hasCredentialLink } from './private-input.js';
-import { featureEnabled, isPrivateSession } from './privacy.js';
+import { canPersist } from './privacy.js';
 
 const NOTE_DRAFT = 'orbit.draft.note.v1';
 const LINK_DRAFT = 'orbit.draft.link.v1';
@@ -20,26 +20,6 @@ const escape = (value = '') => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[char]);
 
-function readDraft(key) {
-  // A private session must not bring an earlier draft back into the form.
-  if (isPrivateSession() || !featureEnabled('drafts')) return null;
-  try {
-    const value = JSON.parse(localStorage.getItem(key) || 'null');
-    return value && typeof value === 'object' ? value : null;
-  } catch { return null; }
-}
-
-function writeDraft(key, value) {
-  if (isPrivateSession() || !featureEnabled('drafts')) return;
-  // Never keep a password, token or payment detail in a form draft.
-  if (Object.values(value || {}).some(field => hasCredentials(field) || hasCredentialLink(field))) return;
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ }
-}
-
-function clearDraft(key) {
-  try { localStorage.removeItem(key); } catch { /* private mode */ }
-}
-
 function draftFields(dialog, names) {
   const values = {};
   for (const name of names) values[name] = dialog.querySelector('[name="' + name + '"]')?.value ?? '';
@@ -48,14 +28,6 @@ function draftFields(dialog, names) {
 
 function hasText(values) {
   return Object.values(values).some(value => String(value).trim().length > 0);
-}
-
-function restoreDraft(dialog, values) {
-  if (!values) return;
-  for (const [name, value] of Object.entries(values)) {
-    const field = dialog.querySelector('[name="' + name + '"]');
-    if (field && typeof value === 'string') field.value = value;
-  }
 }
 
 export function mountMobile({ app, actions }) {
@@ -68,8 +40,7 @@ export function mountMobile({ app, actions }) {
   let swipe = null;
   let suppressClick = false;
   let lastAnnouncement = '';
-  let notedSaved = false;
-  let linkSaved = false;
+  let draft;
   let draftTimer = null;
 
   // ---------- shared elements ----------
@@ -369,51 +340,68 @@ export function mountMobile({ app, actions }) {
   });
 
   // ---------- drafts ----------
-  function saveNoteDraft() {
-    const dialog = app.querySelector('#note-dialog');
-    if (!dialog?.open) return;
-    const values = draftFields(dialog, ['title', 'body', 'folder', 'tags']);
-    if (hasText(values)) writeDraft(NOTE_DRAFT, values);
-    else clearDraft(NOTE_DRAFT);
+  // Restore as part of opening the dialog. A later animation frame can
+  // otherwise overwrite the user's first edit or run after a second opening.
+  function beginDraft(dialog, { prefilled = false } = {}) {
+    const note = dialog.id === 'note-dialog';
+    const key = note ? NOTE_DRAFT : LINK_DRAFT;
+    if (!canPersist(key)) return;
+    const names = note ? ['title', 'body', 'folder', 'tags'] : ['url', 'title', 'folder'];
+    draft = { dialog, key, names, dirty: false };
+    try {
+      const raw = localStorage.getItem(key);
+      if (prefilled && raw) {
+        // A link offered by the address field must not replace a different draft.
+        draft = null;
+        return;
+      }
+      const values = raw && JSON.parse(raw);
+      if (values && (typeof values !== 'object' || Array.isArray(values))) return;
+      draft.base = raw;
+      for (const name of names) {
+        if (typeof values?.[name] === 'string') dialog.querySelector('[name="' + name + '"]').value = values[name];
+      }
+    } catch { /* Keep editing. Do not overwrite unreadable storage. */ }
   }
 
-  function saveLinkDraft() {
-    const dialog = app.querySelector('#link-dialog');
-    if (!dialog?.open) return;
-    const values = draftFields(dialog, ['url', 'title', 'folder']);
-    if (hasText(values)) writeDraft(LINK_DRAFT, values);
-    else clearDraft(LINK_DRAFT);
+  function flushDraft(saved = false) {
+    if (!draft?.dialog.open || (!draft.dirty && !saved) || !canPersist(draft.key)) return;
+    const { dialog, names, key, base } = draft;
+    const failure = 'Browser storage could not keep this draft.';
+    try {
+      if (base === undefined) return failure;
+      if (localStorage.getItem(key) !== base) return 'Another window changed this draft.';
+      const values = draftFields(dialog, names);
+      if (!saved && Object.values(values).some(field => hasCredentials(field) || hasCredentialLink(field))) return;
+      const next = !saved && hasText(values) ? JSON.stringify(values) : null;
+      if (next !== base) {
+        if (next === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, next);
+        if (localStorage.getItem(key) !== next) return failure;
+        draft.base = next;
+      }
+      draft.dirty = false;
+    } catch { return failure; }
+  }
+
+  function endDraft(dialog, saved) {
+    if (dialog !== draft?.dialog) return true;
+    clearTimeout(draftTimer);
+    const error = flushDraft(saved);
+    if (error && !saved && !window.confirm(error + ' Close and discard your unsaved changes?')) return false;
+    draft = null;
+    return true;
   }
 
   app.addEventListener('input', event => {
-    if (!event.target.closest('#note-dialog, #link-dialog')) return;
+    if (!draft?.dialog.contains(event.target)) return;
+    draft.dirty = true;
     clearTimeout(draftTimer);
-    draftTimer = setTimeout(() => { saveNoteDraft(); saveLinkDraft(); }, 250);
+    draftTimer = setTimeout(() => flushDraft(), 250);
   });
 
-  app.addEventListener('submit', event => {
-    if (event.target.id === 'note-form') notedSaved = true;
-    if (event.target.id === 'link-form') linkSaved = true;
-    setTimeout(() => {
-      if (!app.querySelector('#note-dialog')?.open && notedSaved) { clearDraft(NOTE_DRAFT); notedSaved = false; }
-      if (!app.querySelector('#link-dialog')?.open && linkSaved) { clearDraft(LINK_DRAFT); linkSaved = false; }
-    }, 0);
-  }, true);
-
-  // main.js resets the dialog in its click handler, so restore after it runs.
-  app.addEventListener('click', event => {
-    if (event.target.closest('#add-note')) {
-      requestAnimationFrame(() => restoreDraft(app.querySelector('#note-dialog'), readDraft(NOTE_DRAFT)));
-    }
-    if (event.target.closest('#add-link')) {
-      requestAnimationFrame(() => restoreDraft(app.querySelector('#link-dialog'), readDraft(LINK_DRAFT)));
-    }
-    if (event.target.closest('#edit-link')) clearDraft(LINK_DRAFT);
-  }, true);
-
-  // Save the draft before the page is hidden, so a phone switch keeps the text.
-  window.addEventListener('pagehide', () => { saveNoteDraft(); saveLinkDraft(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNoteDraft(); saveLinkDraft(); } });
+  window.addEventListener('pagehide', () => flushDraft());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushDraft(); });
 
   // ---------- render sync ----------
   function navMarkup() {
@@ -447,5 +435,5 @@ export function mountMobile({ app, actions }) {
     }
   }
 
-  return { sync, closeMenu, ensureInstallSection };
+  return { sync, closeMenu, ensureInstallSection, beginDraft, endDraft };
 }
