@@ -1,6 +1,7 @@
 // Compare the local production build with other Orbit dist directories.
 // ORBIT_TRIALS=16 node scripts/measure-home.mjs path/to/baseline [path/to/other]
 // Choose --drawer or --search to measure either as the first interaction.
+// Pass --restored to start with 60 visits and 500 saved links in other spaces.
 // No performance threshold is enforced. Use the same machine and browser for both.
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -12,6 +13,7 @@ const trials = Number(process.env.ORBIT_TRIALS ?? 8);
 if (!Number.isInteger(trials) || trials < 1 || trials > 100) throw new Error('Choose 1 to 100 trials.');
 const interaction = process.argv.includes('--drawer') ? 'drawer' : process.argv.includes('--search') ? 'search' : 'dashboard';
 const motion = process.argv.includes('--motion') ? 'no-preference' : 'reduce';
+const restored = process.argv.includes('--restored');
 const builds = process.argv.slice(2).filter(arg => !arg.startsWith('--')).map((dir, index) => ({
   name: index ? 'comparison' + index : 'baseline', dir: resolve(dir), rows: [],
 }));
@@ -37,6 +39,16 @@ async function coldStart(browser, origin) {
   });
   try {
     const page = await context.newPage();
+    if (restored) await page.addInitScript(() => {
+      const links = Array.from({ length: 500 }, (_, i) => ({
+        id: 'link-' + i, spaceId: i % 2 ? 'study' : 'workshop',
+        title: 'Saved reading ' + i, url: 'https://example.org/reading/' + i,
+      }));
+      const visits = links.slice(-59).map(({ id, spaceId }) => ({ spaceId, tabId: id }));
+      visits.push({ spaceId: 'home', tabId: 'today' });
+      localStorage.setItem('orbit.links', JSON.stringify(links));
+      localStorage.setItem('orbit.navigation', JSON.stringify({ visits, index: 59 }));
+    });
     const cdp = await context.newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     await cdp.send('Network.enable');
@@ -141,6 +153,7 @@ try {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
   console.log('Chromium', browser.version(), '· 390 × 844 · 4× CPU slowdown · 80 ms latency · 10 Mbit/s download');
   console.log('First interaction', interaction, '· reduced motion', motion);
+  if (restored) console.log('Restoring 60 visits with 500 saved links');
   for (let trial = 0; trial < trials; trial++) {
     for (const build of order(trial)) {
       const result = await coldStart(browser, build.origin);

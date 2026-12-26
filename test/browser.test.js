@@ -4441,6 +4441,32 @@ test('standalone chat follows the answer after expanding and then shrinking the 
   assert.equal(await pane.evaluate(element => element.scrollTop), 0);
 });
 
+test('session restoration skips removed and misplaced links without moving the selected tab', async t => {
+  const { page } = await launch(t, '/', { init: () => {
+    localStorage.setItem('orbit.links', JSON.stringify([
+      { id: 'link-reading', spaceId: 'study', title: 'Saved reading', url: 'https://example.org/reading' },
+    ]));
+    localStorage.setItem('orbit.navigation', JSON.stringify({
+      visits: [
+        { spaceId: 'home', tabId: 'today' },
+        { spaceId: 'study', tabId: 'link-removed' },
+        null,
+        { spaceId: 'workshop', tabId: 'link-reading' },
+        { spaceId: 'study', tabId: 'link-reading' },
+        { spaceId: 'study', tabId: 'chemistry' },
+      ],
+      index: 4,
+    }));
+  } });
+  assert.equal(await page.locator('#saved-link-title').innerText(), 'Saved reading');
+  await page.locator('.history-controls [data-action=back]').click();
+  await page.locator('#hero-search-input').waitFor();
+  await page.locator('.history-controls [data-action=forward]').click();
+  assert.equal(await page.locator('#saved-link-title').innerText(), 'Saved reading');
+  await page.locator('.history-controls [data-action=forward]').click();
+  assert.match(await page.title(), /Reaction rates/);
+});
+
 test('the closed phone drawer skips layout and restores a late first open without losing its scroll', async t => {
   const { page } = await launch(t, '/', {
     viewport: { width: 375, height: 530 }, isMobile: true, hasTouch: true,

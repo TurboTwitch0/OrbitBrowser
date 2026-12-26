@@ -146,7 +146,7 @@ button:not(:disabled):active { scale: .97; }
     display: none;
     opacity: 0;
     transform: translate3d(-105%, 0, 0);
-    transition: transform 350ms var(--orbit-spring), opacity 250ms ease-out, display 350ms allow-discrete;
+    transition: transform 250ms var(--orbit-spring), opacity 200ms ease-out, display 250ms allow-discrete;
   }
   .sidebar.sidebar-open, .shell.drawer-open .sidebar {
     display: flex;

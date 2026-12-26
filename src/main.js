@@ -65,23 +65,38 @@ let links = Array.isArray(storedLinks) ? storedLinks.filter(link =>
 const startTabs = space => space.id === 'home' || space.id === 'research' ? space.tabs : [
   { ...SPACES[0].tabs[0], virtual: true, url: 'orbit://' + space.id + '/today' }, ...space.tabs,
 ];
-const spaces = () => SPACES.map(space => ({
+const withTabs = space => ({
   ...space,
   tabs: [...startTabs(space), ...links.filter(link => link.spaceId === space.id)
     .map(link => ({ ...link, category: 'bookmark' })), ...notes.filter(note => note.spaceId === space.id)]
-}));
+});
+const spaces = () => SPACES.map(withTabs);
+const spaceById = id => {
+  const space = SPACES.find(item => item.id === id);
+  return space && withTabs(space);
+};
 const savedNavigation = objectFromStorage('orbit.navigation');
 const visits = [{
   spaceId: 'home', tabId: 'today'
 }];
 let visitIndex = 0;
-if (Array.isArray(savedNavigation.visits)) {
-  const valid = savedNavigation.visits.filter(visit => spaces().some(space =>
-    space.id === visit?.spaceId && space.tabs.some(tab => tab.id === visit?.tabId))).slice(-60);
-  if (valid.length) {
-    visits.splice(0, 1, ...valid);
-    visitIndex = Number.isInteger(savedNavigation.index) ?
-      Math.max(0, Math.min(savedNavigation.index, valid.length - 1)) : valid.length - 1;
+if (Array.isArray(savedNavigation.visits) && savedNavigation.visits.length) {
+  // Validate the whole session against one snapshot. Rebuilding every
+  // space for each history entry was expensive with many saved notes.
+  const tabs = new Map(spaces().map(space => [space.id, new Set(space.tabs.map(tab => tab.id))]));
+  const target = Number.isInteger(savedNavigation.index) ? savedNavigation.index : Infinity;
+  const retained = [];
+  let newer = 0;
+  for (let i = savedNavigation.visits.length - 1; i >= 0 && retained.length < 60; i--) {
+    const visit = savedNavigation.visits[i];
+    if (!tabs.get(visit?.spaceId)?.has(visit.tabId)) continue;
+    retained.push({ spaceId: visit.spaceId, tabId: visit.tabId });
+    if (i > target) newer++;
+  }
+  if (retained.length) {
+    visits.splice(0, 1, ...retained.reverse());
+    // A removed bookmark before the selected tab must not move it forward.
+    visitIndex = Math.max(0, retained.length - 1 - newer);
   }
 }
 
@@ -112,8 +127,8 @@ let focusCard;
 let privacyCenter;
 
 const current = () => visits[visitIndex];
-const currentSpace = () => spaces().find(space => space.id === current().spaceId);
-const currentTab = () => currentSpace().tabs.find(tab => tab.id === current().tabId);
+const currentSpace = () => spaceById(current().spaceId);
+const currentTab = (space = currentSpace()) => space.tabs.find(tab => tab.id === current().tabId);
 const isDashboard = tab => tab.category === 'dashboard' || tab.id === 'today';
 const entry = (spaceId, tabId) => ({ spaceId, tabId });
 
@@ -127,7 +142,7 @@ const orbitWorkspace = mountOrbitApp(document.querySelector('#orbit-root'), {
       view: canvas ? objectFromStorage('orbit-canvas-view-v1') : undefined };
   },
   resume(place) {
-    const space = spaces().find(item => item.id === place?.spaceId);
+    const space = spaceById(place?.spaceId);
     if (!space) return;
     const tab = space.tabs.find(item => item.id === place.tabId);
     if (!tab) showToast('The previous tab was removed. Opening Orbit Today.', 'error');
@@ -167,7 +182,7 @@ const mobile = mountMobile({
     ask: () => orbitWorkspace.show('ask'),
     back: () => { if (visitIndex <= 0) return false; traverse(-1); return true; },
     forward: () => { if (visitIndex >= visits.length - 1) return false; traverse(1); return true; },
-    findTab: (spaceId, tabId) => spaces().find(space => space.id === spaceId)?.tabs.find(tab => tab.id === tabId),
+    findTab: (spaceId, tabId) => spaceById(spaceId)?.tabs.find(tab => tab.id === tabId),
     filter: title => {
       if (!title) return;
       updateTabFilter(title);
@@ -183,7 +198,7 @@ function persistNavigation() {
 }
 
 function selectTab(spaceId, tabId, showCanvas = false, resume) {
-  if (!spaces().find(space => space.id === spaceId)?.tabs.some(tab => tab.id === tabId)) return;
+  if (!spaceById(spaceId)?.tabs.some(tab => tab.id === tabId)) return;
   if (current().spaceId !== spaceId) tabFilter = '';
   canvas = showCanvas === true;
   mobileSidebar = resume?.drawer === true && drawerLayout;
@@ -201,7 +216,7 @@ function selectTab(spaceId, tabId, showCanvas = false, resume) {
 }
 
 function selectSpace(spaceId) {
-  const space = spaces().find(item => item.id === spaceId);
+  const space = spaceById(spaceId);
   if (!space) return;
   const tab = isDashboard(currentTab()) && !canvas ? space.tabs[0] : space.tabs.find(item => item.id === lastTabs[spaceId]) ?? space.tabs[0];
   const wasDrawer = mobileSidebar;
@@ -724,12 +739,12 @@ function syncNotebook(fresh, active, { exit = false } = {}) {
   }
 }
 
-function renderWorkspace(tab) {
+function renderWorkspace(tab, space = currentSpace()) {
   disposePage?.();
   disposePage = undefined;
   const workspace = app.querySelector('#workspace');
   if (canvas) return;
-  if (isDashboard(tab)) workspace.innerHTML = dashboard(currentSpace());
+  if (isDashboard(tab)) workspace.innerHTML = dashboard(space);
   else if (isAnswer(tab) && tab.category === 'answer-note') {
     // The notes studio loads on demand so the rest of the app stays light.
     let canceled = false;
@@ -848,7 +863,7 @@ function render(resume) {
   // controller so a subsequent visit mounts into the current dialog.
   privacyCenter = undefined;
   const space = currentSpace();
-  const tab = currentTab();
+  const tab = currentTab(space);
   const view = space.id + '/' + (canvas ? 'canvas' : tab.id);
   const changed = previousView !== view;
   previousView = view;
@@ -888,7 +903,7 @@ function render(resume) {
       if (container.isConnected) showToast('Canvas could not open. Try again.', 'error');
     });
   }
-  else renderWorkspace(tab);
+  else renderWorkspace(tab, space);
   const searchOptions = { spaces: searchableSpaces, choose: chooseIntent, related: orbitWorkspace.related, engine: settings.engine, notify: showToast };
   headerSearch = bindSearchField(app.querySelector('#command'), searchOptions);
   const hero = app.querySelector('#open-orbit-dashboard');
