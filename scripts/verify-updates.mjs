@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname } from 'node:path';
-import { chromium } from 'playwright';
+import { launchCheckBrowser } from './browser-checks.mjs';
 
 const dist = new URL('../dist/', import.meta.url);
 const source = await readFile(new URL('index.html', dist), 'utf8');
@@ -68,7 +68,7 @@ const server = createServer(async (request, response) => {
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const origin = 'http://127.0.0.1:' + server.address().port;
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
+const browser = await launchCheckBrowser();
 try {
   const context = await browser.newContext({ serviceWorkers: 'allow', reducedMotion: 'reduce' });
   const page = await context.newPage();

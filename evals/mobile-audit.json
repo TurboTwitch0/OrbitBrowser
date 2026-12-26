@@ -1,5 +1,7 @@
 {
-  "date": "2026-12-26T01:55:58.832Z",
+  "date": "2026-12-26T02:45:43.192Z",
+  "browser": "chromium",
+  "version": "159.0.8154.6",
   "results": [
     {
       "size": "320 phone",
@@ -21,6 +23,12 @@
     },
     {
       "size": "320 phone",
+      "step": "bottom nav spaces",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "320 phone",
       "step": "long-press menu",
       "ok": true,
       "problems": []
@@ -63,6 +71,12 @@
     },
     {
       "size": "360 phone",
+      "step": "bottom nav spaces",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "360 phone",
       "step": "long-press menu",
       "ok": true,
       "problems": []
@@ -105,6 +119,12 @@
     },
     {
       "size": "375 phone",
+      "step": "bottom nav spaces",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "375 phone",
       "step": "long-press menu",
       "ok": true,
       "problems": []
@@ -147,6 +167,12 @@
     },
     {
       "size": "390 phone",
+      "step": "bottom nav spaces",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 phone",
       "step": "long-press menu",
       "ok": true,
       "problems": []
@@ -189,6 +215,12 @@
     },
     {
       "size": "412 phone",
+      "step": "bottom nav spaces",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "412 phone",
       "step": "long-press menu",
       "ok": true,
       "problems": []
@@ -226,6 +258,12 @@
     {
       "size": "430 phone",
       "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "430 phone",
+      "step": "bottom nav spaces",
       "ok": true,
       "problems": []
     },
@@ -423,6 +461,12 @@
     },
     {
       "size": "568 landscape",
+      "step": "bottom nav spaces",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "568 landscape",
       "step": "long-press menu",
       "ok": true,
       "problems": []
@@ -465,6 +509,12 @@
     },
     {
       "size": "390 keyboard height",
+      "step": "bottom nav spaces",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 keyboard height",
       "step": "long-press menu",
       "ok": true,
       "problems": []
@@ -502,6 +552,12 @@
     {
       "size": "390 short height",
       "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 short height",
+      "step": "bottom nav spaces",
       "ok": true,
       "problems": []
     },

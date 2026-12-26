@@ -2,18 +2,15 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
-import { chromium } from 'playwright';
 import { preview } from 'vite';
-import { waitForOfflineShell } from './browser-checks.mjs';
+import { launchCheckBrowser, touchContext, waitForOfflineShell } from './browser-checks.mjs';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, strictPort: false }, logLevel: 'error' });
 let browser;
 try {
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
-  const context = await browser.newContext({
-    viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
-  });
+  browser = await launchCheckBrowser();
+  const context = await touchContext(browser, { width: 390, height: 780 }, { reducedMotion: 'reduce' });
   const page = await context.newPage();
   const errors = [];
   const posts = [];
@@ -44,6 +41,7 @@ try {
   }])));
   await context.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded' });
+  assert.equal(await page.evaluate(() => !navigator.onLine && !!navigator.serviceWorker.controller), true);
   await page.locator('#command-input').fill('cilantro');
   await page.getByRole('option', { name: /Garden pages/ }).click();
   await page.locator('.orbit-remote-reader').waitFor();

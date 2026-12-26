@@ -1,4 +1,24 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { chromium, firefox, webkit } from 'playwright';
+
+// The offline, update and layout suites can also run on Gecko and WebKit.
+// CDP-specific quota and profiling tests continue to require Chromium.
+export async function launchCheckBrowser() {
+  const name = process.env.ORBIT_TEST_BROWSER || 'chromium';
+  const driver = [chromium, firefox, webkit].find(engine => engine.name() === name);
+  if (!driver) throw new Error('Choose chromium, firefox or webkit for ORBIT_TEST_BROWSER.');
+  const browser = await driver.launch({ executablePath: process.env[name.toUpperCase() + '_EXECUTABLE_PATH'] || undefined });
+  console.log('Browser', name, browser.version());
+  return browser;
+}
+
+// Firefox supports touch and a narrow viewport, but has no isMobile option.
+export function touchContext(browser, { width, height }, options = {}) {
+  return browser.newContext({
+    viewport: { width, height }, hasTouch: true,
+    isMobile: browser.browserType() !== firefox && width <= 430, ...options,
+  });
+}
 
 // waitForFunction treats the Promise returned by an async predicate as truthy.
 // Evaluate each check to completion before deciding whether to retry.

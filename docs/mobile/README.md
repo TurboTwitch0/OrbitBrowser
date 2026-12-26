@@ -4,6 +4,38 @@ This batch makes the shell, Reader and Canvas usable on small screens and with
 touch. It adds a repeatable audit for widths, short heights, landscape, large
 text, long chats, large notes and a simulated keyboard.
 
+## Cross-browser checks
+
+The offline, update and layout scripts default to Chromium. Use Playwright's
+Firefox or WebKit builds with the same compiled site to compare engines.
+This example uses an isolated browser context for each scenario and writes
+each layout report outside the tracked evaluation files.
+
+```sh
+npx playwright install chromium firefox webkit
+npm run build
+for engine in chromium firefox webkit
+do
+  ORBIT_TEST_BROWSER="$engine" ORBIT_AUDIT_OUT="/tmp/orbit-$engine.json" node scripts/mobile-audit.mjs
+  ORBIT_TEST_BROWSER="$engine" node scripts/verify-offline.mjs
+  ORBIT_TEST_BROWSER="$engine" node scripts/verify-updates.mjs
+done
+```
+
+Use the matching system libraries for each browser. An installation in a
+custom location can set `CHROMIUM_EXECUTABLE_PATH`, `FIREFOX_EXECUTABLE_PATH`
+or `WEBKIT_EXECUTABLE_PATH`. Firefox supports the touch and size checks
+without Playwright's mobile viewport option. These are Linux browser
+engines with simulated viewports and keyboard changes. Real device safe
+areas, assistive technology and platform keyboards need separate checks.
+
+The layout audit waits for the Spaces drawer and Reader split view to finish
+moving. It tests the bottom navigation separately from the top toggle. The Chromium browser
+suite also checks that a rotation releases the workspace when the drawer
+becomes a rail. It tests focus restoration, chat answers after a resize,
+the Resume browser control and the paint order of private, reload and
+offline notices. A background that ignores clicks can still cover text.
+
 ## What changed
 
 - **Bottom navigation** (`src/mobile.js`, `src/mobile.css`): a 5-item bar with
@@ -38,17 +70,21 @@ text, long chats, large notes and a simulated keyboard.
 - **Sidebar behaviour**: the phone drawer closes with Escape, the scrim, its
   toggle or a left swipe. The page behind it becomes `inert`, so screen readers
   and Tab cannot reach hidden content.
-- **Drafts**: the New note and Add link dialogs save their fields 250 ms after
-  typing stops, and again on page hide or app switch. Reopening restores the
-  draft. A successful save clears it; closing the dialog keeps it.
+- **Drafts** in New note and Add link save 250 ms after typing stops. Orbit
+  also checks for changes when the dialog closes or the page is hidden.
+  Reopening restores the last saved fields. Submitting clears the matching
+  draft. If the browser refuses a write or another window changed the
+  draft, cancel the discard prompt to keep editing. Private sessions and
+  disabled draft saving leave the previous draft alone. Orbit skips saving
+  fields flagged as credentials.
 - **Install and PWA**: `/orbit.webmanifest` with 192, 512 and maskable 512 icons,
   an Apple touch icon, standalone display, shortcuts, theme color, and the usual
   Apple meta tags. Settings gains an **App and offline** panel with an install
   button, or Share → Add to Home Screen instructions on iOS.
-- **Offline startup and recovery**: the service worker now returns a styled
-  recovery page when the app was never saved, with a Try again button. A banner
-  says when the device is offline, with Try again and dismiss. The offline shell,
-  Reader, chats and notes are unchanged and still pass the offline test.
+- **Offline recovery** offers a Try again button when the service worker
+  cannot find a complete local copy. With a saved copy, a dismissible
+  banner explains which tools work offline. The banner is separate from
+  the private session and reload notices.
 - **Accessibility**: a hidden live region announces the space and tab after each
   move; the bottom bar has labels and `aria-current`, `aria-pressed` and
   `aria-expanded`; the drawer keeps focus visible; skip links and landmarks are
@@ -61,22 +97,14 @@ text, long chats, large notes and a simulated keyboard.
 npm run mobile:audit
 ```
 
-The command builds the app, starts `vite preview` on port 4174, and runs
+The command builds the app, starts `vite preview` on a free loopback port, and runs
 `scripts/mobile-audit.mjs` in Chromium. It writes `evals/mobile-audit.json` and
 prints one line per check.
 
-Chromium in this VM also needs:
-
-```sh
-export LD_LIBRARY_PATH=/tmp/apt/root/usr/lib/x86_64-linux-gnu:/tmp/apt/root/lib/x86_64-linux-gnu:/tmp/apt/root/usr/lib
-export FONTCONFIG_FILE=/tmp/apt/fonts.conf
-export CHROMIUM_EXECUTABLE_PATH=/workspace/homes/32a14867e2d901dab489e253/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome
-```
-
 ## What the audit checks
 
-Widths: 320, 360, 375, 390, 412, 430, 768, 1024. Short heights: 390×420,
-844×390, 932×430, 1024×600.
+The main widths are 320, 360, 375, 390, 412, 430, 768, 1024, 1440 and 1920 px.
+Shorter views include 568×320, 390×370, 390×420, 844×390, 932×430 and 1024×600.
 
 For each size it checks the home page, the Spaces drawer, the settings dialog,
 the bottom bar, the long-press menu and the Canvas. It also checks:
@@ -89,12 +117,30 @@ the bottom bar, the long-press menu and the Canvas. It also checks:
 - a 16,000-character note in the Notes studio;
 - a saved Reader page, the Reader controls, Find in Reader and its input with
   the keyboard open;
-- the note draft after closing and reopening the dialog;
+- the last edit made just before closing a previously autosaved note
 - an edge swipe that opens Spaces and a left swipe that closes it.
 
 The Canvas world is excluded from the element-overflow check on purpose: cards
 are meant to sit outside the viewport and the canvas clips them. The toolbar
 itself is checked.
+
+## Cross-browser results · 26 December 2026
+
+The build containing `5586d7a` passed the following checks in isolated
+Playwright contexts. The [tracked report](../../evals/mobile-audit.json)
+contains the individual Chromium layout results.
+
+| Linux engine | Layout checks | Disconnected reload and recovery | Update checks |
+| --- | ---: | --- | ---: |
+| Chromium 159.0.8154.6 | 143/143 | Passed | 19/19 |
+| Firefox 159.0 | 143/143 | Passed | 19/19 |
+| WebKit 27.2 | 143/143 | Passed | 19/19 |
+
+The offline suite exercised both chats, an existing reading, a saved quiz,
+image text extraction, model removal after a storage failure, private
+draft cleanup and note recovery when local storage was full. It uses no
+model downloads. Separate model checks are described in
+[the local AI guide](../local-ai.md).
 
 ## Results (2026-12-22)
 
@@ -121,10 +167,10 @@ Problems the audit found and the fixes:
 
 - The keyboard test sets the same class and height variable that the real
   `visualViewport` listener sets. It is not a real phone keyboard.
-- The audit uses Chromium. Safari on iOS was not tested. Safe areas, the
+- The audit defaults to Chromium. Safari on iOS was not tested. Safe areas, the
   `visualViewport` behaviour and Add to Home Screen can differ there.
 - No real screen reader (VoiceOver or TalkBack) was used.
 - No real device, notch, or hardware pinch gesture was used.
 - Text at 200% is simulated with the root font size. Many component sizes are
   in pixels, so this does not scale all text like browser page zoom does.
-- The audit waits for fixed delays. A very slow machine may need larger waits.
+- Long presses and swipes use timed gestures that can vary under load.

@@ -3,9 +3,11 @@
 // inputs that the keyboard can hide.
 //
 // Run the production build first: npm run build && node scripts/mobile-audit.mjs
-// Chromium needs the same LD_LIBRARY_PATH setup as the other browser scripts.
+// Set ORBIT_TEST_BROWSER to firefox or webkit to run another engine.
+// ORBIT_AUDIT_OUT can direct each run to a separate JSON report.
 
-import { chromium } from 'playwright';
+import { launchCheckBrowser, touchContext } from './browser-checks.mjs';
+import { dirname } from 'node:path';
 import { preview } from 'vite';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
@@ -116,12 +118,21 @@ const longNote = {
   createdAt: Date.now(), updatedAt: Date.now(),
 };
 
+// Wait on the drawer itself. A timer can expire between WebKit's first
+// composited frame and the end of its transition under load.
+async function drawerSettled(page) {
+  await page.waitForFunction(() => {
+    const sidebar = document.querySelector('.sidebar.sidebar-open');
+    if (!sidebar) return false;
+    const box = sidebar.getBoundingClientRect();
+    return box.width > 0 && box.left >= -1 && box.right <= innerWidth + 1 &&
+      sidebar.getAnimations().every(animation => animation.playState === 'finished');
+  }, null, { timeout: 5000 });
+}
+
 async function audit(browser, size) {
   console.log('Checking ' + size.name);
-  const context = await browser.newContext({
-    viewport: { width: size.width, height: size.height },
-    hasTouch: true, isMobile: size.width <= 430, deviceScaleFactor: 1,
-  });
+  const context = await touchContext(browser, size, { deviceScaleFactor: 1 });
   const page = await context.newPage();
   await page.goto(BASE + '/', { waitUntil: 'networkidle' });
   await page.waitForSelector('.shell', { timeout: 20000 });
@@ -132,7 +143,7 @@ async function audit(browser, size) {
   const drawer = size.width <= 900;
   if (drawer && await toggle.isVisible()) {
     await toggle.click();
-    await page.waitForTimeout(600);
+    await drawerSettled(page);
     record(size, 'spaces drawer', await page.evaluate(scanPage));
   }
 
@@ -150,9 +161,17 @@ async function audit(browser, size) {
   if (size.width > 900) {
     results.push({ size: size.name, step: 'bottom nav', ok: !navVisible, problems: navVisible ? ['bottom bar shows on a wide screen'] : [] });
   } else if (navVisible) {
-    await page.locator('.orbit-bottom-nav [data-mobile="spaces"]').click();
-    await page.waitForTimeout(600);
-    if (await page.locator('.sidebar.sidebar-open').count()) record(size, 'bottom nav spaces', await page.evaluate(scanPage));
+    // Settings can leave Spaces open. Begin with it closed so that the
+    // navigation button is exercised at every phone width.
+    const spaces = page.locator('.orbit-bottom-nav [data-mobile="spaces"]');
+    if (await page.locator('.sidebar.sidebar-open').count()) {
+      await spaces.click();
+      await page.locator('.sidebar.sidebar-open').waitFor({ state: 'detached' });
+    }
+    await spaces.click();
+    if (await toggle.isVisible()) await drawerSettled(page);
+    else await page.waitForFunction(() => document.querySelector('.sidebar')?.contains(document.activeElement));
+    record(size, 'bottom nav spaces', await page.evaluate(scanPage));
     const tabs = await page.locator('.visual-tab').count().catch(() => 0);
     if (tabs) {
       await page.evaluate(() => {
@@ -175,7 +194,7 @@ async function audit(browser, size) {
   // Virtual keyboard: narrow height, focused field, bottom bar hidden.
   if (await page.locator('.sidebar.sidebar-open').count()) { await page.keyboard.press('Escape'); await page.waitForTimeout(150); }
   await page.locator('#command-input').focus();
-  // A real phone keyboard changes visualViewport. Headless Chromium has no
+  // A real phone keyboard changes visualViewport. Headless browsers have no
   // keyboard, so set the same class and variable the keyboard listener sets.
   await page.evaluate(() => {
     document.documentElement.classList.add('kb-open');
@@ -199,6 +218,7 @@ async function audit(browser, size) {
   // with the keyboard before trying to use the bottom navigation again.
   await page.keyboard.press('Escape');
   await page.locator('#command-input-suggestions').waitFor({ state: 'hidden' });
+  if (await toggle.isVisible()) await page.locator('#workspace-sidebar').waitFor({ state: 'hidden', timeout: 5000 });
 
   // Large text at 200%.
   await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
@@ -214,7 +234,7 @@ async function audit(browser, size) {
 }
 
 async function auditLongChat(browser, size) {
-  const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, hasTouch: true, isMobile: size.width <= 430 });
+  const context = await touchContext(browser, size);
   await context.addInitScript(turns => {
     localStorage.setItem('orbit.agent-workspace.v1', JSON.stringify({ browse: 'off', draft: 'A saved draft question that must survive', workflow: 'auto', turns }));
   }, longTurns);
@@ -235,21 +255,30 @@ const article = {
 };
 
 async function auditReader(browser, size) {
-  const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, hasTouch: true, isMobile: size.width <= 430 });
+  const context = await touchContext(browser, size);
   await context.addInitScript(saved => localStorage.setItem('orbit.saved-readings.v1', JSON.stringify([saved])), article);
   const page = await context.newPage();
   await page.goto(BASE + '/', { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-reading-url]');
   await page.locator('[data-reading-url]').first().evaluate(element => element.click());
   await page.waitForSelector('.orbit-remote-reader', { timeout: 20000 });
-  await page.waitForTimeout(500);
+  // The controls render before the dock has its final width. Include
+  // the grid transition and font layout in the readiness check.
+  await page.waitForFunction(() => {
+    const dock = document.querySelector('.orbit-split[data-dock="true"]');
+    return dock && dock.getAnimations().every(animation => animation.playState === 'finished');
+  }, null, { timeout: 5000 });
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
   record(size, 'reader', await page.evaluate(scanPage));
   const buttons = await page.evaluate(() => [...document.querySelectorAll('.orbit-remote-mode-row button')]
     .filter(button => button.offsetParent).map(button => [button.textContent.trim(), Math.round(button.getBoundingClientRect().height)]));
   results.push({ size: size.name, step: 'reader controls', ok: buttons.length >= 3 && buttons.every(([, height]) => height >= 32),
     problems: buttons.length >= 3 ? buttons.filter(([, height]) => height < 32).map(([label, height]) => label + ' is ' + height + 'px tall') : ['Reader controls are missing'] });
   await page.locator('.orbit-reader-find input').fill('Reader');
-  await page.waitForTimeout(200);
+  await page.locator('.orbit-reader-find-status').filter({ hasText: /\d+ of \d+/ }).waitFor({ timeout: 5000 });
   const found = await page.locator('.orbit-reader-find-status').innerText();
   results.push({ size: size.name, step: 'reader find', ok: /\d+ of \d+/.test(found), problems: /\d+ of \d+/.test(found) ? [] : ['find in Reader did not report a match: ' + found] });
   await page.locator('.orbit-reader-find input').focus();
@@ -263,32 +292,33 @@ async function auditReader(browser, size) {
 }
 
 async function auditDraft(browser, size) {
-  const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, hasTouch: true, isMobile: true });
+  const context = await touchContext(browser, size);
   const page = await context.newPage();
   await page.goto(BASE + '/', { waitUntil: 'networkidle' });
-  await page.evaluate(() => document.querySelector('#sidebar-toggle').click());
-  await page.waitForTimeout(500);
-  await page.evaluate(() => document.querySelector('#add-note').click());
+  await page.locator('#sidebar-toggle').click();
+  await drawerSettled(page);
+  await page.locator('#add-note').click();
   await page.waitForSelector('#note-dialog[open]');
   await page.locator('#note-title').fill('Unsaved note title');
-  await page.locator('#note-body').fill('A long draft body that must come back after the dialog closes.');
-  await page.waitForTimeout(400);
+  await page.locator('#note-body').fill('Initial draft');
+  await page.waitForFunction(() => localStorage.getItem('orbit.draft.note.v1')?.includes('Initial draft'), null, { timeout: 5000 });
+  const revised = 'A final edit just before closing.';
+  await page.locator('#note-body').fill(revised);
   await page.locator('#note-dialog [aria-label="Close note editor"]').click();
-  await page.waitForTimeout(200);
-  await page.evaluate(() => document.querySelector('#add-note').click());
+  await page.locator('#note-dialog').waitFor({ state: 'hidden' });
+  await page.locator('#add-note').click();
   await page.waitForSelector('#note-dialog[open]');
-  await page.waitForTimeout(300);
   const restored = await page.evaluate(() => ({ title: document.querySelector('#note-title').value, body: document.querySelector('#note-body').value }));
-  results.push({ size: size.name, step: 'note draft', ok: restored.title === 'Unsaved note title' && restored.body.includes('long draft body'), problems: [
+  results.push({ size: size.name, step: 'note draft', ok: restored.title === 'Unsaved note title' && restored.body === revised, problems: [
     restored.title === 'Unsaved note title' ? '' : 'title was not restored',
-    restored.body.includes('long draft body') ? '' : 'body was not restored',
+    restored.body === revised ? '' : 'final edit was not restored',
   ].filter(Boolean) });
   await page.keyboard.press('Escape');
   await context.close();
 }
 
 async function auditSwipe(browser) {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const context = await touchContext(browser, { width: 390, height: 844 });
   const page = await context.newPage();
   await page.goto(BASE + '/', { waitUntil: 'networkidle' });
   await page.evaluate(() => {
@@ -312,7 +342,7 @@ async function auditSwipe(browser) {
 }
 
 async function auditLargeNote(browser, size) {
-  const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, hasTouch: true, isMobile: size.width <= 430 });
+  const context = await touchContext(browser, size);
   await context.addInitScript(note => {
     localStorage.setItem('orbit.answer-notes.v1', JSON.stringify([note]));
     localStorage.setItem('orbit.navigation', JSON.stringify({ visits: [{ spaceId: 'study', tabId: note.id }], index: 0 }));
@@ -328,12 +358,13 @@ async function auditLargeNote(browser, size) {
   await context.close();
 }
 
-mkdirSync('evals', { recursive: true });
+const output = process.env.ORBIT_AUDIT_OUT || 'evals/mobile-audit.json';
+mkdirSync(dirname(output), { recursive: true });
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, strictPort: false }, logLevel: 'error' });
 const BASE = 'http://127.0.0.1:' + server.httpServer.address().port;
 let browser;
 try {
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
+  browser = await launchCheckBrowser();
   for (const size of SIZES) await audit(browser, size);
   for (const size of SHORT) await audit(browser, size);
   for (const size of [{ width: 320, height: 568, name: '320 phone' }, { width: 390, height: 844, name: '390 phone' }, { width: 768, height: 1024, name: '768 tablet' }]) {
@@ -349,7 +380,7 @@ try {
 }
 
 const failures = results.filter(item => !item.ok);
-writeFileSync('evals/mobile-audit.json', JSON.stringify({ date: new Date().toISOString(), results }, null, 2));
+writeFileSync(output, JSON.stringify({ date: new Date().toISOString(), browser: browser.browserType().name(), version: browser.version(), results }, null, 2));
 for (const item of results) {
   console.log((item.ok ? 'PASS' : 'FAIL') + ' · ' + item.size + ' · ' + item.step + (item.ok ? '' : '\n  ' + item.problems.join('\n  ')));
 }
