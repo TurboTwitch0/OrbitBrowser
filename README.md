@@ -159,13 +159,13 @@ Open the address shown by Vite. Use Ctrl or Command + Shift + K to open the canv
 
 ### Offline lessons and local writing tools
 
-Ask **What can I study offline?** in either chat to browse 22 built-in lessons. Try **Offline lesson on gravity**, **In one sentence**, then **Quiz me on this**. The dashboard records graded attempts for spaced review when storage is available. In standalone chat, **Show answers** reveals a key for self-checking. These short guides are built into Orbit and work without a model. Use search with sources for a research question.
+Ask **What can I study offline?** in either chat to browse 28 built-in lessons. Try **Offline lesson on gravity**, **In one sentence**, then **Quiz me on this**. The dashboard records graded attempts for spaced review when storage is available. In standalone chat, **Show answers** reveals a key for self-checking. These short guides are built into Orbit and work without a model. Use search with sources for a research question.
 
 Try **Rewrite this politely: Bring the report.**, **Sort numbers in descending order: 4, 18, -2**, or **Turn this into a checklist: Book tickets; pack bags; check in**. Put each item on its own line to keep punctuation inside it. These tools work on the pasted text and leave notes untouched.
 
 ## Verification
 
-The [December reliability audit](docs/audit/README.md) includes mobile screenshots, performance measurements, and the checks for lost edits and private chat data.
+The [December reliability audit](docs/audit/README.md) includes mobile screenshots, performance measurements, and the checks for lost edits and private chat data. The [follow-up mobile measurements](docs/performance/2026-12-26-follow-up.md) cover cold startup, saved sessions, search and the first drawer open. The [local model report](docs/local-ai.md#offline-reply-comparison) includes the complete replies from the same 20 prompts on three configurations.
 
 ```sh
 npm test
@@ -188,7 +188,7 @@ The browser suite starts an isolated local Vite server and uses deterministic we
 
 For layout, offline, update and model checks, set `ORBIT_TEST_BROWSER=firefox` or `ORBIT_TEST_BROWSER=webkit` after installing the matching Playwright browser. See [cross-browser checks](docs/mobile/README.md#cross-browser-checks) for setup. Each optional model run downloads a new copy. The Firefox and WebKit model checks cover regular setup and the offline flow. Chromium also intercepts individual requests from the download worker to test transfer failures and repairs.
 
-**npm run test:local-ai** is optional. It runs eight fixed prompts in disconnected Chromium, checks each saved reply against fresh model statistics, scores topic, length, format and repetition, and writes `evals/local-ai.json`. Use **npm run test:local-ai -- cpu** for Standard on CPU, or **npm run test:local-ai -- gpu** for Standard on a machine with hardware WebGPU. A model is not reported as working until this check produces real replies.
+**npm run test:local-ai** is optional. It runs eight fixed prompts in disconnected Chromium, checks each saved reply against fresh model statistics, scores topic, length, format and repetition, and writes `evals/local-ai.json`. Use **npm run test:local-ai -- cpu** for Standard on CPU, or **npm run test:local-ai -- gpu** for Standard on a machine with hardware WebGPU. Add `--extended --strict` for all 20 development questions and a failing exit code for any missed check. Inspect the recorded replies for accuracy. The automated rubric covers a small set of examples.
 
 Run **npm run test:semantic** for the optional integration check. This builds the app, downloads MiniLM in a disposable Chromium profile and checks online and offline matches, both search fields, passage highlighting and model removal. To try it manually, add a sentence about train fares to Little observations and enable Semantic search. Reload with the network disconnected, search for **is:note travel costs** and check the highlighted match.
 

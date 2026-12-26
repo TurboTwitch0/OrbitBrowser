@@ -26,6 +26,10 @@ Sizes are decimal MB, rounded up and including the chat worker or runtime. The d
 
 Lite, Standard on CPU and semantic search share the WebAssembly runtime. CPU Standard has its own five pinned files, including a 512,096,557-byte weight. The CPU and GPU weights cannot be interchanged. Switching frees the active worker and preserves typed text. Removing one download leaves the other downloads and the shared runtime intact.
 
+### Updates to installed models
+
+After a shell update, Orbit checks that the installed manifest contains the current page's JavaScript entry. When only the CPU worker changes and the previous runtime and an ONNX weight are present, Orbit requests just the updated worker script from the same site. The service worker checks its release digest before caching it. A first visit, an empty cache, offline mode or the browser's Data Saver flag skips this background request. No model weights are fetched. If this step cannot finish, use **Load saved model** while online to refresh the runtime.
+
 ## Checks before WebGPU downloads
 
 The picker distinguishes missing WebGPU, an inaccessible adapter, a software adapter, insufficient reported system memory (below 4 GB) and insufficient adapter limits. Browser-reported memory is approximate. The browser may withhold it. A GPU without 16-bit shaders can use the 32-bit variant.
@@ -34,9 +38,9 @@ The worker asks for the matching GPU variant again and compiles a small compute 
 
 ## Files and integrity
 
-The pinned revisions live in `src/lite-files.js`, `src/turbo-ai-model.js` and `src/meaning-files.js`. `src/model-pins.js` contains decoded byte lengths and SHA-256 values from the corresponding Hugging Face LFS objects and pinned JSON and WASM artifacts. A revision change requires refreshing both the URL and its manifest. The largest Standard shard is 68,067,328 bytes. A WebLLM Cache.add failure alone cannot distinguish interrupted transport from a failed cache write.
+The pinned revisions live in `src/lite-files.js`, `src/turbo-ai-model.js` and `src/meaning-files.js`. `src/model-pins.js` contains decoded byte lengths and SHA-256 values from the corresponding Hugging Face LFS objects and pinned JSON and WASM artifacts. A revision change requires refreshing both the URL and its manifest. The largest Standard WebGPU shard is 68,067,328 bytes. A WebLLM Cache.add failure alone cannot distinguish interrupted transport from a failed cache write.
 
-`src/model-cache.js` fills WebLLM's exact revision URLs and cache names with a verified response before WebLLM starts. Lite and MiniLM use verified custom caches in local-only mode. Each worker checks the expected files before loading. The picker checks file sizes and small configuration digests. The inference worker checks every digest before use. Files with the wrong length, unexpected content, or HTTP partial responses are rejected. Web Locks coordinate cache changes across Orbit tabs where available.
+`src/model-cache.js` fills WebLLM's exact revision URLs and cache names with a verified response before WebLLM starts. Both CPU models and MiniLM use verified custom caches in local-only mode. The picker checks sizes and small configuration digests. For an otherwise complete Standard CPU installation it lists the pinned ONNX file by URL and says that verification is pending. This avoids reading half a gigabyte on the main thread each time the picker opens. The inference worker checks every digest before use, including on disconnected reload. Files with the wrong length, unexpected content, or HTTP partial responses are rejected. Web Locks coordinate cache changes across Orbit tabs where available.
 
 ### Standard transfer check
 
@@ -48,13 +52,13 @@ On December 26, 2026, Chromium 159 fetched just the first pinned `q4f16_1` weigh
 
 To compare the installed model with a quick answer, type `/model` followed by a question in the dashboard or standalone on-device Turbo AI chat. This skips deterministic tools and public search. It never switches a hosted thread to a local provider or downloads an uninstalled model. Sensitive input and memory commands remain blocked. A dashboard reply is temporary and a standalone on-device reply follows the ordinary local chat retention settings.
 
-Lite uses two short editing examples when a single, explicit polite-rewrite request contains no attached text or personal memory. Those examples are separate from the chat history. They are sent to the model only for that request and are never displayed or stored as generated replies.
+Both CPU models can use short, relevant examples for rewrites, invitations and lists. Simple heat transfer and phase change questions can use one fact from the built-in lessons. Personal memory or quoted reference material takes precedence. Examples are separate from chat history, included only for that request and never displayed or stored as generated replies. A normal question can also receive a labeled built-in lesson without loading a model. Use `/model` to test actual inference.
 
 Lite uses deterministic decoding for constrained and factual requests on Balanced. Creative enables sampling and Precise uses greedy decoding. Explicit format limits take precedence over default answer length. Length is an upper bound, with Lite capped at 512 generated tokens. Small models can still be inaccurate or miss the requested format. Check important answers against trustworthy sources.
 
 Standard allows up to 180 seconds for its first text and 90 seconds of silence between later chunks. Both CPU models stop by terminating the worker immediately because the inference loop can delay delivery of a stop message. Standard on WebGPU terminates immediately before first text and gives an active stream up to three seconds for a clean stop. Failed or truncated turns do not enter subsequent model context. Idle hidden sessions release their model after ten minutes.
 
-The model choice uses `orbit.turbo.model.v1`. Length and creativity use `orbit.local-ai.settings.v1`. The latest speed record for each model uses `orbit.local-ai.stats.v1` and contains timings and token counts only. The displayed speed is approximate. Lite measures generated tokens at the token callback. Standard uses the usage record when the runtime supplies one and otherwise estimates from output length.
+The model choice uses `orbit.turbo.model.v1`. Length and creativity use `orbit.local-ai.settings.v1`. The latest speed record for each model uses `orbit.local-ai.stats.v1` and contains timings and token counts only. The displayed speed is approximate. Both CPU models measure generated tokens at the token callback. Standard on WebGPU uses the usage record when the runtime supplies one and otherwise estimates from output length.
 
 ## Reproducing the checks
 
@@ -64,10 +68,17 @@ The model choice uses `orbit.turbo.model.v1`. Length and creativity use `orbit.l
 - `npm run test:semantic` interrupts the optional encoder download and verifies that resume fetches just the missing weight. It changes one configuration byte, disconnects Chromium and verifies detection. After a selective repair, it checks real matching, offline reload, both search fields, highlighting and removal.
 - `npm run test:model` uses a disposable profile. It interrupts one Lite request, verifies selective resume, introduces a one-byte corruption in the config, checks selective repair, disconnects, reloads, cancels live generation and verifies real replies in both chats. It then removes the model. `npm run test:model -- cpu` runs the same checks on Standard on CPU. `npm run test:model -- standard` verifies download, offline reload, inference and removal on a suitable GPU.
 - `npm run test:local-ai` measures eight real offline replies via `/model` in a new profile with Precise decoding. It checks for fresh model statistics and the corresponding saved assistant text. Use `npm run test:local-ai -- cpu` or `npm run test:local-ai -- gpu` for separate Standard reports. The heuristic checks assess topic, format, size and looping. Read the answers before drawing conclusions about factual accuracy.
+- `npm run test:local-ai -- lite --extended --strict` and `npm run test:local-ai -- cpu --extended --strict` add twelve writing, format and science questions. Each additional question starts its own conversation. The strict switch also fails the run on a missed quality check. Add `--out path/to/results.json` to retain a separate run.
 
 ### Standard on CPU in Chromium
 
 On 26 December 2026, Chromium 159 on a shared Linux host reported no WebGPU adapter. A fresh Qwen installation including the transfer took 94 seconds. Six direct prompts produced six offline replies with 2.3–2.9 seconds to first token and 3.4–5.3 tokens per second. Some answers missed details or added false information. A separate disposable profile passed the interrupted transfer, selective repair, isolated runtime repair, offline reload, two-chat generation and model removal checks. Stopping a real reply restored the draft in 90 ms. These are single-run observations on the initial CPU implementation.
+
+### Standard on CPU in other engines
+
+On the same day, isolated Firefox 159 and WebKit 27.2 profiles completed a fresh Standard CPU installation, reloaded disconnected, generated real responses in both chats and removed the saved model. The initial runs took 3.93 s and 3.34 s to the first token and restored the prompt in 241 ms and 266 ms after stopping. These checks used the CPU implementation before the final picker optimization. A separate Chromium run after the optimization reached the saved model picker in 896 ms without reading the weight on the main thread. These timings include other activity on the host.
+
+To repeat the cross-browser checks with Standard, append `cpu» to each `verify-model.mjs» command below. The first installation costs about 542 MB per profile. A successful CPU run gives no evidence about WebGPU.
 
 ### Offline Lite checks on other engines
 
@@ -91,7 +102,7 @@ On 26 December 2026 the production build of `e051005` passed fresh Lite installa
 | Firefox 159.0 | Passed | 144 ms | Passed |
 | WebKit 27.2 | Passed | 584 ms | Passed |
 
-A second WebKit run opened a copy of a profile from the earlier build. After updating the app it loaded the existing five model files, generated in both chats and removed the model with zero external transfers. Separate Standard checks found no adapter in Chromium and no WebGPU API in either of the other engines. All three retained the typed prompt when selecting Lite. None requested Standard weights.
+A second WebKit run opened a copy of a profile from the earlier build. After updating the app it loaded the existing five model files, generated in both chats and removed the model with zero external transfers. Separate Standard WebGPU checks found no adapter in Chromium and no WebGPU API in either of the other engines. All three retained the typed prompt when selecting Lite. None requested Standard weights.
 
 ## Measured offline replies
 
@@ -99,7 +110,7 @@ On December 26, 2026 the same eight prompts were run in isolated Chromium 159 pr
 
 This is a small development set, used for tuning as well as checks. It does not establish a general accuracy rate. Some answers still include unnecessary text, and the evaporation example is imprecise about how liquid turns into vapor. Keep the local model away from high-stakes decisions and check important facts against reliable sources.
 
-## Live upgrade and independent spot checks
+## Earlier live upgrade and independent spot checks
 
 On 26 December 2026, one isolated Chromium profile installed Lite from production `0df4262`. It generated offline, then upgraded to `9e908ce` with fresh model downloads blocked. **Load saved model** fetched only the updated JavaScript worker. It reused the five saved Lite files, the WebAssembly binary and its matching module. After disconnecting and reloading, it generated a 125-token reply in the existing chat. A new profile on the release also passed the interrupted transfer, selective repair, offline generation in both chats and removal checks. Stopping a live reply restored the draft in 312 ms. These were separate from Standard.
 
@@ -115,3 +126,34 @@ The [six additional prompts and replies](../evals/production-offline-samples.jso
 | Metal spoon in hot tea | Neither reply explained conduction. Both contradicted themselves. |
 
 These misses are important even though the original eight checks passed. The small model still needs verification for science, exact constraints and faithful rewriting. Selecting Precise alone did not solve these examples.
+
+## Offline reply comparison
+
+On 26 December 2026 we repeated the original eight prompts and added the six earlier production questions and six variations. The exact [prompts and scoring rules](../evals/local-accuracy.mjs) cover science, instructions, editing, list length, event details and repetition. These development questions informed changes to the model prompts. Their scores measure regressions on this set. They cannot estimate accuracy on unrelated questions.
+
+Each row used a separate Chromium 159 profile. After installation the browser disconnected. All 60 requests used `/model» with Precise decoding. Each reply required matching saved text and fresh generation statistics. Orbit sent zero POST requests. The first eight prompts shared a conversation and the remaining twelve each used a new one.
+
+| Configuration and complete replies | Checks passed | Install, including transfer | Median time to first token | Median tokens/s |
+| --- | ---: | ---: | ---: | ---: |
+| [Lite on 626e0e6](../evals/local-ai-extended-before.json) | 11/20 | 30.0 s | 0.72 s | 16.8 |
+| [Updated Lite](../evals/local-ai-extended.json) | 20/20 | 43.6 s | 1.67 s | 9.7 |
+| [Standard on CPU](../evals/local-ai-extended-cpu.json) | 20/20 | 89.0 s | 5.48 s | 3.4 |
+
+The measurements include concurrent browser testing on a shared Linux host. They describe these runs only. We rescored the unchanged replies from the earlier version under the same rules. Review found that the previous scorer rejected a valid insulation explanation about trapped air maintaining body temperature. Crediting it changed the earlier score from 10 to 11. The corrected rule still requires an explanation of how the coat works.
+
+The earlier Lite model confused evaporation and condensation and omitted Saturday from a book club invitation. Both new models kept the dates and venues and explained the direction of heat transfer in the spoon questions. Some passing answers still need care. Lite describes evaporation as occurring “primarily due to its high heat energy.” Molecules can leave the surface of a liquid well below its boiling point. Its thermometer answer repeats “temperature” without explaining the sensor. Standard on CPU says a coat traps heat, giving little detail about how trapped air slows heat loss. Normal offline study questions can use the more precise built-in lessons below.
+
+### What people see in ordinary offline chats
+
+We reopened an isolated Lite profile from `626e0e6» on the new build with the model host blocked. Orbit fetched one updated JavaScript worker and kept all five model files. A disconnected reload restored the unsent draft and the model generated a new reply.
+
+We then tried the six earlier production questions without `/model» on copies of the upgraded installation. Each started a new chat. Balanced and Precise produced the same results. Three requests used a labeled built-in lesson and the polite rewrite used the private writing tool. Only the list and invitation used Lite. The test observed worker text chunks and completion for those two. The rewrite appeared on screen and stayed out of ordinary history.
+
+| Request | Result |
+| --- | --- |
+| What a thermometer measures | A thermometer measures temperature, which tells us how hot or cold something is. |
+| Explain condensation | Condensation happens when water vapor cools enough to become tiny drops of liquid water. |
+| Two ways to waste less food | 1. Plan meals ahead of time. 2. Use leftovers to make new dishes. |
+| Polite rewrite | Could you please close the window? |
+| Saturday book club | Please join us for our book club on Saturday! |
+| Metal spoon in hot tea | In thermal conduction, heat moves by direct contact from the warmer tea to the cooler metal spoon. |

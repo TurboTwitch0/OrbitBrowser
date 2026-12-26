@@ -1,0 +1,466 @@
+{
+  "model": "cpu",
+  "when": "2026-12-26T18:36:26.255Z",
+  "verified": true,
+  "runs": [
+    {
+      "id": "greeting",
+      "prompt": "Write one short friendly sentence to a new neighbor.",
+      "inference": true,
+      "reply": "Welcome to our neighborhood!",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310281223,
+        "tokens": 6,
+        "firstTokenMs": 2970,
+        "tokensPerSecond": 4.8,
+        "elapsedMs": 4021
+      }
+    },
+    {
+      "id": "definition",
+      "prompt": "In one sentence, what is photosynthesis?",
+      "inference": true,
+      "reply": "Photosynthesis is the process by which plants convert light energy into chemical energy stored in glucose molecules.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310287293,
+        "tokens": 20,
+        "firstTokenMs": 1877,
+        "tokensPerSecond": 4.6,
+        "elapsedMs": 6008
+      }
+    },
+    {
+      "id": "steps",
+      "prompt": "Give three short steps to study for a vocabulary test.",
+      "inference": true,
+      "reply": "1. Look up the words in a dictionary.\n2. Write them down on a piece of paper.\n3. Use the flashcards to help you remember the words.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "distinct": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310303581,
+        "tokens": 35,
+        "firstTokenMs": 5813,
+        "tokensPerSecond": 3.3,
+        "elapsedMs": 16189
+      }
+    },
+    {
+      "id": "phase-change",
+      "prompt": "In one short sentence, what is evaporation?",
+      "inference": true,
+      "reply": "Evaporation is the process by which water changes from a liquid into a gas.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310311177,
+        "tokens": 17,
+        "firstTokenMs": 2811,
+        "tokensPerSecond": 3.4,
+        "elapsedMs": 7480
+      }
+    },
+    {
+      "id": "conservation",
+      "prompt": "Give two simple ways to save water at home.",
+      "inference": true,
+      "reply": "1. Turn off the tap when brushing teeth.\n2. Use a low-flow showerhead.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "distinct": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310322611,
+        "tokens": 20,
+        "firstTokenMs": 6107,
+        "tokensPerSecond": 3.7,
+        "elapsedMs": 11217
+      }
+    },
+    {
+      "id": "thanks",
+      "prompt": "Write a short thank-you note to my teacher for helping with a science project.",
+      "inference": true,
+      "reply": "Thank you so much for your help! Your guidance was invaluable during my science project, and I couldn't have done it without you. Your patience, encouragement, and support were truly inspiring. Thank you again for everything!",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310339681,
+        "tokens": 45,
+        "firstTokenMs": 3660,
+        "tokensPerSecond": 3.3,
+        "elapsedMs": 16924
+      }
+    },
+    {
+      "id": "biology",
+      "prompt": "In one sentence, why do animals need oxygen?",
+      "inference": true,
+      "reply": "Oxygen plays a crucial role in cellular respiration, allowing cells to produce energy through the breakdown of glucose.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310349013,
+        "tokens": 23,
+        "firstTokenMs": 3021,
+        "tokensPerSecond": 3.6,
+        "elapsedMs": 9210
+      }
+    },
+    {
+      "id": "editing",
+      "prompt": "Rewrite this request politely: Send me the notes now.",
+      "inference": true,
+      "reply": "Could you please send me the notes now?",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310359965,
+        "tokens": 10,
+        "firstTokenMs": 7737,
+        "tokensPerSecond": 3,
+        "elapsedMs": 10766
+      }
+    },
+    {
+      "id": "thermometer",
+      "prompt": "What does a thermometer measure? Reply with one sentence.",
+      "inference": true,
+      "reply": "A thermometer measures temperature.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310365885,
+        "tokens": 6,
+        "firstTokenMs": 4017,
+        "tokensPerSecond": 3.1,
+        "elapsedMs": 5649
+      }
+    },
+    {
+      "id": "condensation",
+      "prompt": "Explain condensation in one sentence for a child.",
+      "inference": true,
+      "reply": "To summarize in one sentence for children: Water vapor condensing into tiny droplets of water occurs when it cools down.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310382187,
+        "tokens": 26,
+        "firstTokenMs": 5143,
+        "tokensPerSecond": 2.3,
+        "elapsedMs": 15878
+      }
+    },
+    {
+      "id": "kitchen",
+      "prompt": "List two things I can do at home to waste less food.",
+      "inference": true,
+      "reply": "1. Plan meals ahead of time.\n2. Store leftovers in the fridge.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "distinct": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310397489,
+        "tokens": 17,
+        "firstTokenMs": 8230,
+        "tokensPerSecond": 2.4,
+        "elapsedMs": 14810
+      }
+    },
+    {
+      "id": "window",
+      "prompt": "Turn this command into a polite question: Close the window.",
+      "inference": true,
+      "reply": "Could you please close the window?",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310406471,
+        "tokens": 8,
+        "firstTokenMs": 6614,
+        "tokensPerSecond": 3.2,
+        "elapsedMs": 8771
+      }
+    },
+    {
+      "id": "club",
+      "prompt": "Write a one-sentence invitation to our book club on Saturday.",
+      "inference": true,
+      "reply": "Please join us for the book club on Saturday!",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310420354,
+        "tokens": 11,
+        "firstTokenMs": 10288,
+        "tokensPerSecond": 3.2,
+        "elapsedMs": 13409
+      }
+    },
+    {
+      "id": "conduction",
+      "prompt": "In one sentence, why does a metal spoon get warm in hot tea?",
+      "inference": true,
+      "reply": "Heat moves from the hot tea into the cooler metal spoon by direct contact.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310434987,
+        "tokens": 16,
+        "firstTokenMs": 9062,
+        "tokensPerSecond": 2.8,
+        "elapsedMs": 14401
+      }
+    },
+    {
+      "id": "coffee",
+      "prompt": "Why does a silver spoon become warm in coffee? Reply in one sentence.",
+      "inference": true,
+      "reply": "Heat moves from the hot coffee into the cool silver spoon by conduction.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310447653,
+        "tokens": 16,
+        "firstTokenMs": 8286,
+        "tokensPerSecond": 3.6,
+        "elapsedMs": 12445
+      }
+    },
+    {
+      "id": "freezing",
+      "prompt": "Explain freezing in one short sentence for kids.",
+      "inference": true,
+      "reply": "A liquid freezes when it loses heat and turns into a solid.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310456034,
+        "tokens": 14,
+        "firstTokenMs": 4025,
+        "tokensPerSecond": 3.1,
+        "elapsedMs": 8202
+      }
+    },
+    {
+      "id": "date-and-place",
+      "prompt": "Draft a short invitation to our chess night at River Hall on Thursday.",
+      "inference": true,
+      "reply": "Please join us for the chess night at River Hall on Thursday!",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310465740,
+        "tokens": 14,
+        "firstTokenMs": 6176,
+        "tokensPerSecond": 4.2,
+        "elapsedMs": 9305
+      }
+    },
+    {
+      "id": "polite-time",
+      "prompt": "Make this more polite: Return the keys by noon.",
+      "inference": true,
+      "reply": "Could you please return the keys by noon?",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310472955,
+        "tokens": 10,
+        "firstTokenMs": 4597,
+        "tokensPerSecond": 3.7,
+        "elapsedMs": 7058
+      }
+    },
+    {
+      "id": "shopping",
+      "prompt": "Suggest two simple ways to reduce food waste in my kitchen.",
+      "inference": true,
+      "reply": "1. Plan meals ahead of time.\n2. Store leftovers in the fridge.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "distinct": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310484081,
+        "tokens": 17,
+        "firstTokenMs": 6579,
+        "tokensPerSecond": 3.7,
+        "elapsedMs": 10855
+      }
+    },
+    {
+      "id": "insulation",
+      "prompt": "In one sentence, how does a coat keep you warm?",
+      "inference": true,
+      "reply": "A coat keeps you warm by trapping heat within it.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "cpu",
+        "when": 1798310490810,
+        "tokens": 12,
+        "firstTokenMs": 3854,
+        "tokensPerSecond": 4.2,
+        "elapsedMs": 6446
+      }
+    }
+  ],
+  "notes": [
+    "The same captured text was scored again with the final extended rubric. Each saved prompt was checked against the evaluation list."
+  ],
+  "scope": "Real offline replies, Precise decoding. Topic, format and loop checks are heuristics. Review the included text for correctness.",
+  "entry": "/assets/index-1rfnlvY2.js",
+  "browser": "159.0.8154.6",
+  "device": {
+    "webgpuAPI": true,
+    "cores": 5
+  },
+  "coldLoadMs": 89039,
+  "direct": true,
+  "hostedPosts": 0,
+  "offline": true,
+  "qualityPasses": 20
+}
