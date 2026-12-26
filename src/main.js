@@ -23,7 +23,7 @@ import { studyWeek } from './study-report.js';
 import { fold, matchScore } from './match.js';
 import { markRecent, quickAccess, trackWorkspace } from './workspace-session.js';
 import { highlightText } from './highlight.js';
-import { MAX_BACKUP_BYTES, NOTE_TEMPLATES, exportNotesJson, importNotesJson, normalizeFolder, parseTags, templateById } from './note-tools.js';
+import { MAX_BACKUP_BYTES, MAX_IMPORT_NOTE_CHARS, NOTE_TEMPLATES, exportNotesJson, importNotesJson, normalizeFolder, parseTags, templateById } from './note-tools.js';
 import { loadReadings } from './readings.js';
 import { loadHighlights } from './highlights.js';
 import { ACCENTS, AMBIENT_MOODS, CONTRASTS, applyAccent, applyContrast, normalizeAccent, normalizeContrast, normalizeMood } from './themes.js';
@@ -638,7 +638,7 @@ function dialogs() {
       <p class="dialog-copy">Create a note in ${escape(currentSpace().label)}. Markdown is supported.</p>
       <label for="note-template">Template</label><select id="note-template">${NOTE_TEMPLATES.map(template => `<option value="${template.id}">${escape(template.label)}</option>`).join('')}</select>
       <label for="note-title">Title</label><input id="note-title" name="title" maxlength="72" required placeholder="e.g. Cell division review">
-      <label for="note-body">Note text</label><textarea id="note-body" name="body" rows="7" maxlength="20000" placeholder="Write a note. Use # headings, lists and **bold** text."></textarea>
+      <label for="note-body">Note text</label><textarea id="note-body" name="body" rows="7" placeholder="Write a note. Use # headings, lists and **bold** text."></textarea>
       <div class="note-dialog-row"><div><label for="note-folder">Folder <span class="dialog-optional">(optional)</span></label><input id="note-folder" name="folder" maxlength="40" list="note-folders" placeholder="e.g. Biology"></div><div><label for="note-tags">Tags <span class="dialog-optional">(comma separated)</span></label><input id="note-tags" name="tags" maxlength="160" placeholder="revision, exam"></div></div>
       <datalist id="note-folders">${[...new Set(notes.map(note => note.folder).filter(Boolean))].map(folder => `<option value="${escape(folder)}"></option>`).join('')}</datalist>
       <p id="note-error" class="form-error" role="alert" hidden></p>
@@ -652,6 +652,61 @@ function dialogs() {
       <div class="dialog-actions"><button type="button" data-action="close-dialog" class="utility-button" autofocus>Cancel</button><button type="submit" class="primary-button" id="confirm-remove-link">Remove</button></div>
     </form>
   </dialog>`;
+}
+
+// Refresh the shell without remounting the editor or moving its cursor.
+function syncNotebook(fresh, active, { exit = false } = {}) {
+  const previous = current();
+  const ids = new Set(fresh.map(item => item.id));
+  const changed = notes.length !== fresh.length || notes.some((item, index) =>
+    item.id !== fresh[index].id || item.title !== fresh[index].title || item.folder !== fresh[index].folder);
+  notes.splice(0, notes.length, ...fresh);
+  const space = currentSpace();
+  const fallback = entry(previous.spaceId, space.tabs[0].id);
+  const missing = item => item.tabId.startsWith('note-') && !ids.has(item.tabId);
+  for (let index = visits.length - 1; index >= 0; index--) {
+    if (!missing(visits[index])) continue;
+    if (index === visitIndex) {
+      visits[index] = active ? entry(active.spaceId, active.id) : fallback;
+    } else {
+      visits.splice(index, 1);
+      if (index < visitIndex) visitIndex--;
+    }
+  }
+  if (active && (active.spaceId !== previous.spaceId || active.category !== 'answer-note')) {
+    queueMicrotask(() => selectTab(active.spaceId, active.id));
+    return;
+  }
+  if (!active && exit) {
+    queueMicrotask(() => selectTab(fallback.spaceId, fallback.tabId));
+    return;
+  }
+  if (active && current().tabId !== active.id) {
+    visits.splice(visitIndex + 1, Infinity, entry(active.spaceId, active.id));
+    if (visits.length > 60) visits.shift();
+    visitIndex = visits.length - 1;
+  }
+  if (previous.tabId !== current().tabId) {
+    lastTabs[current().spaceId] = current().tabId;
+    markRecent(current().spaceId, current().tabId);
+    for (const button of app.querySelectorAll('[data-action="back"]')) button.disabled = visitIndex === 0;
+    for (const button of app.querySelectorAll('[data-action="forward"]')) button.disabled = visitIndex === visits.length - 1;
+    app.querySelector('#command-input').placeholder = active?.url || 'Search the web or enter a URL';
+  }
+  if (changed || previous.tabId !== current().tabId || tabFilter) {
+    const tab = currentTab();
+    const title = active?.title || 'Notes studio';
+    document.title = title + ' · Orbit Browser';
+    app.querySelector('#workspace').setAttribute('aria-label', title);
+    app.querySelector('.visual-tabs').innerHTML = visualTabs(space, tab);
+    app.querySelector('.tab-filter-status').textContent = tabFilter ? filterStatus(space) : '';
+    for (const item of spaces()) {
+      const label = app.querySelector('[data-space="' + item.id + '"] .space-count');
+      if (label) label.textContent = item.tabs.length;
+    }
+    app.querySelector('.statusbar span:last-child').textContent = space.tabs.length + ' tabs';
+    persistNavigation();
+  }
 }
 
 function renderWorkspace(tab) {
@@ -670,8 +725,10 @@ function renderWorkspace(tab) {
       if (canceled) return;
       unmount = openNoteStudio(workspace, {
         noteId: tab.id, spaceId: tab.spaceId, onOpenSource: source => orbitWorkspace.open(source), notify: showToast,
-        onUpdated(note) { const index = notes.findIndex(item => item.id === note.id); if (index >= 0) notes[index] = note; else notes.push(note); },
-        onRemoved(id) { const index = notes.findIndex(item => item.id === id); if (index >= 0) notes.splice(index, 1); },
+        onLibrary(fresh, active, options) {
+          if (canceled) notes.splice(0, notes.length, ...fresh);
+          else syncNotebook(fresh, active, options);
+        },
       });
     }).catch(() => {
       if (!canceled) workspace.innerHTML = '<p class="orbit-turbo-wait" role="alert">The notes studio could not open. Reload Orbit and try again.</p>';
@@ -1125,9 +1182,15 @@ function openNoteDialog() {
 
 function finishNote(form) {
   const fields = new FormData(form);
-  let body = String(fields.get('body') || '').slice(0, 20000);
+  const body = String(fields.get('body') || '');
   let title = String(fields.get('title') || '').replace(/\s+/g, ' ').trim().slice(0, 72);
   const error = form.querySelector('#note-error');
+  if (body.length > MAX_IMPORT_NOTE_CHARS) {
+    error.textContent = 'Each note can contain up to 200,000 characters. Split this text into shorter notes.';
+    error.hidden = false;
+    form.querySelector('#note-body').focus();
+    return;
+  }
   if (!title && !body.trim()) {
     error.textContent = 'Add a title or some note text.';
     error.hidden = false;
@@ -1153,7 +1216,8 @@ function finishNote(form) {
   closeDialog(form.closest('dialog'));
   tabFilter = '';
   selectTab(note.spaceId, note.id);
-  showToast('Note created in ' + SPACES.find(space => space.id === note.spaceId).label + ' notes.');
+  // The new editor has its own visible save status on phones.
+  if (!matchMedia('(max-width: 900px)').matches) showToast('Note created in ' + SPACES.find(space => space.id === note.spaceId).label + ' notes.');
 }
 
 function exportNotesFile() {

@@ -7,6 +7,37 @@ import { renderMarkdown } from './turbo-chat-tools.js';
 const NOTES = 'orbit.answer-notes.v1';
 const originals = new WeakMap();
 const unsaved = new WeakSet();
+// A failed studio save stays in this window so navigating away does not drop
+// the draft. Backups include a separate copy and never mask the stored item.
+const recovery = new Map();
+export const noteDraft = id => recovery.get(id);
+function warnUnsaved(event) {
+  if (!recovery.size) return;
+  event.preventDefault();
+  event.returnValue = true;
+}
+export function forgetNoteDraft(id) {
+  recovery.delete(id);
+  if (!recovery.size) globalThis.removeEventListener?.('beforeunload', warnUnsaved);
+}
+export function keepNoteDraft(note, error) {
+  if (!recovery.size) globalThis.addEventListener?.('beforeunload', warnUnsaved);
+  recovery.set(note.id, { note, error });
+}
+
+export function editNote(note, fields) {
+  const copy = { ...note, ...fields };
+  if (originals.has(note)) originals.set(copy, originals.get(note));
+  copy.searchText = [copy.title, copy.text, ...(copy.tags || []), copy.folder].filter(Boolean).join('\n');
+  return copy;
+}
+
+export function sameNoteVersion(a, b) {
+  if (!a || !b) return a === b;
+  if (originals.has(a) && originals.has(b)) return JSON.stringify(originals.get(a)) === JSON.stringify(originals.get(b));
+  return ['id', 'title', 'text', 'folder', 'tags', 'sources', 'tasks', 'updatedAt'].every(key =>
+    !(key in a) || JSON.stringify(a[key]) === JSON.stringify(b[key]));
+}
 const categories = ['answer-note', 'answer-tab', 'canvas-card'];
 export const isAnswer = tab => categories.includes(tab?.category);
 
@@ -60,6 +91,9 @@ export function saveAnswerNotes(changed, removed = [], { force = false } = {}) {
     catch { return failure; }
   }
   const byId = new Map((stored || []).map(entry => [entry?.id, entry]));
+  if (stored && stored.length !== byId.size) {
+    return { ok: false, error: 'Duplicate note IDs in storage. Export the notebook before making changes.' };
+  }
   // `force` is used only after the user chooses to keep their version.
   if (!force) for (const note of [...changed, ...removed]) {
     const previous = originals.get(note);
@@ -85,9 +119,8 @@ export function saveAnswerNotes(changed, removed = [], { force = false } = {}) {
 
 export function notesForBackup(notes) {
   const stored = read(NOTES, null);
-  if (!Array.isArray(stored)) return notes;
-  const current = loadAnswerNotes(stored);
-  const localCopies = notes.filter(note => unsaved.has(note));
+  const current = Array.isArray(stored) ? loadAnswerNotes(stored) : notes;
+  const localCopies = [...notes.filter(note => unsaved.has(note)), ...[...recovery.values()].map(item => item.note)];
   return [...current, ...localCopies.map(note => ({ ...note, id: 'note-' + crypto.randomUUID() }))];
 }
 

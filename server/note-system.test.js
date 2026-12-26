@@ -247,3 +247,100 @@ test('AI tools quote selected notes and never invent an answer', (t) => {
   assert.equal(extractTasksFromNotes([makeNote(3, { text: 'No tasks here.' })]).ok, false);
   assert.equal(combineNotes([notes[0]]).ok, false);
 });
+
+test('bulk preview does not change live objects and undo checks changed fields and deleted IDs', t => {
+  useStorage(t);
+  const items = seed([makeNote(1, { folder: 'A' }), makeNote(2, { folder: 'B' })]);
+  const plan = bulkPlan(items, { ids: items.map(n => n.id), action: 'move', folder: 'Lab' });
+  const reverse = bulkUndoPlan(items, plan);
+  const applied = applyBulkPlan(loadAnswerNotes(), plan);
+  assert.equal(items[0].folder, 'A');
+  assert.equal(saveAnswerNotes(applied.updated).ok, true);
+  assert.equal(applyBulkPlan(loadAnswerNotes(), plan).conflict, true);
+  const undo = applyBulkPlan(loadAnswerNotes(), reverse);
+  assert.equal(saveAnswerNotes(undo.updated).ok, true);
+  assert.deepEqual(loadAnswerNotes().map(item => item.folder), ['A', 'B']);
+  assert.equal(applyBulkPlan(loadAnswerNotes(), reverse).conflict, true);
+  const before = loadAnswerNotes();
+  const deletion = bulkPlan(before, { ids: [id(2)], action: 'delete' });
+  const undelete = bulkUndoPlan(before, deletion);
+  const { removed } = applyBulkPlan(before, deletion);
+  assert.equal(saveAnswerNotes([], removed).ok, true);
+  const restored = applyBulkPlan(loadAnswerNotes(), undelete);
+  assert.equal(saveAnswerNotes(restored.updated).ok, true);
+  assert.equal(loadAnswerNotes()[1].text, items[1].text);
+  assert.equal(applyBulkPlan(loadAnswerNotes(), undelete).conflict, true);
+});
+
+test('long text and citations survive history and large unrelated diffs have bounded work', t => {
+  useStorage(t);
+  const before = 'Intro\n' + 'one\n'.repeat(8000) + 'End';
+  const after = 'Intro\n' + 'two\n'.repeat(8000) + 'End';
+  const note = makeNote(1, { text: before, sources: [{ url: 'https://example.com/a', title: 'Original' }] });
+  assert.ok(recordRevision(note).recorded);
+  const saved = revisionList(note.id)[0];
+  assert.equal(saved.text, before);
+  assert.equal(saved.sources[0].title, 'Original');
+  assert.deepEqual(revisionList('__proto__'), []);
+  assert.equal(recordRevision({ ...note, id: '__proto__' }).ok, false);
+  const rows = diffLines(before, after);
+  assert.equal(rows.filter(r => r.type !== 'add').map(r => r.text).join('\n'), before);
+  assert.equal(rows.filter(r => r.type !== 'remove').map(r => r.text).join('\n'), after);
+});
+
+test('metadata-only changes, external deletion and history quota failures cannot silently overwrite a note', async t => {
+  useStorage(t);
+  const { editNote, keepNoteDraft, forgetNoteDraft, notesForBackup } = await import('../src/notes.js');
+  const [base] = seed([makeNote(1)]);
+  const draft = editNote(base, { text: 'My draft', tags: ['urgent'] });
+  const updated = editNote(base, { folder: 'Incoming' });
+  assert.equal(saveAnswerNotes([updated]).ok, true);
+  assert.equal(saveNoteWithHistory(draft, { baseline: base }).conflict, true);
+  keepNoteDraft(draft, 'Conflict');
+  t.after(() => forgetNoteDraft(base.id));
+  const backup = notesForBackup([base]);
+  assert.equal(backup.length, 2);
+  assert.equal(backup[0].folder, 'Incoming');
+  assert.equal(backup[1].text, 'My draft');
+  assert.notEqual(backup[1].id, base.id);
+  const write = localStorage.setItem;
+  localStorage.setItem = (key, value) => {
+    if (key === HISTORY_KEY) throw new Error('QuotaExceededError');
+    write(key, value);
+  };
+  assert.equal(recordRevision(base).recorded, false);
+  assert.equal(saveNoteWithHistory(draft, { force: true }).ok, false);
+  assert.equal(loadAnswerNotes()[0].folder, 'Incoming');
+  const [fresh] = loadAnswerNotes();
+  const result = saveNoteWithHistory(editNote(fresh, { text: 'Save ordinary edits first' }), { baseline: fresh });
+  assert.equal(result.ok, true);
+  assert.equal(result.historyFailed, true);
+  assert.equal(result.revisionRecorded, false);
+  assert.equal(loadAnswerNotes()[0].text, 'Save ordinary edits first');
+  assert.equal(saveAnswerNotes([], loadAnswerNotes()).ok, true);
+  assert.equal(saveNoteWithHistory(draft, { force: true }).conflict, true);
+  assert.equal(saveNoteWithHistory(draft, { baseline: base }).conflict, true);
+  assert.equal(loadAnswerNotes().length, 0);
+});
+
+test('citation limits and disallowed URLs return honest validation errors', () => {
+  const note = makeNote(1);
+  for (const url of ['https://username:password@example.org/', 'http://127.0.0.1/', 'file:///etc/passwd']) {
+    assert.equal(addCitation(note, { url }).ok, false);
+  }
+  for (let i = 1; i <= 8; i++) {
+    const result = addCitation(note, { url: 'https://example.org/page-' + i });
+    assert.equal(result.ok, true);
+    note.sources = result.sources;
+  }
+  assert.equal(addCitation(note, { url: 'https://example.net/' }).ok, false);
+});
+
+test('an unreadable revision store survives attempts to save history', t => {
+  useStorage(t);
+  localStorage.setItem(HISTORY_KEY, 'incomplete JSON');
+  const result = recordRevision(makeNote(1));
+  assert.equal(result.ok, false);
+  assert.equal(result.recorded, false);
+  assert.equal(localStorage.getItem(HISTORY_KEY), 'incomplete JSON');
+});

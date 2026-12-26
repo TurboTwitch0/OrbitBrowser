@@ -122,12 +122,77 @@
 .ns-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, .07); font-size: .7rem; color: rgba(255, 243, 230, .48); }
 .ns-confirm { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255, 120, 120, .4); background: #1c1320; }
 .ns-confirm p { margin: 0; flex: 1 1 220px; font-size: .76rem; }
-@media (max-width: 860px) {
-  .ns-body { grid-template-columns: 1fr; }
-  .ns-side { border-right: 0; border-bottom: 1px solid rgba(255, 255, 255, .08); max-height: 230px; }
-  .ns-editor.ns-mode-split { grid-template-columns: 1fr; }
+/* A split browser can give the editor a phone-sized pane on a desktop. */
+.note-studio { container: notes / size; min-width: 0; }
+.ns-heading { min-width: 0; flex: 1 1 130px; }
+.ns-heading strong { max-width: 100%; }
+.ns-origin { color: #ffc39d; font-size: .72rem; font-weight: 600; }
+.ns-browse { display: none; }
+.ns-file-toggle { display: none; }
+#ns-files { display: flex; gap: 6px; }
+.ns-meta input, .ns-inline-form input, .ns-title, .ns-panel, .ns-editor > *, .ns-list li, .ns-new > * { min-width: 0; max-width: 100%; }
+.ns-side, .ns-main, .ns-panel, .ns-preview, .ns-message { overflow-wrap: anywhere; }
+.ns-main { overscroll-behavior: contain; }
+.ns-panel > *, .ns-inline-form > * { min-width: 0; }
+.ns-main > .ns-editor { flex: 1 0 auto; }
+.ns-editor.ns-mode-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ns-preview { min-height: 200px; max-height: max(320px, 100cqh - 260px); overflow: auto; }
+.ns-title:not(:focus) { text-overflow: ellipsis; }
+.ns-title:focus { border-color: var(--accent, #ff9a63); }
+.ns-tabs button { flex: none; min-height: 37px; color: #cbc2d3; }
+.ns-tabs button[aria-selected=true] { color: #ffbe97; }
+.ns-toolbar button { min-height: 32px; }
+.ns-tabs, .ns-toolbar { scrollbar-width: thin; }
+.ns-panel small, .ns-meta, .ns-foot, .ns-folders small { color: #c3b8cb; }
+.ns-list small { color: #b6aabd; }
+.ns-file:focus-within { outline: 2px solid var(--accent, #ff9a63); outline-offset: 3px; }
+.ns-message { max-height: 30cqh; overflow-y: auto; }
+@container notes (max-width: 860px) {
+  .ns-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .ns-side { border: 0; }
+  .ns-browse { display: inline-flex; align-items: center; }
+  .note-studio[data-list=false] .ns-side, .note-studio[data-list=true] .ns-main { display: none; }
+  .ns-head { padding: 8px 12px; }
+  .ns-main { padding: 8px 12px 16px; }
   .ns-compare-grid { grid-template-columns: 1fr; }
-  .ns-head strong { max-width: 70vw; }
+  .ns-inline-form input { flex-basis: 130px; }
+  .ns-meta label { flex-basis: 120px; }
+  .ns-title { flex-basis: 150px; }
+}
+@container notes (max-width: 630px) {
+  .ns-head { padding: 6px 9px; }
+  .ns-heading, .ns-origin, .ns-foot small { display: none; }
+  .ns-head-actions { width: 100%; flex-wrap: nowrap; gap: 5px; justify-content: space-between; }
+  .ns-head-actions .ns-save { flex: 0 1 auto; text-align: center; white-space: normal; }
+  .ns-file-toggle { display: block; }
+  #ns-files { position: absolute; top: 51px; right: 8px; z-index: 3; padding: 7px; background: #241f32;
+    border-radius: 10px; border: 1px solid #ffffff26; box-shadow: 0 8px 26px #06050c90; }
+  #ns-files[data-open=false] { display: none; }
+  .ns-head-actions > * { white-space: nowrap; flex: none; }
+  .ns-head-actions .ns-save { order: -1; font-size: 11px; }
+  .ns-head-actions .ns-browse { order: -2; }
+  .ns-btn, .ns-toolbar button, .ns-tabs button, .ns-modes button { min-height: 40px; }
+  .ns-main { padding-inline: 10px; gap: 7px; }
+  .ns-meta input, .ns-search, .ns-inline-form input, .ns-editor textarea, .ns-new select { font-size: 16px; }
+  .ns-meta input { width: 100%; min-height: 38px; }
+  .ns-editor.ns-mode-split { grid-template-columns: minmax(0, 1fr); }
+  .ns-editor textarea, .ns-editor.ns-mode-split textarea { min-height: 230px; }
+  .ns-modes button { min-width: 40px; padding-inline: 7px; justify-content: center; }
+  .ns-title { font-size: 16px; flex-basis: 110px; }
+  .ns-toolbar { overflow-x: auto; flex-wrap: nowrap; }
+  .ns-toolbar button { flex: none; }
+  .ns-meta > span { display: none; }
+  .ns-save-now { margin-inline-end: 10px; }
+  .ns-confirm p { flex-basis: 100%; }
+}
+@container notes (max-height: 430px) {
+  .ns-heading, .ns-origin { display: none; }
+  .ns-head { padding-block: 3px; }
+  .ns-head-actions { width: 100%; flex-wrap: nowrap; }
+  .ns-head-actions > * { white-space: nowrap; flex: none; }
+  .ns-main > .ns-meta { order: 2; }
+  .ns-main > .ns-foot, .ns-main > .ns-confirm { order: 3; }
+  .ns-editor, .ns-editor textarea, .ns-editor.ns-mode-split textarea { min-height: 140px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .note-studio * { scroll-behavior: auto !important; }

@@ -1691,11 +1691,11 @@ test('new notes use templates, Markdown preview, folders and tags that persist a
   await page.locator('#note-folder').fill('Biology');
   await page.locator('#note-tags').fill('revision, cells');
   await button('Create note').click();
-  await page.locator('.orbit-answer-note').waitFor();
-  assert.equal(await page.locator('.orbit-answer-note h1').innerText(), 'Osmosis review');
-  assert.equal((await page.locator('.orbit-answer-note > header > span').innerText()).trim(), 'Note');
+  await page.locator('.note-studio').waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Note title', exact: true }).inputValue(), 'Osmosis review');
+  assert.equal((await page.locator('.note-studio .ns-origin').innerText()).trim(), 'Note');
   await button('Preview').click();
-  const preview = page.locator('.orbit-note-preview');
+  const preview = page.locator('.ns-preview');
   await preview.waitFor();
   assert.equal(await page.getByRole('textbox', { name: 'Note text' }).isVisible(), false, 'Preview must hide the editor');
   assert.match(await preview.innerText(), /Water moves across a membrane/);
@@ -1712,7 +1712,7 @@ test('new notes use templates, Markdown preview, folders and tags that persist a
   assert.equal(stored[0].folder, 'Biology');
   await editor.fill('Water moves across a membrane. Revised.');
   await page.locator('[data-note-folder]').click();
-  await page.locator('.orbit-answer-note [role="status"]').getByText('Saved on this device').waitFor();
+  await page.locator('.ns-save[role="status"]').filter({ hasText: 'Saved on this device' }).waitFor();
   assert.match(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.answer-notes.v1'))[0].text), /Revised/);
   await page.reload();
   assert.match(await page.getByRole('textbox', { name: 'Note text' }).inputValue(), /Revised/);
@@ -2465,8 +2465,8 @@ test('Study tab suggests a next step from real data and quizzes saved notes', as
   assert.match(await turn.locator('.or-drill-actions [role=status]').innerText(), /Added to review/);
   assert.match(await turn.locator('.or-drill-context').innerText(), /Cells need energy to grow and divide\./);
   await turn.locator('.or-drill-actions').getByRole('button', { name: /Read passage/ }).click();
-  await page.locator('.page-notes, .orbit-answer-note').first().waitFor();
-  assert.match(await page.locator('.orbit-answer-note h1').innerText(), /Cell guide/);
+  await page.locator('.note-studio').waitFor();
+  assert.match(await page.getByRole('textbox', { name: 'Note title', exact: true }).inputValue(), /Cell guide/);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.study-progress.v1')).subjects['notes-cell-guide']);
   assert.equal(saved.attempts, 1);
   assert.equal(saved.questions ? Object.keys(saved.questions).length : 0, 1);
@@ -2874,7 +2874,7 @@ test('two Orbit tabs keep independent notes and a stale edit cannot replace a ne
     await target.getByRole('button', { name: 'New note', exact: true }).click();
     await target.locator('#note-title').fill(title);
     await target.getByRole('button', { name: 'Create note', exact: true }).click();
-    await target.locator('.orbit-answer-note').waitFor();
+    await target.locator('.note-studio').waitFor();
   };
   const edit = async (target, text) => {
     await target.getByRole('textbox', { name: 'Note text' }).fill(text);
@@ -2885,13 +2885,18 @@ test('two Orbit tabs keep independent notes and a stale edit cannot replace a ne
   await add(other, 'In another tab');
   assert.deepEqual((await stored()).map(item => item.title), ['Title only', 'In another tab']);
   await page.reload();
-  await page.locator('.orbit-answer-note h1').filter({ hasText: 'In another tab' }).waitFor();
+  await page.locator('.note-studio .ns-heading strong').filter({ hasText: 'In another tab' }).waitFor();
   const long = 'Details '.repeat(3000) + 'Preserve the end.';
+  // Keep real, overlapping edits. A clean window should accept a newer
+  // version instead of treating an intentional later edit as a conflict.
+  await edit(other, 'From the other window');
+  const localEditor = page.getByRole('textbox', { name: 'Note text' });
+  await page.waitForFunction(() => document.querySelector('[aria-label="Note text"]').value === 'From the other window');
+  await localEditor.fill('Keep this conflict copy');
   await edit(other, long);
   assert.equal((await stored())[1].text, long);
   assert.equal((await stored())[1].searchText, undefined);
-  await edit(page, 'Keep this conflict copy');
-  await page.locator('.orbit-answer-note [role=status]').filter({ hasText: /Another tab changed/ }).waitFor();
+  await page.locator('.ns-message[role=status]').filter({ hasText: /Another tab changed/ }).waitFor();
   assert.equal((await stored())[1].text, long);
   assert.equal(await page.getByRole('textbox', { name: 'Note text' }).inputValue(), 'Keep this conflict copy');
   await page.locator('#settings-toggle').click();
@@ -2900,6 +2905,9 @@ test('two Orbit tabs keep independent notes and a stale edit cannot replace a ne
   const bytes = await readFile(await (await download).path());
   assert.deepEqual(JSON.parse(bytes.toString()).notes.map(note => note.text), ['', long, 'Keep this conflict copy']);
   await other.close();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Discard edits and reload' }).click();
+  assert.equal(await localEditor.inputValue(), long);
 
   // Restore the file using the actual import control in an empty test notebook.
   await page.evaluate(() => localStorage.removeItem('orbit.answer-notes.v1'));
@@ -3552,4 +3560,89 @@ test('model controls share preferences without a download and preserve both chat
   assert.equal(await page.locator('#turbo-input').inputValue(), draft);
   assert.equal(await page.locator('#turbo-model-select').inputValue(), 'lite');
   assert.equal(requests.some(url => /turbo-(?:ai|lite)\.worker|huggingface\.co/.test(url)), false);
+});
+
+test('studio formatting, library selection, undo and history survive real saves', async t => {
+  const { page, button } = await launch(t);
+  await button('New note').click();
+  await page.locator('#note-title').fill('Field notes');
+  await page.locator('#note-body').fill('one');
+  await button('Create note').click();
+  const body = page.getByRole('textbox', { name: 'Note text', exact: true });
+  const title = page.getByRole('textbox', { name: 'Note title', exact: true });
+  const studio = page.locator('.note-studio');
+  const tool = name => studio.getByRole('tab', { name, exact: true });
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.answer-notes.v1')));
+  await body.focus();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+b');
+  await page.waitForFunction(() => document.querySelector('.ns-editor textarea').value === '**one**');
+  await button('Task').click();
+  assert.equal(await body.inputValue(), '- [ ] **one**');
+  await body.press('End');
+  await body.press('Enter');
+  await body.pressSequentially('two');
+  await body.press('Tab');
+  assert.equal(await body.evaluate(el => el === document.activeElement), false);
+  assert.equal((await stored())[0].text, '- [ ] **one**\n- [ ] two');
+  await button('Preview').click();
+  assert.equal(await studio.getByRole('toolbar').count(), 0);
+  await button('Edit').click();
+  await title.fill('Field log');
+  await title.press('Tab');
+  await page.locator('.visual-tabs [aria-current=page]').filter({ hasText: 'Field log' }).waitFor();
+  await studio.getByRole('button', { name: 'Create from template' }).click();
+  await title.fill('Journal');
+  await title.press('Tab');
+  assert.deepEqual((await stored()).map(row => row.title), ['Field log', 'Journal']);
+  const secondId = (await stored())[1].id;
+  assert.match(await page.locator('#command-input').getAttribute('placeholder'), new RegExp(secondId));
+  await tool('Bulk').click();
+  await studio.getByRole('textbox', { name: 'Target folder' }).fill('Research');
+  await studio.getByRole('button', { name: 'Preview', exact: true }).last().click();
+  await studio.getByRole('button', { name: /Apply 1 change/ }).click();
+  assert.equal((await stored())[1].folder, 'Research');
+  await button('Undo last bulk change').click();
+  assert.equal((await stored())[1].folder, '');
+  await studio.locator('.ns-list button').filter({ hasText: 'Field log' }).click();
+  await body.fill('A new paragraph.');
+  await body.press('Control+s');
+  await tool('Editor').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await tool('Links').getAttribute('aria-selected'), 'true');
+  await tool('History').click();
+  await studio.locator('.ns-history li').first().getByRole('button', { name: 'Restore' }).click();
+  await tool('Editor').click();
+  assert.equal(await body.inputValue(), '- [ ] **one**\n- [ ] two');
+  await page.reload();
+  assert.equal(await title.inputValue(), 'Field log');
+  assert.equal(await body.inputValue(), '- [ ] **one**\n- [ ] two');
+  await tool('History').click();
+  await studio.locator('.ns-history li').first().getByRole('button', { name: 'Preview' }).click();
+  assert.equal(await studio.locator('.ns-revision pre').innerText(), 'A new paragraph.');
+});
+
+test('studio refuses an unsafe destructive replacement when history storage fails', async t => {
+  const { page, button } = await launch(t);
+  await button('New note').click();
+  await page.locator('#note-title').fill('Safety');
+  const original = 'Important research notes stay in the original document.\n\n- [ ] Read tomorrow';
+  await page.locator('#note-body').fill(original);
+  await button('Create note').click();
+  const studio = page.locator('.note-studio');
+  await studio.getByRole('tab', { name: 'Turbo AI' }).click();
+  await studio.getByRole('button', { name: 'Extract tasks' }).click();
+  await studio.getByRole('button', { name: 'Replace note…' }).click();
+  await page.evaluate(() => {
+    const put = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'orbit.note-history.v1') throw new DOMException('Full', 'QuotaExceededError');
+      return put.call(this, key, value);
+    };
+  });
+  await studio.getByRole('button', { name: 'Yes, replace' }).click();
+  await studio.locator('.ns-message').filter({ hasText: 'original text is unchanged' }).waitFor();
+  await studio.getByRole('tab', { name: 'Editor' }).click();
+  assert.equal(await studio.locator('textarea').inputValue(), original);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.answer-notes.v1'))[0].text), original);
 });

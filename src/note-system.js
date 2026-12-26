@@ -1,6 +1,7 @@
-import { read, save } from './state.js';
+import { save } from './state.js';
 import { fold } from './match.js';
-import { loadAnswerNotes, saveAnswerNotes } from './notes.js';
+import { editNote, loadAnswerNotes, sameNoteVersion, saveAnswerNotes } from './notes.js';
+import { sourceEntry } from './browser-tabs.js';
 import { normalizeFolder, parseTags } from './note-tools.js';
 
 // Local knowledge-system engine for Notes. Every function takes the notes that
@@ -213,6 +214,7 @@ export function duplicateGroups(notes, { threshold = 0.75 } = {}) {
 // -------------------------------------------------------- bulk organize
 
 export const BULK_ACTIONS = ['move', 'tag', 'delete'];
+const planVersions = new WeakMap();
 
 /** Preview the exact before and after values before anything is written. */
 export function bulkPlan(notes, { ids = [], action, folder = '', tags = [] } = {}) {
@@ -230,7 +232,9 @@ export function bulkPlan(notes, { ids = [], action, folder = '', tags = [] } = {
     return { id: note.id, title: note.title, before: { tags: [...(note.tags || [])] },
       after: { tags: parseTags([...(note.tags || []), ...normalizedTags]) } };
   });
-  return { ok: true, action, folder: normalizedFolder, tags: normalizedTags, changes, count: changes.length };
+  const plan = { ok: true, action, folder: normalizedFolder, tags: normalizedTags, changes, count: changes.length };
+  planVersions.set(plan, new Map(chosen.map(note => [note.id, note])));
+  return plan;
 }
 
 /** The reverse plan restores every changed field, including deleted notes. */
@@ -249,14 +253,27 @@ export function applyBulkPlan(notes, plan) {
   if (!plan?.ok) return { ok: false, error: plan?.error || 'Nothing to apply.' };
   const byId = new Map((Array.isArray(notes) ? notes : []).map(note => [note.id, note]));
   const updated = [];
+  const stale = { ok: false, conflict: true, error: 'The selection changed. Review the notes and preview the changes again.' };
   for (const change of plan.changes) {
-    const note = byId.get(change.id);
-    if (!note) continue;
+    const current = byId.get(change.id);
+    if (plan.undo && change.restore) {
+      if (current) return stale;
+      // A new object expects no stored record. A simultaneous re-creation
+      // with this id will fail the write check rather than being replaced.
+      updated.push({ ...change.restore });
+      continue;
+    }
+    if (!current) return stale;
+    const expected = planVersions.get(plan)?.get(change.id);
+    if (expected && !sameNoteVersion(expected, current)) return stale;
+    if (change.before.folder !== undefined && change.before.folder !== noteFolderPath(current)) return stale;
+    if (change.before.tags !== undefined && JSON.stringify(change.before.tags) !== JSON.stringify(current.tags || [])) return stale;
     if (change.after.removed) continue;
-    if (change.after.folder !== undefined) note.folder = normalizeFolder(change.after.folder);
-    if (change.after.tags !== undefined) note.tags = parseTags(change.after.tags);
-    note.updatedAt = Date.now();
-    updated.push(note);
+    updated.push(editNote(current, {
+      ...(change.after.folder !== undefined ? { folder: normalizeFolder(change.after.folder) } : {}),
+      ...(change.after.tags !== undefined ? { tags: parseTags(change.after.tags) } : {}),
+      updatedAt: Date.now(),
+    }));
   }
   const removed = plan.changes.filter(change => change.after.removed).map(change => byId.get(change.id)).filter(Boolean);
   return { ok: true, updated, removed };
@@ -270,9 +287,13 @@ export function addCitation(note, { title, url } = {}) {
   let host = '';
   try { host = new URL(address).hostname.replace(/^www\./, ''); } catch { return { ok: false, error: 'That address is not valid.' }; }
   const sources = Array.isArray(note.sources) ? note.sources : [];
+  if (sources.length >= 8) return { ok: false, error: 'Each note can have eight sources. Remove a source before adding another.' };
+  const valid = sourceEntry({ url: address, title });
+  if (!valid) return { ok: false, error: 'Use a public web page without credentials or private network addresses.' };
   if (sources.some(source => source.url === address)) return { ok: false, error: 'This source is already on the note.' };
-  const source = { id: address, title: clean(title, 160).trim() || host, url: address, host };
-  return { ok: true, source, sources: [...sources, source].slice(0, 8) };
+  if (sources.some(source => source.url === valid.url)) return { ok: false, error: 'This source is already on the note.' };
+  const source = { ...valid, title: clean(title, 160).trim() || host };
+  return { ok: true, source, sources: [...sources, source] };
 }
 
 export function formatCitation(source) {
@@ -288,18 +309,31 @@ function sanitizeRevision(item) {
   if (typeof item.text !== 'string' || typeof item.title !== 'string') return null;
   return {
     at: Number.isFinite(item.at) ? item.at : 0,
-    title: clean(item.title, 72), text: clean(item.text), folder: normalizeFolder(item.folder),
+    title: clean(item.title, 72), text: item.text, folder: normalizeFolder(item.folder),
+    ...(Array.isArray(item.sources) ? { sources: item.sources.slice(0, 8).map(sourceEntry).filter(Boolean) } : {}),
     tags: parseTags(item.tags), reason: clean(item.reason, 40) || 'edit',
   };
 }
 
+function revisionStore() {
+  try {
+    const stored = localStorage.getItem(HISTORY_KEY);
+    const rows = stored === null ? {} : JSON.parse(stored);
+    return rows && typeof rows === 'object' && !Array.isArray(rows) ? rows : null;
+  } catch { return null; }
+}
+
+function cleanRevisions(list) {
+  return Array.isArray(list) ? list.map(sanitizeRevision).filter(Boolean).sort((a, b) => b.at - a.at).slice(0, MAX_REVISIONS) : [];
+}
+
 export function loadHistory() {
-  const raw = read(HISTORY_KEY, {});
+  const raw = revisionStore();
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out = {};
   for (const [id, list] of Object.entries(raw)) {
     if (!/^note-[a-f0-9-]{36}$/.test(id) || !Array.isArray(list)) continue;
-    const rows = list.map(sanitizeRevision).filter(Boolean).sort((a, b) => b.at - a.at).slice(0, MAX_REVISIONS);
+    const rows = cleanRevisions(list);
     if (rows.length) out[id] = rows;
   }
   return out;
@@ -309,29 +343,33 @@ export function loadHistory() {
  * Save one revision. Repeats of the last saved version are ignored, and edits
  * inside the same minute merge, so history stays readable.
  */
-export function recordRevision(note, { now = Date.now(), reason = 'autosave', history = loadHistory() } = {}) {
-  if (!note?.id || typeof note.text !== 'string') return { ok: false, recorded: false };
+export function recordRevision(note, { now = Date.now(), reason = 'autosave', history = revisionStore() } = {}) {
+  if (!/^note-[a-f0-9-]{36}$/.test(note?.id) || typeof note.text !== 'string' || typeof note.title !== 'string') return { ok: false, recorded: false };
+  // Preserve unrelated entries and never replace an unreadable history.
+  if (!history || history[note.id] !== undefined && !Array.isArray(history[note.id])) return { ok: false, recorded: false };
   const entry = sanitizeRevision({ ...note, at: now, reason });
-  const list = history[note.id] || [];
+  const list = cleanRevisions(history[note.id]);
   const last = list[0];
   if (last && last.text === entry.text && last.title === entry.title && last.folder === entry.folder
-    && JSON.stringify(last.tags) === JSON.stringify(entry.tags)) return { ok: true, recorded: false, history };
-  const merge = last && now - last.at < 60000 && last.reason === reason;
+    && JSON.stringify(last.tags) === JSON.stringify(entry.tags)
+    && JSON.stringify(last.sources || []) === JSON.stringify(entry.sources || [])) return { ok: true, recorded: false, history };
+  const merge = last && now >= last.at && now - last.at < 60000 && last.reason === reason && reason === 'autosave';
   const next = merge ? [entry, ...list.slice(1)] : [entry, ...list];
-  history[note.id] = next.slice(0, MAX_REVISIONS);
-  return { ok: save(HISTORY_KEY, history), recorded: true, history };
+  const changed = { ...history, [note.id]: next.slice(0, MAX_REVISIONS) };
+  const ok = save(HISTORY_KEY, changed);
+  return { ok, recorded: ok, history: ok ? changed : history };
 }
 
-export function revisionList(id, history = loadHistory()) {
-  return (history[id] || []).slice(0, MAX_REVISIONS);
+export function revisionList(id, history = revisionStore()) {
+  return /^note-[a-f0-9-]{36}$/.test(id) ? cleanRevisions(history?.[id]) : [];
 }
 
 /** Restore a revision. The current text is recorded first, so restore is undoable. */
 export function restoreRevision(note, revision, { now = Date.now() } = {}) {
   if (!note?.id || !revision) return { ok: false, error: 'That revision is not available.' };
   const recorded = recordRevision(note, { now, reason: 'before restore' });
-  return { ok: recorded.ok, note: { ...note, title: revision.title, text: revision.text,
-    folder: revision.folder, tags: [...revision.tags], updatedAt: now } };
+  return { ok: recorded.ok, note: editNote(note, { title: revision.title, text: revision.text,
+    folder: revision.folder, tags: [...revision.tags], sources: revision.sources ?? note.sources, updatedAt: now }) };
 }
 
 // ------------------------------------------------------------ note diff
@@ -350,6 +388,14 @@ export function diffLines(before, after) {
   // Simple longest common subsequence on the changed middle part.
   const a = one.slice(start, endOne + 1);
   const b = two.slice(start, endTwo + 1);
+  // Large unrelated imports must not allocate a quadratic table. Preserve
+  // both changed blocks and their common prefix and suffix verbatim.
+  if ((a.length + 1) * (b.length + 1) > 250000 || !a.length || !b.length) {
+    for (const text of a) rows.push({ type: 'remove', text });
+    for (const text of b) rows.push({ type: 'add', text });
+    for (let k = endOne + 1; k < one.length; k++) rows.push({ type: 'same', text: one[k] });
+    return rows;
+  }
   const table = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
   for (let i = a.length - 1; i >= 0; i -= 1) {
     for (let j = b.length - 1; j >= 0; j -= 1) {
@@ -381,22 +427,28 @@ export function diffSummary(rows) {
  * `baseline` is the version this editor loaded. It returns a conflict instead
  * of overwriting when another window changed the saved note first.
  */
-export function saveNoteWithHistory(note, { baseline, reason = 'autosave', now = Date.now(), force = false } = {}) {
+export function saveNoteWithHistory(note, { baseline, reason = 'autosave', now = Date.now(), force = false, requireHistory = false } = {}) {
   if (!note?.id) return { ok: false, error: 'This note has no id.' };
   const stored = loadAnswerNotes().find(item => item.id === note.id) || null;
   // `baseline` is a copy of the values this editor loaded, not the live note.
-  if (baseline && stored && (stored.text !== baseline.text || stored.title !== baseline.title)) {
-    return { ok: false, conflict: true, stored, error: 'Another window changed this note. Reload it or export your changes.' };
+  if ((!force && baseline && !sameNoteVersion(baseline, stored)) || (force && !stored)) {
+    return { ok: false, conflict: true, stored, error: stored ? 'Another tab changed this note. Compare the versions before keeping your edits.'
+      : 'Another tab removed this note. Save your edits as a new note or export them.' };
   }
-  const prior = stored || baseline;
+  const prior = stored;
   let history = { ok: true, recorded: false };
-  if (prior && (prior.text !== note.text || prior.title !== note.title || prior.folder !== note.folder
-    || JSON.stringify(prior.tags || []) !== JSON.stringify(note.tags || []))) {
+  const changed = prior && (prior.text !== note.text || prior.title !== note.title || prior.folder !== note.folder
+    || JSON.stringify(prior.tags || []) !== JSON.stringify(note.tags || [])
+    || JSON.stringify(prior.sources || []) !== JSON.stringify(note.sources || []));
+  if (changed && (force || requireHistory)) {
     history = recordRevision(prior, { now, reason });
+    if (!history.ok) return { ok: false, conflict: force, error: 'Could not save a recovery version. Export your changes or free some storage first.' };
   }
-  const saved = saveAnswerNotes([note], [], { force });
+  // Even an explicit overwrite must target the version just backed up.
+  const saved = saveAnswerNotes([force ? editNote(stored, note) : note]);
   if (!saved.ok) return { ...saved, revisionRecorded: false };
-  return { ok: true, revisionRecorded: history.recorded === true, savedAt: now };
+  if (changed && !force && !requireHistory) history = recordRevision(prior, { now, reason });
+  return { ok: true, revisionRecorded: history.recorded === true, historyFailed: !history.ok, savedAt: now };
 }
 
 // ------------------------------------------------------------- AI tools

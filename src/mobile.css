@@ -68,6 +68,11 @@ body { min-width: 0; }
 
 @media (max-width: 900px) {
   .shell.has-bottom-nav .orbit-bottom-nav { display: grid; }
+  html:not(.kb-open) body:has(.shell.has-bottom-nav) .toast {
+    bottom: calc(var(--orbit-nav-height) + var(--orbit-safe-bottom) + 10px);
+    pointer-events: none;
+  }
+  .toast button { pointer-events: auto; }
 }
 
 /* A keyboard replaces the bottom bar; the composer and the field stay visible. */
