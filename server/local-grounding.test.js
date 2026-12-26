@@ -159,3 +159,44 @@ test('short letter examples keep the intended recipient and can be overridden by
   const own = 'Write a short thank-you letter to my manager for the recommendation without a salutation.';
   assert.deepEqual(localPrompt({ question: own }), [{ role: 'user', content: own }]);
 });
+
+test('shared writing formats and tone do not import a different topic, even in a direct-model conversation', () => {
+  const history = [
+    { role: 'user', text: '/model Write a short friendly greeting to a new neighbor.' },
+    { role: 'assistant', text: 'Welcome to our neighborhood!' },
+  ];
+  for (const kind of ['lite', 'cpu', 'gpu']) {
+    for (const question of ['Write a friendly greeting to a teammate.', 'Draft a short friendly message to my teacher.']) {
+      assert.deepEqual(localPrompt({ kind, history, question }), [{ role: 'user', content: question }]);
+    }
+    for (const question of ['Write another greeting for him.', 'Make it shorter.', 'Draft a note to the neighbor.']) {
+      const messages = localPrompt({ kind, history, question });
+      assert.equal(messages.at(-2).content, history[1].text);
+      assert.equal(messages.at(-1).content, question);
+    }
+  }
+  assert.ok(history[0].text.startsWith('/model '));
+});
+
+test('Lite keeps the current interest in a short greeting and respects names, language and custom constraints', () => {
+  for (const [question, subject] of [
+    ['Write a single short greeting to a friend who likes gardens.', 'gardens'],
+    ['Draft a brief friendly greeting for someone who enjoys rock climbing.', 'rock climbing'],
+  ]) {
+    const turns = localPrompt({ kind: 'lite', question });
+    assert.ok(turns.at(-1).content.includes(subject));
+    assert.equal(requestedFormat(turns.at(-1).content).sentences, 1);
+    assert.ok(turns.slice(0, -1).every(m => !m.content.includes(subject)));
+    const privateTurns = localPrompt({ kind: 'lite', question, reference: 'An attached file' });
+    assert.ok(privateTurns.at(-1).content.includes(question));
+  }
+  for (const question of [
+    'Write a greeting to Sam who likes gardens.',
+    'Write a greeting to a friend who loves chess in French.',
+    'Write a greeting to a friend who likes music without mentioning it.',
+    'Write a greeting for someone who enjoys sports and invite them to a game.',
+    'Write a greeting for someone who enjoys art. Ask about the trip.',
+  ]) {
+    assert.deepEqual(localPrompt({ kind: 'lite', question }), [{ role: 'user', content: question }]);
+  }
+});

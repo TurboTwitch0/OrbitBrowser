@@ -9,11 +9,22 @@ const ignored = new Set('what explain help write give please would should could 
 const terms = text => new Set((text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || []).filter(word => !ignored.has(word)));
 const follows = /^(?:and |but |why[?!.]*$|how so\b|what about\b|now\b|instead\b|another\b|go on\b|continue\b|tell me more\b|more\b|simpler\b|shorter\b|expand\b|try again\b|do the same\b|(?:make|say|explain|rewrite|compare|summarize|translate) (?:it|that|them)\b)|\b(?:its|their|those|the (?:first|second|other|previous) (?:one|answer|option)|you (?:said|mentioned))\b|(?:^| )(?:it|they|that|them)(?:[?!.]|$)/i;
 
+// Sharing a format or tone alone can pull the wrong recipient and topic
+// into an otherwise independent message.
+const writingForms = new Set(('write compose draft create prepare generate suggest make give greeting greetings email ' +
+  'message text short brief single friendly warm casual formal polite letter note thank thanks invitation invite ' +
+  'paragraph poem story sentence words lines line person someone likes loves enjoys').split(' '));
+
 export function selectLocalHistory(history, question, maxPairs = 2) {
   if (!Array.isArray(history)) return [];
   const recent = [];
   const query = terms(question);
-  const reference = follows.test(question) || /\b(?:does|did|can|is|are|do) (?:it|they|that)\b/i.test(question);
+  const writing = /^(?:please )?(?:write|compose|draft|create|prepare|generate|suggest|make|give)\b/i.test(question);
+  if (writing) {
+    for (const word of query) if (writingForms.has(word)) query.delete(word);
+  }
+  const reference = follows.test(question) ||
+    (writing && /\b(?:another|same|previous|above|earlier|again|instead|that (?:message|greeting|one)|(?:for|to) (?:her|him|them))\b/i.test(question)) || /\b(?:does|did|can|is|are|do) (?:it|they|that)\b/i.test(question);
   for (let i = history.length - 1; i > 0 && recent.length < maxPairs * 2 && i >= history.length - 10; i -= 2) {
     const [ask, reply] = [history[i - 1], history[i]];
     if (ask?.role !== 'user' || reply?.role !== 'assistant') break;
@@ -59,6 +70,20 @@ function thankYouNote(text) {
       ['Write a short thank-you note to my friend for lending me a book.', 'Dear friend, thank you for lending me your book. It meant a lot to me.'],
       ['Write a short thank-you note to my aunt for visiting my family.', 'Dear Aunt, thank you for coming to see us. I loved spending time with you.'],
     ]),
+  };
+}
+
+function personalGreeting(text) {
+  // For a short, informal greeting, retain the recipient's interest and
+  // demonstrate a natural opening question. Leave named recipients, extra
+  // constraints, negation and multi-part tasks untouched.
+  const match = /^(?:please )?(?:write|compose|draft) (?:a |one )?(?:single |one[- ]sentence )?(?:brief |short )?(?:friendly |casual )?greeting (?:to|for) (?:(?:a|my) friend|someone) who (?:likes|loves|enjoys) ([\p{L}][\p{L} -]{1,46})[.!]?$/iu.exec(text);
+  if (!match || /\b(?:and|but|then|also|without|except|include|mention|instead|avoid|never|not|do|use|with|in|who|that|to|please|only|reply|asking|ask)\b/i.test(match[1])) return null;
+  const ask = topic => 'Write one sentence starting with "Hi" and asking about ' + topic + '.';
+  return {
+    content: ask(match[1].trim()),
+    examples: exampleTurns(['swimming', 'music'].map(topic =>
+      [ask(topic), 'Hi, have you been enjoying ' + topic + ' lately?'])),
   };
 }
 
@@ -225,7 +250,7 @@ export function localPrompt({ history = [], question, agent = 'general', kind = 
   const independent = (lite || kind === 'cpu') && !reference && !memory;
   const general = ['general', 'ask', 'browser'].includes(agent);
   const writing = independent && (general || ['writer', 'write'].includes(agent)) &&
-    (editExamples(text) || invitation(text, lite) || (lite && thankYouNote(text)));
+    (editExamples(text) || invitation(text, lite) || (lite && (thankYouNote(text) || personalGreeting(text))));
   const guide = writing || (independent && general && shortActions(text, lite)) ||
     (independent && (general || agent === 'study') && studyPrompt(text, lite));
   let content = guide?.content || ((lite && !reference) || (kind === 'cpu' && independent && general) ? scopedPrompt(text, lite) : text);
