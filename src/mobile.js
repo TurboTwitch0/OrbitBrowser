@@ -88,16 +88,14 @@ export function mountMobile({ app, actions }) {
   const offline = document.createElement('div');
   offline.className = 'orbit-offline-banner';
   offline.setAttribute('role', 'status');
-  offline.innerHTML = '<span>You are offline. Saved pages, notes and chats still work.</span>' +
-    '<button type="button" data-offline-retry>Try again</button>' +
+  offline.innerHTML = '<span><strong>Offline</strong> · Saved pages and local tools are available</span>' +
     '<button type="button" class="orbit-offline-dismiss" aria-label="Hide offline message" data-offline-hide>' + icon('close', 14) + '</button>';
   offline.hidden = navigator.onLine;
-  document.body.appendChild(offline);
+  document.body.prepend(offline);
 
   const syncOnline = event => { offline.hidden = event.type === 'offline' ? false : navigator.onLine; };
   window.addEventListener('online', syncOnline);
   window.addEventListener('offline', syncOnline);
-  offline.querySelector('[data-offline-retry]').addEventListener('click', () => location.reload());
   offline.querySelector('[data-offline-hide]').addEventListener('click', () => { offline.hidden = true; });
 
   // ---------- app install ----------

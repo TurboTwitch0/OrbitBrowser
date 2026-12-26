@@ -496,6 +496,9 @@ export function RemoteView({
   return <aside id="orbit-remote-view" className="orbit-remote" aria-label="Source browser">
     <header className="orbit-remote-header">
       <span className="orbit-remote-name"><Icon name="globe" /> Source browser</span>
+      {source && <a className="orbit-compact-external" href={source.href} {...external}>
+        Open externally <Icon name="diagonal" size={14} />
+      </a>}
       <div className="orbit-remote-layout" role="group" aria-label="Browser pane layout">
         {singlePane ? <button className="orbit-remote-return" type="button" onClick={onClose}>
           <Icon name="left" /> Back to workspace

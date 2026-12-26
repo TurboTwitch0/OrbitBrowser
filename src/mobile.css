@@ -89,6 +89,14 @@ html.kb-open .orbit-bottom-nav { display: none !important; }
 html.kb-open .shell.has-bottom-nav { grid-template-rows: 58px minmax(0, 1fr) 0; }
 html.kb-open .orbit-offline-banner { display: none; }
 
+/* Use the space for the address field when Canvas is already in navigation. */
+@media (max-width: 730px) {
+  html:not(.kb-open) .orbit-split:not([data-dock="true"]) .shell.has-bottom-nav .toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html:not(.kb-open) .orbit-split:not([data-dock="true"]) .shell.has-bottom-nav .canvas-button { display: none; }
+}
+
 /* Back and Forward stay reachable in the Spaces panel, so a swipe is optional. */
 .sidebar-quicknav { display: none; }
 /* The history buttons are for the phone drawer only. Above 730px the sidebar is
@@ -271,37 +279,40 @@ html.kb-open .orbit-offline-banner { display: none; }
 .orbit-context-menu button.is-danger svg { color: #ff9c8d; }
 
 /* ---------- offline banner ---------- */
+/* Keep the notice in flow so it cannot mask tabs, tools, or the chat header. */
+body:has(> .orbit-offline-banner:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  height: var(--orbit-vv-height, 100dvh);
+}
+.orbit-offline-banner:not([hidden]) ~ #orbit-root { flex: 1; min-height: 0; }
+.orbit-offline-banner:not([hidden]) ~ #orbit-root .orbit-split { height: 100%; }
 .orbit-offline-banner {
-  position: fixed;
-  z-index: 78;
-  top: calc(6px + var(--orbit-safe-top));
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: min(560px, calc(100vw - 16px));
-  padding: 8px 9px 8px 12px;
-  border: 1px solid #ffb18b5c;
-  border-radius: 12px;
-  background: #241c2df7;
+  justify-content: center;
+  gap: 12px;
+  padding: var(--orbit-safe-top) max(8px, var(--orbit-safe-right)) 0 max(12px, var(--orbit-safe-left));
+  border-bottom: 1px solid #ffb18b4a;
+  background: #241c2d;
   color: #ffe6d6;
   font-size: 12px;
-  box-shadow: 0 14px 40px #00000073;
+  line-height: 1.35;
 }
 .orbit-offline-banner[hidden] { display: none; }
-.orbit-offline-banner span { flex: 1; min-width: 0; }
-.orbit-offline-banner button {
-  min-height: 36px;
-  padding: 0 11px;
-  border: 1px solid #ffb18b66;
-  border-radius: 8px;
-  background: #ff9b7821;
-  color: #ffe6d6;
-  font-size: 12px;
+.orbit-offline-banner strong { color: #ffb48c; }
+.orbit-offline-dismiss {
+  flex: 0 0 38px;
+  display: grid;
+  place-items: center;
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
 }
-.orbit-offline-banner button[data-offline-retry] { flex: none; }
-.orbit-offline-dismiss { width: 36px; padding: 0 !important; display: grid; place-items: center; }
+.orbit-offline-dismiss:hover { background: #ff9b7821; }
+
 
 /* The install panel only appears inside Settings. */
 #settings-install .dialog-copy { margin: 0; }

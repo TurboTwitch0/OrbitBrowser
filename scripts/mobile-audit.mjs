@@ -212,7 +212,7 @@ async function audit(browser, size) {
   await page.evaluate(() => { document.documentElement.style.removeProperty('font-size'); });
 
   // Canvas.
-  await page.locator('#canvas-toggle').click();
+  await page.locator('#canvas-toggle:visible, [data-mobile="canvas"]:visible').first().click();
   await page.waitForTimeout(1200);
   record(size, 'canvas', await page.evaluate(scanPage));
 

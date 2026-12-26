@@ -553,6 +553,36 @@
 }
 
 
+/* Keep the document visible in a shallow pane. Put external navigation in
+   the header and allow secondary actions to scroll instead of wrapping. */
+.orbit-compact-external { display: none; }
+@container (max-height: 410px) {
+  .orbit-remote-mode-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding: 3px 6px;
+    scrollbar-width: thin;
+  }
+  .orbit-remote-mode-row button { flex: none; white-space: nowrap; padding-inline: 7px; font-size: 12px; }
+  .orbit-remote:has(.orbit-remote-footer) .orbit-remote-name { display: none; }
+  .orbit-remote:has(.orbit-remote-footer) .orbit-compact-external {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 36px;
+    padding: 0 4px;
+    color: #d8cbed;
+    font-size: 12px;
+    text-decoration: none;
+  }
+  .orbit-remote-footer:not(:has(button)) { display: none; }
+  .orbit-remote .orbit-remote-footer a { display: none; }
+}
+@container (max-height: 410px) and (max-width: 640px) {
+  .orbit-remote-mode-row button svg { display: none; }
+}
+
 /* Reader reading progress */
 .orbit-remote-reader { position: relative; }
 .orbit-reader-progress { position: sticky; top: 0; z-index: 2; height: 3px; margin: 0 0 calc(var(--reader-inset) + 9px); border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; pointer-events: none; }

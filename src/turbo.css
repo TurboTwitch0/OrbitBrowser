@@ -1333,3 +1333,32 @@
   .turbo-compose textarea { max-height: clamp(39px, 20cqh, 68px); font-size: 16px; }
   .turbo-caption { margin-top: 4px; }
 }
+
+/* Put settings next to the composer on a short screen. The full-width
+   model panel remains available above it, including during a download. */
+@container turbo (max-height: 320px) {
+  .turbo-bottom:has(#turbo-setup:not([hidden])) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 6px;
+  }
+  .turbo-bottom > * { grid-column: 1 / -1; }
+  #turbo-setup {
+    grid-column: 1;
+    grid-row: 4;
+    margin: 0;
+    min-height: 44px;
+    width: 44px;
+    justify-content: center;
+    padding: 4px;
+  }
+  #turbo-setup svg:first-child { width: 19px; height: 19px; }
+  #turbo-setup > :not(:first-child) { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+  #turbo-setup[aria-expanded="true"] { border-color: #ffab86; background: #452e31; }
+  #turbo-options { grid-row: 1; max-height: max(56px, 100cqh - 126px); }
+  .turbo-private-chat { grid-row: 2; }
+  #turbo-computer-action { grid-row: 3; }
+  .turbo-bottom .turbo-compose { grid-row: 4; grid-column: 2; min-width: 0; }
+  .turbo-caption { grid-row: 5; }
+}
