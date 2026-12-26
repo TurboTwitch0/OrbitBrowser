@@ -837,6 +837,9 @@ function render(resume) {
   if (resume?.canvas && resume.view && typeof resume.view === 'object') save('orbit-canvas-view-v1', resume.view);
   disposeCanvas = undefined;
   disposePage = undefined;
+  // The workspace below replaces the dialogs as well. Release the old
+  // controller so a subsequent visit mounts into the current dialog.
+  privacyCenter = undefined;
   const space = currentSpace();
   const tab = currentTab();
   const view = space.id + '/' + (canvas ? 'canvas' : tab.id);
@@ -982,7 +985,7 @@ function openPrivacyCenter() {
   }
   dialog.showModal();
   import('./privacy-center.js').then(({ mountPrivacyCenter }) => {
-    if (!dialog.open || privacyCenter) return;
+    if (!dialog.isConnected || !dialog.open || privacyCenter) return;
     privacyCenter = mountPrivacyCenter(dialog.querySelector('#privacy-center'), { notify: showToast });
     dialog.querySelector('[data-privacy-close]')?.focus({ preventScroll: true });
   }).catch(() => {
@@ -1615,6 +1618,17 @@ document.addEventListener('keydown', event => {
 
 toast.querySelector('#dismiss-toast').addEventListener('click', hideToast);
 setPrivacyNotifier(showToast);
+function requestWorkspaceReload() {
+  if (document.querySelector('.orbit-reload-data')) return;
+  const notice = document.createElement('div');
+  notice.className = 'orbit-reload-data';
+  notice.setAttribute('role', 'status');
+  notice.innerHTML = '<span>Saved data changed. Reload to use the updated records. Copy unsaved work first.</span><button type="button" class="utility-button">Reload Orbit</button>';
+  notice.querySelector('button').onclick = () => location.reload();
+  document.body.prepend(notice);
+}
+window.addEventListener('orbit:workspace-changed', requestWorkspaceReload);
+if (privacyRecovery?.recovered === false) requestWorkspaceReload();
 window.addEventListener('orbit:privacy-change', event => {
   applyPrivacyIndicator();
   if (event.detail?.external && app.querySelector('#privacy-dialog[open]')) privacyCenter?.refresh('Privacy settings changed in another window.');
@@ -1625,6 +1639,7 @@ try {
   if (privacyNotice) { sessionStorage.removeItem('orbit.privacy.notice'); showToast(privacyNotice, 'success'); }
 } catch { /* session storage is optional */ }
 if (privacyRecovery?.recovered) showToast('Orbit found an interrupted restore and put back your earlier data.', 'success');
+if (privacyRecovery?.recovered === false) showToast('Recovery is incomplete. Free storage space and reload to retry. Orbit kept the recovery copy.', 'error');
 subscribeAudio(syncFocusRadio);
 // Turbo AI creates a real, editable board. Open Canvas on that board at once.
 window.addEventListener('orbit-open-board', event => {

@@ -1,7 +1,8 @@
 import {
   DATA_GROUPS, escapePrivacy as escape, setFeature, isPrivateSession,
   setPrivateSession, endPrivateSession, needsPrivacyReload, privacyFeatures, storageReport, quotaStatus, createBackup,
-  validateBackup, restoreBackup, undoLastRestore, recoverInterruptedWrites, clearStorage,
+  validateBackup, restoreBackup, undoLastRestore, restoreStatus, clearStorage,
+  MAX_WORKSPACE_BYTES, workspaceNeedsReload,
   trashEntries, restoreClear, deleteTrashEntry, clearCaches,
 } from './privacy.js';
 import './privacy.css';
@@ -12,6 +13,11 @@ const button = (label, action, extra = '') => '<button type="button" class="pc-b
 
 export function mountPrivacyCenter(root, { notify } = {}) {
   let pending = null;
+  let selection = 0;
+  root.closest('dialog')?.addEventListener('close', () => {
+    selection++;
+    pending = null;
+  });
   let busy = false;
   let message = '';
 
@@ -19,12 +25,15 @@ export function mountPrivacyCenter(root, { notify } = {}) {
     const report = storageReport();
     const trash = trashEntries();
     const prices = new Map(report.groups.map(group => [group.id, group]));
-    const lastRestore = recoverInterruptedWrites();
+    const lastRestore = restoreStatus();
     root.innerHTML = '<div class="pc-shell">' +
       '<header class="pc-head"><div><p class="pc-eyebrow">Local data and network controls</p><h2 id="privacy-title">Privacy Center</h2>' +
       '<p class="pc-lead">Orbit keeps your workspace in this browser. You choose what stays and what may leave.</p></div>' +
       '<button type="button" class="pc-icon-button" data-privacy-close aria-label="Close Privacy Center">×</button></header>' +
-      (message ? '<p class="pc-message" role="status">' + escape(message) + '</p>' : '') +
+      (message ? '<p class="pc-message" role="status" tabindex="-1">' + escape(message) + '</p>' : '') +
+      (workspaceNeedsReload() || privacyFeatures().some(item => item.enabled && needsPrivacyReload(item.id))
+        ? '<div class="pc-actions"><span class="pc-warning">Reload to use updated data and resume saving in this tab.</span>' +
+          button('Reload now', 'data-reload', 'pc-quiet') + '</div>' : '') +
 
       '<section class="pc-section pc-private" aria-labelledby="pc-private-title">' +
       '<div class="pc-section-head"><h3 id="pc-private-title">Private session</h3><span class="pc-pill ' + (isPrivateSession() ? 'is-on' : '') + '">' +
@@ -60,23 +69,26 @@ export function mountPrivacyCenter(root, { notify } = {}) {
       }).join('') + '</div>' +
       '<div class="pc-danger-row">' + button('Clear all saved Orbit data', 'data-clear-all', 'pc-danger') +
       button('Clear cached files and models', 'data-clear-caches', 'pc-quiet') + '</div>' +
-      '<p class="pc-note">Cleared data is kept for 7 days in a private undo list on this device. Cache files hold app assets and downloaded models, not your notes.</p></section>' +
+      '<p class="pc-note">Clear keeps an undo copy for up to 7 days. Session drafts stay in this tab only. Delete an undo copy to free its storage. Cache files include the offline app and downloaded models.</p></section>' +
 
       '<section class="pc-section" aria-labelledby="pc-quota-title"><div class="pc-section-head"><h3 id="pc-quota-title">Storage space</h3></div>' +
       '<div class="pc-meter" id="pc-quota-meter" role="status"><span>Checking browser storage…</span></div>' +
       '<div class="pc-meter-bar" aria-hidden="true"><i id="pc-quota-fill"></i></div></section>' +
 
       '<section class="pc-section" aria-labelledby="pc-backup-title"><div class="pc-section-head"><h3 id="pc-backup-title">Complete workspace backup</h3></div>' +
-      '<p>The backup includes settings, tabs, notes, research, boards, highlights and study progress. It does not include cached AI models or private session data. It is not encrypted, so keep the file safe.</p>' +
+      '<p>The backup includes saved chats, notes, memory, settings, tabs, research, boards, highlights and study progress. Cached models, private activity and session drafts are excluded. This file is unencrypted. Keep it safe.</p>' +
       '<div class="pc-actions">' + button('Download backup', 'data-backup', 'pc-primary') +
       '<label class="pc-file">' + button('Choose backup file', 'data-pick-backup', 'pc-quiet') +
       '<input type="file" accept="application/json,.json" data-backup-file hidden></label></div>' +
       (isPrivateSession() ? '<p class="pc-warning">End the private session before restoring a backup. A restore writes saved data.</p>' : '') +
       (pending ? '<div class="pc-restore-preview"><strong>Ready to restore</strong><p>' + pending.count + ' items · ' + escape(pending.text) + ' · made ' +
         escape(new Date(pending.backup.createdAt).toLocaleString()) + '</p>' +
+        '<p>This will replace ' + pending.replaced + ' saved records and add ' + (pending.changed - pending.replaced) +
+          '. Records missing from the file stay as they are. Orbit reloads when the restore finishes.</p>' +
         (pending.warnings.length ? '<p class="pc-warning">' + pending.warnings.slice(0, 4).map(escape).join('<br>') + '</p>' : '') +
         '<div class="pc-actions">' + button('Restore this backup', 'data-confirm-restore', 'pc-primary') + button('Cancel', 'data-cancel-restore', 'pc-quiet') + '</div>' +
-        '<p class="pc-note">Orbit saves the current workspace first. You can undo the restore for as long as Orbit keeps the recovery record.</p></div>' : '') +
+        '<p class="pc-note">Orbit first saves the records it will change. A new restore replaces the previous undo copy. Undo protects later edits.</p></div>' : '') +
+      (lastRestore?.incomplete ? '<p class="pc-warning" role="alert">Recovery is incomplete. Free storage and reload before restoring another file.</p>' : '') +
       (lastRestore?.undoAvailable ? '<p class="pc-undo-line">Last restore can be undone. ' + button('Undo last restore', 'data-undo-restore', 'pc-link') + '</p>' : '') +
       '</section>' +
 
@@ -91,7 +103,6 @@ export function mountPrivacyCenter(root, { notify } = {}) {
       '<footer class="pc-foot"><p>Last checked ' + escape(new Date().toLocaleString()) + '. Orbit never asks for passwords, card numbers or access tokens.</p>' +
       '<button type="button" class="pc-button pc-quiet" data-reload>Reload Orbit</button></footer></div>';
 
-    root.querySelector('[data-privacy-close]')?.addEventListener('click', () => root.closest('dialog')?.close());
     updateQuota();
   }
 
@@ -113,8 +124,28 @@ export function mountPrivacyCenter(root, { notify } = {}) {
   }
 
   function refresh(messageText = '') {
-    if (messageText) message = messageText;
+    message = messageText;
     render();
+    if (messageText) root.querySelector('.pc-message')?.focus({ preventScroll: true });
+  }
+
+  function reloadWithNotice(text) {
+    try { sessionStorage.setItem(NOTICE_KEY, text); } catch { /* optional */ }
+    location.reload();
+  }
+
+  function clearSelected(keys, label) {
+    if (isPrivateSession()) return refresh('End the private session before clearing saved data.');
+    let result = clearStorage(keys, label);
+    if (!result.ok && result.canDeletePermanently) {
+      const allow = window.confirm(result.error + '\n\nDelete “' + label + '” permanently without an undo copy? Cancel to keep your data.');
+      if (!allow) return refresh(result.error);
+      result = clearStorage(keys, label, Date.now(), { permanent: true });
+    }
+    if (!result.ok) return refresh(result.error);
+    const text = result.reversible ? 'Cleared ' + label + '. Use Recently cleared to restore it.' : 'Permanently deleted ' + label + '. There is no undo copy.';
+    notify?.(text, 'success');
+    refresh(text);
   }
 
   root.addEventListener('click', async event => {
@@ -132,20 +163,13 @@ export function mountPrivacyCenter(root, { notify } = {}) {
       const group = DATA_GROUPS.find(item => item.id === target.dataset.clearGroup);
       const report = storageReport();
       const keys = report.rows.filter(row => row.group === target.dataset.clearGroup).map(row => row.key);
-      const result = clearStorage(keys, group?.label || 'Cleared data');
-      notify?.(result.ok ? (result.reversible ? 'Cleared. You can restore it from Recently cleared within 7 days.' : 'Cleared. It was too large for the undo list.')
-        : result.error, result.ok ? 'success' : 'error');
-      refresh(result.ok ? (result.reversible ? 'Cleared ' + (group?.label || 'data') + '. You can undo this below.' : 'Cleared. It was too large for the undo list.') : result.error);
-      return;
+      return clearSelected(keys, group?.label || 'Selected data');
     }
     if (target.dataset.clearAll !== undefined) {
       if (isPrivateSession()) { refresh('End the private session before clearing saved data.'); return; }
       const report = storageReport();
-      if (!window.confirm('Clear all saved Orbit data on this device? This includes notes, chats, research and settings. A copy stays in Recently cleared for 7 days.')) return;
-      const result = clearStorage(report.keys, 'All Orbit data');
-      notify?.(result.ok ? 'All saved Orbit data was cleared. Undo is available for 7 days.' : result.error, result.ok ? 'success' : 'error');
-      refresh(result.ok ? 'All saved Orbit data was cleared. Use Recently cleared to undo.' : result.error);
-      return;
+      if (!window.confirm('Clear saved Orbit data on this device, including notes, chats, research and settings? Privacy choices, existing recovery copies and cached files stay.')) return;
+      return clearSelected(report.keys, 'All saved Orbit data');
     }
     if (target.dataset.clearCaches !== undefined) {
       if (!window.confirm('Clear cached app files and downloaded AI models? Your notes and chats stay.')) return;
@@ -158,6 +182,8 @@ export function mountPrivacyCenter(root, { notify } = {}) {
     }
     if (target.dataset.backup !== undefined) {
       const backup = createBackup();
+      if (!backup.count) return refresh('No workspace records are saved in this browser yet.');
+      const check = validateBackup(backup.json);
       const blob = new Blob([backup.json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -167,7 +193,8 @@ export function mountPrivacyCenter(root, { notify } = {}) {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      refresh('Backup downloaded: ' + backup.count + ' items, ' + backup.text + '.');
+      refresh(check.ok ? 'Requested download of ' + backup.count + ' records (' + backup.text + ').' :
+        'Downloaded a recovery copy. Automatic restore is unavailable for this file. ' + check.error);
       return;
     }
     if (target.dataset.pickBackup !== undefined) {
@@ -177,30 +204,30 @@ export function mountPrivacyCenter(root, { notify } = {}) {
     if (target.dataset.confirmRestore !== undefined) {
       if (isPrivateSession() || !pending) { refresh('End the private session before restoring.'); return; }
       busy = true;
-      const result = restoreBackup(pending.backup);
+      const result = restoreBackup(pending.backup, new Date(), pending.revision);
       busy = false;
       if (!result.ok) { pending = null; refresh(result.error); return; }
-      try { sessionStorage.setItem(NOTICE_KEY, 'Workspace restored from backup. Use Privacy Center to undo if needed.'); } catch { /* optional */ }
-      location.reload();
+      if (result.unchanged) { pending = null; return refresh('This backup already matches your saved data.'); }
+      reloadWithNotice('Workspace restored from backup. Use Privacy Center to undo if needed.');
       return;
     }
     if (target.dataset.cancelRestore !== undefined) { pending = null; refresh('Restore cancelled.'); return; }
     if (target.dataset.undoRestore !== undefined) {
       const result = undoLastRestore();
-      notify?.(result.ok ? 'The previous workspace data was put back.' : result.error, result.ok ? 'success' : 'error');
-      refresh(result.ok ? 'Last restore undone.' : result.error);
+      if (result.ok) reloadWithNotice('The previous workspace data was put back.');
+      else refresh(result.error);
       return;
     }
     if (target.dataset.restoreClear) {
       if (isPrivateSession()) { refresh('End the private session before restoring data.'); return; }
       const result = restoreClear(target.dataset.restoreClear);
-      notify?.(result.ok ? 'Restored ' + result.restored + ' saved items.' : result.error, result.ok ? 'success' : 'error');
-      refresh(result.ok ? 'Saved items restored.' : result.error);
+      refresh(result.ok ? ('Restored ' + result.restored + ' saved records. ' + result.error).trim() : result.error);
       return;
     }
     if (target.dataset.deleteTrash) {
-      deleteTrashEntry(target.dataset.deleteTrash);
-      refresh('The undo copy was deleted.');
+      if (isPrivateSession()) return refresh('End the private session before deleting recovery copies.');
+      if (!window.confirm('Permanently delete this undo copy? The current workspace stays as it is.')) return;
+      refresh(deleteTrashEntry(target.dataset.deleteTrash) ? 'The undo copy was deleted.' : 'Orbit could not delete this recovery copy.');
       return;
     }
     if (target.dataset.reload !== undefined) { location.reload(); return; }
@@ -222,14 +249,19 @@ export function mountPrivacyCenter(root, { notify } = {}) {
     const file = event.target.closest('[data-backup-file]');
     if (file?.files?.[0]) {
       const selected = file.files[0];
+      const token = ++selection;
       file.value = '';
-      if (selected.size > 8 * 1024 * 1024) { refresh('Keep the backup file under 8 MB.'); return; }
+      pending = null;
+      refresh('Checking the selected file…');
+      if (selected.size > MAX_WORKSPACE_BYTES) { refresh('Keep the backup file under 32 MiB.'); return; }
       let text;
-      try { text = await selected.text(); } catch { refresh('That file could not be read.'); return; }
+      try { text = await selected.text(); } catch { if (token === selection) refresh('That file could not be read.'); return; }
+      if (selection !== token || !root.isConnected) return;
       const checked = validateBackup(text);
       if (!checked.ok) { pending = null; refresh(checked.error); return; }
       pending = checked;
       refresh('Backup checked. Review the details, then restore.');
+      root.querySelector('[data-confirm-restore]')?.focus();
     }
   });
 

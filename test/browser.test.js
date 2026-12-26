@@ -3911,3 +3911,107 @@ test('disabled drafts do not replace an earlier draft or reappear after another 
   await query.waitFor();
   assert.equal(await query.inputValue(), 'Finish the budget tomorrow');
 });
+
+async function openPrivacyCenter(page) {
+  await page.locator('#settings-toggle').click();
+  await page.locator('#open-privacy-center').click();
+  await page.locator('#privacy-dialog .pc-shell').waitFor();
+  return page.locator('#privacy-dialog');
+}
+
+test('the Privacy Center downloads, validates, restores and undoes a real workspace backup', async t => {
+  const { page, enter } = await launch(t);
+  await enter('#hero-search-input', 'Photosynthesis');
+  await page.locator('.orbit-agent-turn .or-answer-actions').first().waitFor();
+  await page.getByRole('button', { name: 'Workspaces', exact: true }).click();
+  await page.getByRole('button', { name: 'Close browser', exact: true }).click();
+  await page.locator('#settings-toggle').click();
+  await page.locator('#settings-name').fill('Original name');
+  await page.locator('#settings-form .primary-button').click();
+  let dialog = await openPrivacyCenter(page);
+  const [file] = await Promise.all([page.waitForEvent('download'), dialog.locator('[data-backup]').click()]);
+  const buffer = await readFile(await file.path());
+  const value = JSON.parse(buffer.toString());
+  assert.equal(JSON.parse(value.keys['orbit.settings']).name, 'Original name');
+  assert.match(value.keys['orbit.agent-workspace.v1'], /Photosynthesis/);
+  assert.equal(value.keys['orbit.privacy.v1'], undefined);
+  assert.doesNotMatch(await dialog.innerText(), /automatic restore is unavailable/i);
+  await dialog.locator('[data-privacy-close]').click();
+  await page.locator('#settings-toggle').click();
+  await page.locator('#settings-name').fill('Newer name');
+  await page.locator('#settings-form .primary-button').click();
+  dialog = await openPrivacyCenter(page);
+  await dialog.locator('[data-backup-file]').setInputFiles({ name: 'workspace.json', mimeType: 'application/json', buffer });
+  await dialog.locator('[data-confirm-restore]').waitFor();
+  await dialog.locator('[data-backup-file]').setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('not JSON') });
+  await dialog.locator('[data-confirm-restore]').waitFor({ state: 'detached' });
+  assert.match(await dialog.locator('.pc-message').innerText(), /not valid JSON/);
+  await dialog.locator('[data-backup-file]').setInputFiles({ name: 'workspace.json', mimeType: 'application/json', buffer });
+  await Promise.all([page.waitForEvent('load'), dialog.locator('[data-confirm-restore]').click()]);
+  const name = () => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.settings')).name);
+  assert.equal(await name(), 'Original name');
+  dialog = await openPrivacyCenter(page);
+  await Promise.all([page.waitForEvent('load'), dialog.locator('[data-undo-restore]').click()]);
+  assert.equal(await name(), 'Newer name');
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.backup-journal.v1')), null);
+});
+
+test('a real quota failure in the Privacy Center keeps original notes when permanent deletion is declined', async t => {
+  const { page } = await launch(t, '/', { init: () => {
+    localStorage.setItem('orbit.pages', JSON.stringify({ journalBody: 'Saved until storage returns. '.repeat(1800) }));
+  } });
+  const dialog = await openPrivacyCenter(page);
+  const original = await page.evaluate(() => {
+    const original = localStorage.getItem('orbit.pages');
+    let i = 0;
+    for (const amount of [1024 * 128, 16384, 1024, 100]) {
+      for (; i < 1000; i++) {
+        try { localStorage.setItem('test.quota.' + i, 'x'.repeat(amount)); }
+        catch (error) { if (error.name !== 'QuotaExceededError') throw error; break; }
+      }
+    }
+    if (!i || i === 1000) throw new Error('Could not reproduce a real storage limit');
+    return original;
+  });
+  const notes = dialog.locator('[data-clear-group=notes]');
+  let warning = '';
+  page.once('dialog', async prompt => { warning = prompt.message(); await prompt.dismiss(); });
+  await notes.click();
+  assert.match(warning, /permanent/i);
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.pages')), original);
+  assert.match(await dialog.locator('.pc-message').innerText(), /nothing was removed/i);
+  await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('test.quota.')).forEach(key => localStorage.removeItem(key)));
+  await notes.click();
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.pages')), null);
+  await dialog.locator('[data-restore-clear]').click();
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.pages')), original);
+  await dialog.locator('[data-privacy-close]').click();
+  await page.locator('.orbit-reload-data').waitFor();
+  await page.locator('.orbit-reload-data button').click();
+  await page.locator('.orbit-reload-data').waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.pages')), original);
+});
+
+test('a cross-window clear is not reversed by a stale writer and undo restores the original record', async t => {
+  const { page } = await launch(t, '/', { init: () => {
+    localStorage.setItem('orbit.pages', '{"journalBody":"A real journal kept in this workspace"}');
+  } });
+  const other = await page.context().newPage();
+  await other.goto(origin);
+  await other.locator('.shell').waitFor();
+  const before = await other.evaluate(() => localStorage.getItem('orbit.pages'));
+  const dialog = await openPrivacyCenter(page);
+  await dialog.locator('[data-clear-group=notes]').click();
+  await other.locator('.orbit-reload-data').waitFor();
+  const saveStale = () => other.evaluate(() => localStorage.setItem('orbit.pages', '{"journalBody":"older content"}'));
+  assert.equal(await saveStale(), false);
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.pages')), null);
+  await dialog.locator('[data-restore-clear]').click();
+  assert.equal(await saveStale(), false);
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.pages')), before);
+  await other.reload();
+  await other.locator('.shell').waitFor();
+  assert.equal(await other.evaluate(() => localStorage.getItem('orbit.pages')), before);
+  await other.evaluate(() => localStorage.setItem('orbit.pages', '{"journalBody":"a new edit"}'));
+  assert.match(await page.evaluate(() => localStorage.getItem('orbit.pages')), /a new edit/);
+});

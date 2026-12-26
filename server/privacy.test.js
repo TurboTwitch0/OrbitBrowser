@@ -317,3 +317,176 @@ test('updating one preference merges newer choices from another tab and keeps un
   assert.equal(stored.features.future, false);
   assert.equal(stored.future, 'kept');
 });
+
+function failWrites(t, shouldFail) {
+  const target = localStorage.data;
+  const original = target.set;
+  target.set = function(key, value) {
+    if (shouldFail(key, value)) throw new DOMException('Full', 'QuotaExceededError');
+    return original.call(this, key, value);
+  };
+  const reset = () => { delete target.set; };
+  t.after(reset);
+  return reset;
+}
+
+test('a clear never discards data if the recovery copy cannot be written', t => {
+  useStorage();
+  localStorage.setItem('orbit.pages', '{"journalBody":"My only journal"}');
+  failWrites(t, key => key === TRASH_KEY);
+  const result = clearStorage(['orbit.pages'], 'Notes');
+  assert.equal(result.ok, false);
+  assert.equal(result.reversible, false);
+  assert.match(result.error, /undo|recovery|space/i);
+  assert.equal(localStorage.getItem('orbit.pages'), '{"journalBody":"My only journal"}');
+  assert.deepEqual(trashEntries(), []);
+});
+
+test('a failed undo keeps the only copy and can resume after freeing space', t => {
+  useStorage();
+  localStorage.setItem('orbit.pages', '{"journalBody":"Keep this"}');
+  const entry = clearStorage(['orbit.pages']).entry;
+  const reset = failWrites(t, key => key === 'orbit.pages');
+  const first = restoreClear(entry.id);
+  assert.equal(first.ok, false);
+  assert.equal(first.kept, true);
+  assert.match(first.error, /space|storage/i);
+  assert.equal(trashEntries().length, 1);
+  reset();
+  assert.equal(restoreClear(entry.id).ok, true);
+  assert.equal(localStorage.getItem('orbit.pages'), '{"journalBody":"Keep this"}');
+});
+
+test('session-only drafts never enter a durable trash entry or workspace backup', () => {
+  useStorage();
+  sessionStorage.setItem('orbit.turbo.drafts.v1', '{"thread":"unsent private message"}');
+  localStorage.setItem('orbit.agent-workspace.v1', '{"turns":[]}');
+  const result = clearStorage(['orbit.agent-workspace.v1', 'orbit.turbo.drafts.v1']);
+  assert.ok(result.ok && result.reversible);
+  assert.equal(sessionStorage.getItem('orbit.turbo.drafts.v1'), null);
+  assert.doesNotMatch(localStorage.getItem(TRASH_KEY) || '', /unsent private message/);
+  assert.doesNotMatch(createBackup().json, /unsent private message/);
+  assert.equal(restoreClear(result.entry.id).restored, 2);
+  assert.equal(sessionStorage.getItem('orbit.turbo.drafts.v1'), '{"thread":"unsent private message"}');
+});
+
+test('private mode cannot use the recovery APIs to bypass blocked deletes or writes', () => {
+  useStorage();
+  localStorage.setItem('orbit.settings', '{"name":"old"}');
+  const backup = createBackup();
+  localStorage.setItem('orbit.settings', '{"name":"new"}');
+  localStorage.setItem('orbit.pages', '{}');
+  const undo = clearStorage(['orbit.pages']).entry;
+  setPrivateSession(true);
+  assert.equal(clearStorage(['orbit.settings']).ok, false);
+  assert.equal(restoreClear(undo.id).ok, false);
+  assert.equal(restoreBackup(backup).ok, false);
+  assert.equal(undoLastRestore().ok, false);
+  assert.equal(localStorage.getItem('orbit.settings'), '{"name":"new"}');
+  assert.equal(localStorage.getItem('orbit.pages'), null);
+});
+
+test('validated imports reject dangerous structure, unreadable notes, unsafe links and bogus chats before writing', () => {
+  useStorage();
+  for (const [key, raw] of [
+    ['orbit.answer-notes.v1', 'not json'], ['orbit.answer-notes.v1', '{}'],
+    ['orbit.answer-notes.v1', '[{"id":"bad","text":5}]'],
+    ['orbit.links', '[{"id":"link-1","spaceId":"home","title":"Unsafe","url":"javascript:alert(1)"}]'],
+    ['orbit.pages', '{"__proto__":{"x":1}}'],
+    ['orbit.agent-workspace.v1', '{"turns":{"oops":1}}'],
+    ['orbit.turbo.conversations.v1', '{"threads":[{"messages":43}]}'],
+    ['orbit.navigation', '{"visits":123}'],
+    ['orbit.study-progress.v1', JSON.stringify({ subjects: Array(80).fill('[').reduce(inner => [inner], 1) })],
+  ]) {
+    localStorage.setItem(key, raw);
+    const backup = createBackup().json;
+    localStorage.removeItem(key);
+    assert.equal(validateBackup(backup).ok, false, key + ' ' + raw.slice(0, 80));
+    assert.equal(restoreBackup(backup).ok, false);
+    assert.equal(localStorage.getItem(key), null);
+  }
+});
+
+test('restore replaces matching records only and undo cannot overwrite edits made afterward', () => {
+  useStorage();
+  localStorage.setItem('orbit.pages', '{"journalBody":"imported"}');
+  const backup = createBackup();
+  localStorage.setItem('orbit.pages', '{"journalBody":"previous"}');
+  localStorage.setItem('orbit.settings', '{"name":"unrelated"}');
+  const result = restoreBackup(backup);
+  assert.equal(result.ok, true);
+  assert.equal(localStorage.getItem('orbit.settings'), '{"name":"unrelated"}');
+  localStorage.setItem('orbit.pages', '{"journalBody":"a new edit"}');
+  assert.equal(undoLastRestore().ok, false);
+  assert.equal(localStorage.getItem('orbit.pages'), '{"journalBody":"a new edit"}');
+  assert.ok(localStorage.getItem(JOURNAL_KEY));
+});
+
+test('a failed final journal write rolls back instead of reporting success for a temporary change', t => {
+  useStorage();
+  localStorage.setItem('orbit.pages', '{"journalBody":"imported"}');
+  const backup = createBackup();
+  localStorage.setItem('orbit.pages', '{"journalBody":"before"}');
+  failWrites(t, (key, raw) => key === JOURNAL_KEY && JSON.parse(raw).stage === 'done');
+  assert.equal(restoreBackup(backup).ok, false);
+  assert.equal(localStorage.getItem('orbit.pages'), '{"journalBody":"before"}');
+  assert.equal(localStorage.getItem(JOURNAL_KEY), null);
+});
+
+test('a failed rollback keeps the recovery record and resumes on the next load', t => {
+  useStorage();
+  localStorage.setItem('orbit.pages', '{"journalBody":"imported"}');
+  localStorage.setItem('orbit.settings', '{"name":"new"}');
+  const backup = createBackup();
+  localStorage.setItem('orbit.pages', '{"journalBody":"previous"}');
+  localStorage.setItem('orbit.settings', '{"name":"old"}');
+  const reset = failWrites(t, (key, raw) => key === 'orbit.settings' || key === 'orbit.pages' && raw.includes('previous'));
+  const result = restoreBackup(backup);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /recover|retry/i);
+  assert.equal(JSON.parse(localStorage.getItem(JOURNAL_KEY)).stage, 'restoring');
+  assert.equal(recoverInterruptedWrites().recovered, false);
+  assert.ok(localStorage.getItem(JOURNAL_KEY));
+  reset();
+  assert.equal(recoverInterruptedWrites().recovered, true);
+  assert.equal(localStorage.getItem('orbit.pages'), '{"journalBody":"previous"}');
+  assert.equal(localStorage.getItem('orbit.settings'), '{"name":"old"}');
+});
+
+test('a recovery record cannot write unrelated application keys or disable privacy', () => {
+  useStorage();
+  const prefs = localStorage.getItem(PRIVACY_KEY);
+  localStorage.setItem(JOURNAL_KEY, JSON.stringify({ version: 1, stage: 'restoring',
+    previous: { external: 'bad', [PRIVACY_KEY]: 'changed', 'orbit.settings': '{"name":"Ada"}' } }));
+  recoverInterruptedWrites();
+  assert.equal(localStorage.getItem('external'), null);
+  assert.equal(localStorage.getItem(PRIVACY_KEY), prefs);
+});
+
+test('a stale backup preview cannot overwrite an edit made in another window', () => {
+  useStorage();
+  localStorage.setItem('orbit.pages', '{"journalBody":"imported"}');
+  const backup = createBackup();
+  localStorage.setItem('orbit.pages', '{"journalBody":"before the preview"}');
+  const preview = validateBackup(backup.json);
+  assert.equal(preview.replaced, 1);
+  localStorage.setItem('orbit.pages', '{"journalBody":"after the preview"}');
+  assert.equal(restoreBackup(preview.backup, new Date(), preview.revision).ok, false);
+  assert.equal(localStorage.getItem('orbit.pages'), '{"journalBody":"after the preview"}');
+  assert.equal(localStorage.getItem(JOURNAL_KEY), null);
+});
+
+test('a large note collection round trips without an arbitrary 2 MiB limit or permanent deletion', () => {
+  useStorage();
+  const notes = Array.from({ length: 25 }, (_, i) => ({ id: 'note-' + i.toString(16).padStart(36, '0'),
+    title: 'Chapter ' + i, text: 'Saved ideas and details. '.repeat(3800), spaceId: 'home' }));
+  const raw = JSON.stringify(notes);
+  localStorage.setItem('orbit.answer-notes.v1', raw);
+  const backup = createBackup();
+  assert.ok(backup.bytes > 2 * 1024 * 1024);
+  assert.equal(validateBackup(backup.json).ok, true);
+  const cleared = clearStorage(['orbit.answer-notes.v1']);
+  assert.ok(cleared.ok && cleared.reversible);
+  assert.equal(restoreClear(cleared.entry.id).restored, 1);
+  assert.equal(localStorage.getItem('orbit.answer-notes.v1'), raw);
+});

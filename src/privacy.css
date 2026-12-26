@@ -65,9 +65,14 @@
 .pc-foot p { margin: 0; color: var(--muted, #b1adc0); font-size: 11px; max-width: 60ch; }
 .pc-shell input, .pc-shell select, .pc-shell textarea { font-size: 13px; }
 
-html[data-private-session] body { display: flex; flex-direction: column; height: var(--orbit-vv-height, 100dvh); }
-html[data-private-session] #orbit-root { flex: 1; min-height: 0; }
-html[data-private-session] .orbit-split { height: 100%; }
+html[data-private-session] body, body:has(> .orbit-reload-data) { display: flex; flex-direction: column; height: var(--orbit-vv-height, 100dvh); }
+html[data-private-session] #orbit-root, .orbit-reload-data ~ #orbit-root { flex: 1; min-height: 0; }
+html[data-private-session] .orbit-split, .orbit-reload-data ~ #orbit-root .orbit-split { height: 100%; }
+.orbit-reload-data {
+  display: flex; align-items: center; justify-content: center; gap: 12px; padding: 4px 12px;
+  color: #ffddcb; background: #29202d; border-bottom: 1px solid #ffa67050; font-size: 12px; line-height: 1.4;
+}
+.orbit-reload-data button { flex: none; min-height: 38px; }
 #orbit-private-badge {
   order: -1; display: flex; align-items: center; justify-content: center; gap: 10px;
   padding: max(3px, var(--orbit-safe-top, 0px)) 12px 3px;

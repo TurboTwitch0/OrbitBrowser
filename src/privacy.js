@@ -1,6 +1,7 @@
 // Central privacy policy for Orbit. One registry answers four questions:
 // what is stored, which feature owns it, may it be written now, and may it
 // leave in a backup. Existing local data is never deleted by a migration.
+import { validBackupValue } from './backup-validation.js';
 
 export const PRIVACY_KEY = 'orbit.privacy.v1';
 export const PRIVATE_KEY = 'orbit.private-session.v1';
@@ -10,9 +11,11 @@ export const BACKUP_FORMAT = 'orbit-workspace-backup';
 export const BACKUP_VERSION = 1;
 const TRASH_TTL = 7 * 24 * 60 * 60 * 1000;
 const MAX_TRASH_ENTRIES = 8;
-const MAX_BACKUP_CHARS = 8 * 1024 * 1024;
-const MAX_KEY_CHARS = 2 * 1024 * 1024;
-const EXCLUDED_BACKUP = new Set([TRASH_KEY, JOURNAL_KEY, PRIVACY_KEY, PRIVATE_KEY]);
+// A JSON-escaped backup can be larger than the browser's stored strings.
+export const MAX_WORKSPACE_BYTES = 32 * 1024 * 1024;
+const MAX_ITEM_BYTES = 16 * 1024 * 1024;
+const REVISION_KEY = 'orbit.workspace-changes.v1';
+const EXCLUDED_BACKUP = new Set([TRASH_KEY, JOURNAL_KEY, PRIVACY_KEY, PRIVATE_KEY, REVISION_KEY, 'orbit.privacy.notice']);
 
 export const FEATURES = Object.freeze([
   { id: 'history', label: 'Browsing history', detail: 'Tabs, page history, the last open tab and where you left off.' },
@@ -101,6 +104,10 @@ let privateMode = false;
 let featureRecord;
 let listening = false;
 const paused = new Set();
+const staleKeys = new Set();
+const recoveryBlocks = new Set();
+let revisions;
+let revisionRaw;
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -112,7 +119,7 @@ function rawSet(storage, key, value) {
     const set = originalSet.get(storage);
     if (set) set.call(storage, key, value);
     else storage.setItem(key, value);
-    return true;
+    return storage.getItem(key) === String(value);
   } catch { return false; }
 }
 
@@ -122,7 +129,7 @@ function rawRemove(storage, key) {
     const remove = originalRemove.get(storage);
     if (remove) remove.call(storage, key);
     else storage.removeItem(key);
-    return true;
+    return storage.getItem(key) == null;
   } catch { return false; }
 }
 
@@ -136,6 +143,14 @@ function parse(value, fallback) {
 
 export function isOrbitKey(key) {
   return typeof key === 'string' && /^orbit[-.]/.test(key);
+}
+
+function dataKey(key) {
+  return isOrbitKey(key) && !EXCLUDED_BACKUP.has(key) && /^orbit[-.][\w.-]{1,160}$/.test(key);
+}
+
+function backupKey(key) {
+  return dataKey(key) && BY_KEY.get(key)?.storage !== 'session';
 }
 
 export function featureFor(key) {
@@ -211,9 +226,43 @@ export function endPrivateSession() {
 
 export const needsPrivacyReload = feature => paused.has(feature);
 
+// A tab can flush an old snapshot on blur before receiving a storage event.
+// Invalidate only the keys actually replaced or cleared, and check the
+// durable revision again just before a write. No workspace text goes here.
+function syncRevisions() {
+  if (!listening) return;
+  const raw = readRaw(LOCAL(), REVISION_KEY);
+  if (raw === revisionRaw) return;
+  const current = parse(raw, {});
+  const next = current && typeof current === 'object' && !Array.isArray(current) ? current : {};
+  const previous = revisions;
+  revisionRaw = raw;
+  revisions = next;
+  if (!previous) return;
+  const changed = Object.keys(next).filter(key => dataKey(key) && previous[key] !== next[key]);
+  if (!changed.length) return;
+  for (const key of changed) staleKeys.add(key);
+  dispatch('orbit:workspace-changed', { keys: changed });
+}
+
+function invalidate(keys) {
+  if (!listening || !keys.length) return true;
+  syncRevisions();
+  const next = { ...revisions };
+  const revision = globalThis.crypto?.randomUUID?.() || String(Date.now());
+  for (const key of keys) if (backupKey(key)) next[key] = revision;
+  if (!rawSet(LOCAL(), REVISION_KEY, JSON.stringify(next))) return false;
+  syncRevisions();
+  return true;
+}
+
+export const workspaceNeedsReload = () => staleKeys.size > 0 || recoveryBlocks.size > 0;
+
 // A disabled feature can retain activity in memory. Do not replay those
 // changes if this or another window subsequently turns saving back on.
 export function canPersist(key) {
+  syncRevisions();
+  if (staleKeys.has(key) || recoveryBlocks.has(key)) return false;
   syncFeatures();
   const owner = featureFor(key);
   if (key === 'orbit.turbo.drafts.v1' && (features.chats === false || paused.has('chats'))) {
@@ -309,7 +358,9 @@ export function initPrivacy({ notify } = {}) {
   reloadPrivacy();
   if (!listening && globalThis.addEventListener) {
     listening = true;
+    syncRevisions();
     globalThis.addEventListener('storage', event => {
+      if (event.key === REVISION_KEY || event.key === null) syncRevisions();
       if (event.key !== PRIVACY_KEY && event.key !== null) return;
       syncFeatures();
       dispatch('orbit:privacy-change', { external: true });
@@ -385,7 +436,7 @@ export function storageReport() {
     for (let index = 0; index < (local?.length || 0); index++) {
       const key = local.key(index);
       if (!key || seen.has(key) || !isOrbitKey(key)) continue;
-      if ([TRASH_KEY, JOURNAL_KEY].includes(key)) continue;
+      if (!backupKey(key)) continue;
       const value = readRaw(local, key);
       const size = storageBytes(value);
       total += size;
@@ -415,84 +466,151 @@ export async function quotaStatus() {
 
 // --------------------------------------------------------------------- trash
 
-function readTrash() {
-  const value = parse(readRaw(LOCAL(), TRASH_KEY), null);
-  if (!value || !Array.isArray(value.entries)) return { version: 1, entries: [] };
-  return { version: 1, entries: value.entries.filter(entry => entry && typeof entry.id === 'string' && entry.keys && typeof entry.keys === 'object') };
+function readTrash(storage = LOCAL()) {
+  const value = parse(readRaw(storage, TRASH_KEY), null);
+  if (!value || !Array.isArray(value.entries)) return [];
+  return value.entries.filter(entry => typeof entry?.id === 'string' && typeof entry.label === 'string' &&
+    entry.keys && typeof entry.keys === 'object' && !Array.isArray(entry.keys));
 }
 
-function writeTrash(trash) {
-  return rawSet(LOCAL(), TRASH_KEY, JSON.stringify(trash));
+function writeTrash(storage, entries) {
+  return entries.length ? rawSet(storage, TRASH_KEY, JSON.stringify({ version: 1, entries })) : rawRemove(storage, TRASH_KEY);
 }
+
+const trashStores = () => [LOCAL(), SESSION()].filter(Boolean);
+const currentEntry = (entry, now) => Number.isFinite(entry.expires) && entry.expires > now;
 
 export function purgeExpiredTrash(now = Date.now()) {
-  const trash = readTrash();
-  const kept = trash.entries.filter(entry => !entry.expires || entry.expires > now).slice(0, MAX_TRASH_ENTRIES);
-  if (kept.length !== trash.entries.length) writeTrash({ version: 1, entries: kept });
-  return trash.entries.length - kept.length;
+  let purged = 0;
+  for (const store of trashStores()) {
+    const entries = readTrash(store);
+    const kept = entries.filter(entry => currentEntry(entry, now));
+    if (kept.length !== entries.length && writeTrash(store, kept)) purged += entries.length - kept.length;
+  }
+  return purged;
 }
 
-// Clear selected keys and keep one reversible copy. Never overwrite a newer
-// value when the user restores an older clear.
-export function clearStorage(keys, label = 'Cleared data', now = Date.now()) {
-  const local = LOCAL();
-  const wanted = [...new Set((Array.isArray(keys) ? keys : []).filter(key => BY_KEY.has(key) || isOrbitKey(key)))]
-    .filter(key => ![PRIVACY_KEY, TRASH_KEY, JOURNAL_KEY].includes(key));
-  const saved = {};
-  let removed = 0;
+const privateError = { ok: false, error: 'End the private session before changing saved data.' };
+const noUndo = () => ({ ok: false, reversible: false, canDeletePermanently: true,
+  error: 'Nothing was removed. Orbit needs space for the undo copy. Download a backup or remove old undo copies first.' });
+
+// Write and verify the recovery copies before modifying any original. Drafts
+// from sessionStorage must never be promoted to a durable localStorage copy.
+export function clearStorage(keys, label = 'Cleared data', now = Date.now(), { permanent = false } = {}) {
+  if (privateMode) return privateError;
+  const wanted = [...new Set((Array.isArray(keys) ? keys : []).filter(dataKey))];
+  const id = 'trash-' + (globalThis.crypto?.randomUUID?.() ?? now + '-' + Math.random().toString(36).slice(2));
+  const meta = { id, label: String(label).slice(0, 140), at: now, expires: now + TRASH_TTL };
+  const items = [];
+  const groups = new Map();
   for (const key of wanted) {
-    const entry = BY_KEY.get(key);
-    const storage = entry?.storage === 'session' ? SESSION() : local;
-    const value = readRaw(storage, key);
+    const session = BY_KEY.get(key)?.storage === 'session';
+    const store = session ? SESSION() : LOCAL();
+    const value = readRaw(store, key);
     if (value == null) continue;
-    saved[key] = { value, storage: entry?.storage === 'session' ? 'session' : 'local' };
-    if (rawRemove(storage, key)) removed++;
+    items.push({ store, key, value });
+    if (!groups.has(store)) groups.set(store, { ...meta, keys: {} });
+    groups.get(store).keys[key] = { value, storage: session ? 'session' : 'local' };
   }
-  if (!removed) return { ok: false, error: 'There is no saved data in this group.' };
-  const trash = readTrash();
-  const entry = { id: 'trash-' + (globalThis.crypto?.randomUUID?.() ?? now + '-' + Math.random().toString(36).slice(2)),
-    label: String(label).slice(0, 140), at: now, expires: now + TRASH_TTL, keys: saved };
-  // An undo copy must not fill the quota it is meant to protect. Large clears
-  // stay permanent, and the caller says so.
-  if (storageBytes(JSON.stringify(entry)) > 1_500_000) {
-    dispatch('orbit:privacy-change', { cleared: null });
-    return { ok: true, entry: null, removed, reversible: false, error: '' };
+  if (!items.length) return { ok: false, error: 'There is no saved data in this group.' };
+  const prior = new Map();
+  function undoStaging() {
+    for (const [store, entries] of prior) writeTrash(store, entries);
   }
-  writeTrash({ version: 1, entries: [entry, ...trash.entries].slice(0, MAX_TRASH_ENTRIES) });
-  dispatch('orbit:privacy-change', { cleared: entry.id });
-  return { ok: true, entry, removed, reversible: true };
+  if (!permanent) {
+    for (const [store, entry] of groups) {
+      const existing = readTrash(store).filter(item => currentEntry(item, now));
+      if (existing.length >= MAX_TRASH_ENTRIES || !writeTrash(store, [entry, ...existing])) {
+        undoStaging();
+        return noUndo();
+      }
+      prior.set(store, existing);
+    }
+  }
+  const changed = items.map(item => item.key);
+  if (items.some(item => readRaw(item.store, item.key) !== item.value)) {
+    undoStaging();
+    return { ok: false, error: 'A different window changed these items. Review the latest data and try again.' };
+  }
+  const notified = invalidate(changed);
+  if (!notified && !permanent) {
+    undoStaging();
+    return noUndo();
+  }
+  const removed = [];
+  for (const { store, key, value } of items) {
+    if (readRaw(store, key) !== value || !rawRemove(store, key)) {
+      // Preserve the undo copy as a last resort if rolling back also fails.
+      const ok = removed.map(item => rawSet(item.store, item.key, item.value)).every(Boolean);
+      if (ok) undoStaging();
+      return { ok: false, error: ok ? 'Could not clear these items. The originals were kept.' :
+        'The clear did not finish. Check Recently cleared before making more changes.' };
+    }
+    removed.push({ store, key, value });
+  }
+  // Deleting permanently might have been necessary because even a small
+  // revision could not fit until space was freed.
+  if (!notified) invalidate(changed);
+  const entry = permanent ? null : { ...meta, keys: Object.assign({}, ...[...groups.values()].map(group => group.keys)) };
+  dispatch('orbit:privacy-change', { cleared: entry?.id || null });
+  return { ok: true, entry, removed: removed.length, reversible: !permanent };
 }
 
 export function trashEntries(now = Date.now()) {
-  return readTrash().entries.filter(entry => !entry.expires || entry.expires > now).map(entry => ({
-    ...entry,
-    count: Object.keys(entry.keys).length,
-    text: 'Removed ' + new Date(entry.at).toLocaleString(),
+  const unique = new Map();
+  for (const store of trashStores()) for (const entry of readTrash(store)) {
+    if (!currentEntry(entry, now)) continue;
+    const prior = unique.get(entry.id);
+    unique.set(entry.id, { ...entry, keys: { ...prior?.keys, ...entry.keys } });
+  }
+  return [...unique.values()].sort((a, b) => b.at - a.at).map(entry => ({
+    ...entry, count: Object.keys(entry.keys).length, text: 'Removed ' + new Date(entry.at).toLocaleString(),
   }));
 }
 
-export function restoreClear(id) {
-  const trash = readTrash();
-  const entry = trash.entries.find(item => item.id === id);
+export function restoreClear(id, now = Date.now()) {
+  if (privateMode) return privateError;
+  const entry = trashEntries(now).find(item => item.id === id);
   if (!entry) return { ok: false, error: 'That undo copy has expired.' };
-  let restored = 0;
-  let skipped = 0;
-  for (const [key, saved] of Object.entries(entry.keys)) {
-    const storage = saved.storage === 'session' ? SESSION() : LOCAL();
-    if (readRaw(storage, key) != null) { skipped++; continue; }
-    if (rawSet(storage, key, saved.value)) restored++;
+  const candidates = Object.entries(entry.keys);
+  if (!candidates.length || !candidates.every(([key, saved]) => dataKey(key) && typeof saved?.value === 'string' &&
+    (BY_KEY.get(key)?.storage || 'local') === saved.storage)) {
+    return { ok: false, error: 'The undo copy is incomplete. No data was changed.' };
   }
-  // Keep the undo copy while any newer value blocked a restore. A later clear
-  // can still use it, and the user does not lose data by pressing Restore once.
-  if (!skipped) writeTrash({ version: 1, entries: trash.entries.filter(item => item.id !== id) });
-  dispatch('orbit:privacy-change', { restored: id });
-  return { ok: restored > 0, restored, skipped, kept: skipped > 0,
-    error: restored ? '' : 'Newer data was not overwritten. The undo copy is still here.' };
+  let restored = 0;
+  let failed = 0;
+  let skipped = 0;
+  const missing = candidates.filter(([key, saved]) => readRaw(saved.storage === 'session' ? SESSION() : LOCAL(), key) == null);
+  if (missing.length && !invalidate(missing.map(([key]) => key))) {
+    return { ok: false, kept: true, error: 'Free storage space before restoring. The undo copy is still here.' };
+  }
+  for (const [key, saved] of candidates) {
+    const store = saved.storage === 'session' ? SESSION() : LOCAL();
+    const current = readRaw(store, key);
+    if (current === saved.value) continue;
+    if (current != null) { skipped++; continue; }
+    if (rawSet(store, key, saved.value)) restored++;
+    else failed++;
+  }
+  const kept = Boolean(skipped || failed || !deleteTrashEntry(id));
+  if (restored) dispatch('orbit:privacy-change', { restored: id });
+  return { ok: restored > 0 || !failed && !skipped, restored, skipped, failed, kept,
+    error: failed ? 'Free storage space to finish restoring. The undo copy is still here.'
+      : skipped ? 'Newer data was not overwritten. The undo copy is still here.' : '' };
 }
 
 export function deleteTrashEntry(id) {
-  const trash = readTrash();
-  return writeTrash({ version: 1, entries: trash.entries.filter(item => item.id !== id) });
+  if (privateMode) return false;
+  let found = false;
+  let ok = true;
+  for (const store of trashStores()) {
+    const entries = readTrash(store);
+    const next = entries.filter(item => item.id !== id);
+    if (entries.length === next.length) continue;
+    found = true;
+    if (!writeTrash(store, next)) ok = false;
+  }
+  return found && ok;
 }
 
 export async function clearCaches() {
@@ -523,7 +641,7 @@ function backupKeys() {
   try {
     for (let index = 0; index < (local?.length || 0); index++) {
       const key = local.key(index);
-      if (key && isOrbitKey(key) && !EXCLUDED_BACKUP.has(key)) keys.push(key);
+      if (backupKey(key)) keys.push(key);
     }
   } catch { /* storage can be unavailable */ }
   return keys.sort();
@@ -549,7 +667,7 @@ function valueSize(value) { return storageBytes(value); }
 export function validateBackup(input) {
   let data = input;
   if (typeof input === 'string') {
-    if (storageBytes(input) > MAX_BACKUP_CHARS) return { ok: false, error: 'This backup is larger than 8 MB.' };
+    if (storageBytes(input) > MAX_WORKSPACE_BYTES) return { ok: false, error: 'This backup is larger than 32 MiB.' };
     try { data = JSON.parse(input); } catch { return { ok: false, error: 'This file is not valid JSON.' }; }
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, error: 'This is not an Orbit backup file.' };
@@ -570,72 +688,133 @@ export function validateBackup(input) {
   const warnings = [];
   const safe = {};
   for (const key of keys) {
-    if (!isOrbitKey(key) || EXCLUDED_BACKUP.has(key)) { warnings.push('Skipped an unknown item: ' + key.slice(0, 80)); continue; }
+    if (!backupKey(key)) { warnings.push('Skipped a protected or unrelated item named ' + key.slice(0, 80)); continue; }
     const value = data.keys[key];
     if (typeof value !== 'string') return { ok: false, error: 'The backup contains a value that is not text.' };
     const size = valueSize(value);
-    if (size > MAX_KEY_CHARS) return { ok: false, error: 'One backup item is larger than 2 MB: ' + key.slice(0, 80) };
+    if (size > MAX_ITEM_BYTES) return { ok: false, error: 'One backup item exceeds 16 MiB (' + key.slice(0, 80) + ').' };
     total += size;
-    if (total > MAX_BACKUP_CHARS) return { ok: false, error: 'The backup is larger than 8 MB.' };
-    if (value.length <= 512 && !['orbit.research.style'].includes(key)) {
-      try { JSON.parse(value); } catch { warnings.push('Text item kept as plain text: ' + key.slice(0, 80)); }
-    }
+    if (total > MAX_WORKSPACE_BYTES) return { ok: false, error: 'This backup is larger than 32 MiB.' };
+    const entry = BY_KEY.get(key);
+    if (entry && !validBackupValue(key, value)) return { ok: false, error: 'The backup contains invalid data for “' + entry.label + '”. No changes were made.' };
+    if (!entry) warnings.push('Includes an unrecognized Orbit record named ' + key);
     safe[key] = value;
   }
   if (!Object.keys(safe).length) return { ok: false, error: 'The backup has no usable Orbit data.' };
-  return { ok: true, backup: { ...data, keys: safe }, warnings, count: Object.keys(safe).length, total, text: formatBytes(total) };
+  const current = Object.fromEntries(Object.keys(safe).map(key => [key, readRaw(LOCAL(), key)]));
+  const changed = Object.keys(safe).filter(key => current[key] !== safe[key]);
+  const replaced = changed.filter(key => current[key] != null);
+  return { ok: true, backup: { ...data, keys: safe, checksum: checksum(safe) }, warnings, count: Object.keys(safe).length,
+    revision: checksum(current), changed: changed.length, replaced: replaced.length, total, text: formatBytes(total) };
+}
+
+function recoveryRecord() {
+  const value = parse(readRaw(LOCAL(), JOURNAL_KEY), null);
+  if (value?.version !== 1 || !['restoring', 'done'].includes(value.stage) || !value.previous ||
+    typeof value.previous !== 'object' || Array.isArray(value.previous)) return null;
+  const items = Object.entries(value.previous);
+  if (items.length > 300 || items.some(([key, raw]) => !backupKey(key) || raw !== null && typeof raw !== 'string')) return null;
+  return value;
+}
+
+export function restoreStatus() {
+  const journal = recoveryRecord();
+  if (!journal) return null;
+  return { undoAvailable: journal.stage === 'done', incomplete: journal.stage === 'restoring',
+    at: journal.restoredAt || journal.at, count: Object.keys(journal.previous).length };
 }
 
 function restorePrevious(previous) {
-  for (const [key, value] of Object.entries(previous)) {
-    if (value == null) rawRemove(LOCAL(), key);
-    else rawSet(LOCAL(), key, value);
+  const local = LOCAL();
+  // Release space taken by newly added keys first. Continue after a failed
+  // write so that a retry only needs the remaining records.
+  const changes = Object.entries(previous).map(([key, value]) => ({ key, value, current: readRaw(local, key) }))
+    .filter(entry => entry.current !== entry.value)
+    .sort((a, b) => (a.value?.length || 0) - (a.current?.length || 0) - (b.value?.length || 0) + (b.current?.length || 0));
+  let complete = true;
+  for (const { key, current, value } of changes) {
+    if (readRaw(local, key) !== current || !(value === null ? rawRemove(local, key) : rawSet(local, key, value))) complete = false;
   }
+  return complete;
 }
 
-export function restoreBackup(input, now = new Date()) {
+function recordDigest(key, raw) {
+  return checksum({ [key]: raw });
+}
+
+function canRollBack(journal) {
+  if (!journal.installed) return true; // Earlier versions only recorded the previous values.
+  return Object.entries(journal.previous).every(([key, value]) => {
+    const current = readRaw(LOCAL(), key);
+    return current === value || recordDigest(key, current) === journal.installed[key];
+  });
+}
+
+export function restoreBackup(input, now = new Date(), expectedRevision) {
+  if (privateMode) return privateError;
   const checked = validateBackup(input);
   if (!checked.ok) return checked;
+  if (expectedRevision && expectedRevision !== checked.revision) {
+    return { ok: false, error: 'Saved data changed after the preview. Select the backup again to review what will be replaced.' };
+  }
+  if (restoreStatus()?.incomplete) return { ok: false, error: 'Finish recovering the interrupted restore before starting another one.' };
   const backup = checked.backup;
-  const currentKeys = backupKeys();
   const previous = {};
-  for (const key of currentKeys) previous[key] = readRaw(LOCAL(), key);
-  for (const key of Object.keys(backup.keys)) if (!(key in previous)) previous[key] = null;
-  const journal = { version: 1, stage: 'restoring', at: now.toISOString(), checksum: backup.checksum, previous };
-  if (!rawSet(LOCAL(), JOURNAL_KEY, JSON.stringify(journal))) return { ok: false, error: 'Orbit could not write its recovery record. Storage may be full.' };
+  const installed = {};
+  const local = LOCAL();
+  for (const [key, value] of Object.entries(backup.keys)) {
+    const current = readRaw(local, key);
+    if (value === current) continue;
+    previous[key] = current;
+    installed[key] = recordDigest(key, value);
+  }
+  const keys = Object.keys(previous);
+  if (!keys.length) return { ok: true, unchanged: true, count: 0, warnings: checked.warnings, text: checked.text };
+  const priorJournal = readRaw(local, JOURNAL_KEY);
+  const journal = { version: 1, stage: 'restoring', at: now.toISOString(), checksum: backup.checksum, previous, installed };
+  if (!rawSet(local, JOURNAL_KEY, JSON.stringify(journal))) return { ok: false, error: 'Orbit could not write its recovery record. Storage may be full.' };
   try {
-    for (const key of currentKeys) if (!(key in backup.keys)) rawRemove(LOCAL(), key);
-    for (const [key, value] of Object.entries(backup.keys)) {
-      if (!rawSet(LOCAL(), key, value)) throw new Error('write-failed');
+    if (!invalidate(keys)) throw new Error('revision-failed');
+    for (const key of keys) {
+      if (readRaw(local, key) !== previous[key] || !rawSet(local, key, backup.keys[key])) throw new Error('write-failed');
     }
-    rawSet(LOCAL(), JOURNAL_KEY, JSON.stringify({ ...journal, stage: 'done', restoredAt: now.toISOString() }));
+    if (!rawSet(local, JOURNAL_KEY, JSON.stringify({ ...journal, stage: 'done', restoredAt: now.toISOString() }))) throw new Error('journal-failed');
     dispatch('orbit:privacy-change', { restoredBackup: true });
-    return { ok: true, count: checked.count, warnings: checked.warnings, text: checked.text };
+    return { ok: true, count: keys.length, warnings: checked.warnings, text: checked.text };
   } catch {
-    restorePrevious(previous);
-    rawRemove(LOCAL(), JOURNAL_KEY);
-    return { ok: false, error: 'The restore did not finish. Orbit put back the earlier data. Free some space and try again.' };
+    const restored = canRollBack(journal) && restorePrevious(previous);
+    if (restored) {
+      if (priorJournal === null) rawRemove(local, JOURNAL_KEY);
+      else rawSet(local, JOURNAL_KEY, priorJournal);
+    }
+    return { ok: false, error: restored
+      ? 'The restore did not finish. Orbit put back the earlier data. Free some space and try again.'
+      : 'The restore did not finish. Orbit kept the recovery record. Free some storage and reload to retry recovery.' };
   }
 }
 
 export function recoverInterruptedWrites() {
-  const journal = parse(readRaw(LOCAL(), JOURNAL_KEY), null);
-  if (!journal || !journal.stage) return null;
-  if (journal.stage === 'restoring') {
-    restorePrevious(journal.previous || {});
-    rawRemove(LOCAL(), JOURNAL_KEY);
-    return { recovered: true, count: Object.keys(journal.previous || {}).length, at: journal.at };
+  const journal = recoveryRecord();
+  if (!journal || journal.stage !== 'restoring') return restoreStatus();
+  const recovered = canRollBack(journal) && restorePrevious(journal.previous) && rawRemove(LOCAL(), JOURNAL_KEY);
+  for (const key of Object.keys(journal.previous)) {
+    if (recovered) recoveryBlocks.delete(key);
+    else recoveryBlocks.add(key);
   }
-  return { undoAvailable: true, at: journal.restoredAt || journal.at, count: Object.keys(journal.previous || {}).length };
+  return { recovered, count: Object.keys(journal.previous).length, at: journal.at };
 }
 
 export function undoLastRestore() {
-  const journal = parse(readRaw(LOCAL(), JOURNAL_KEY), null);
-  if (!journal || journal.stage !== 'done') return { ok: false, error: 'There is no restore to undo.' };
-  restorePrevious(journal.previous || {});
-  rawRemove(LOCAL(), JOURNAL_KEY);
+  if (privateMode) return privateError;
+  const journal = recoveryRecord();
+  if (journal?.stage !== 'done') return { ok: false, error: 'There is no restore to undo.' };
+  if (!canRollBack(journal)) return { ok: false, error: 'Some restored data has changed. Undo would replace newer work, so no changes were made.' };
+  const keys = Object.keys(journal.previous);
+  if (!invalidate(keys) || !restorePrevious(journal.previous) || !rawRemove(LOCAL(), JOURNAL_KEY)) {
+    return { ok: false, error: 'The undo did not finish. Free some storage and try again. The recovery record was kept.' };
+  }
   dispatch('orbit:privacy-change', { undoneRestore: true });
-  return { ok: true, count: Object.keys(journal.previous || {}).length };
+  return { ok: true, count: keys.length };
 }
 
 // ----------------------------------------------------------------- indicator
