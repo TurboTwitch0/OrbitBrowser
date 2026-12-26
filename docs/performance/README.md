@@ -1,5 +1,7 @@
 # Orbit performance audit — 2026-12-21
 
+See the [December 26 release measurements](2026-12-26.md) for comparisons with the recovered branch, mobile startup, live checks, offline reloads and model timings.
+
 This audit measured the built site before and after the changes. Every number
 below comes from a local production build and local Chromium 159. Tests, build
 and scripts are in this repository. The machine is a shared cloud VM, so small

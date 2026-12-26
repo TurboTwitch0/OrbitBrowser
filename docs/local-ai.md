@@ -63,3 +63,20 @@ The model choice uses `orbit.turbo.model.v1`. Length and creativity use `orbit.l
 On December 26, 2026 the same eight prompts were run in isolated Chromium 159 profiles. The [recovered build](../evals/local-ai-before.json) at `259ea13` returned the instruction “1–3 short sentences” repeatedly at Precise decoding and scored 0/8. Removing unrelated history, simplifying instructions and fixing list handling raised this to 7/8. A polite rewrite still came back as a general offer to help. With two small editing examples the [updated run](../evals/local-ai.json) scored 8/8. Each reply has a generation record. On the release build, the cold download and initialization took 31.385 seconds. First tokens took 448–1,264 ms with post-first-token throughput of 10.8–19.3 tokens per second. In a separate run, stopping a live Lite response restored the draft in 211 ms. Timing depends on the device and network.
 
 This is a small development set, used for tuning as well as checks. It does not establish a general accuracy rate. Some answers still include unnecessary text, and the evaporation example is imprecise about how liquid turns into vapor. Keep the local model away from high-stakes decisions and check important facts against reliable sources.
+
+## Live upgrade and independent spot checks
+
+On 26 December 2026, one isolated Chromium profile installed Lite from production `0df4262`. It generated offline, then upgraded to `9e908ce` with fresh model downloads blocked. **Load saved model** fetched only the updated JavaScript worker. It reused the five saved Lite files, the WebAssembly binary and its matching module. After disconnecting and reloading, it generated a 125-token reply in the existing chat. A new profile on the release also passed the interrupted transfer, selective repair, offline generation in both chats and removal checks. Stopping a live reply restored the draft in 312 ms. These were separate from Standard.
+
+The [six additional prompts and replies](../evals/production-offline-samples.json) use normal routing. Each prompt starts a new chat. Copies of the test profile started fully disconnected, first on the old site, then on the new site with Balanced and Precise settings. Worker messages confirmed six generated replies on the previous version and five in each new run. The fourth prompt in each new run used a local writing tool. The test verified its displayed text and exclusion from ordinary chat history. The first attempt to read that response from history could not find it. The check was repeated on the visible chat.
+
+| Request | What happened on the new site |
+| --- | --- |
+| What a thermometer measures | Both settings answered “temperature” in one sentence. |
+| Explain condensation | Both described vapor becoming liquid but incorrectly attributed this to evaporation. |
+| Two ways to waste less food | Both drifted into packaging and other waste. Balanced gave five items and Precise gave ten. |
+| Make “Close the window” polite | The private writing tool returned “Could you please close the window?” without a model request. |
+| Saturday book-club invitation | The reply omitted Saturday and the club and added an unrequested genre. |
+| Metal spoon in hot tea | Neither reply explained conduction. Both contradicted themselves. |
+
+These misses are important even though the original eight checks passed. The small model still needs verification for science, exact constraints and faithful rewriting. Selecting Precise alone did not solve these examples.
