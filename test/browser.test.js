@@ -591,6 +591,8 @@ test('Turbo AI announces a finished reply and its chat is a keyboard region', as
   assert.match(spoken, /^Answer ready\. Many tasks work on this device/);
   assert.doesNotMatch(spoken, /[*#|_`~]/, 'the announcement must not read Markdown punctuation');
   assert.equal(await reply.getByRole('heading', { name: 'What Orbit can do' }).count(), 1);
+  await enter('#turbo-input', 'What is 17 × 3?');
+  await live.filter({ hasText: /Result: 51.*17 times 3/ }).waitFor({ state: 'attached' });
 });
 
 test('the start page loads the AI chunk only after the visitor shows interest', async t => {

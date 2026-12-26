@@ -26,6 +26,17 @@ test('only genuinely complete answers go into recall and qualify for success spe
   }
 });
 
+test('calculator speech preserves operators without reading Markdown or rewriting dates', () => {
+  const say = text => replyAnnouncement({ text });
+  assert.match(say('Calculator\n\n24\n2 * 3 * 4'), /24\. Expression: 2 times 3 times 4/);
+  assert.match(say('## Calculator\n\n5\n\n(12 + 8) / 4'), /open parenthesis 12 plus 8 close parenthesis divided by 4/);
+  assert.match(say('Result: 51\nExpression: 17 * 3\n\nCalculated on this device.'), /17 times 3/);
+  assert.match(say('Calculator\n\n-3\n6 - 9'), /minus 3\. Expression: 6 minus 9/);
+  assert.match(say('Calculator\n\n1\n5% of 20'), /5 percent of 20/);
+  assert.match(say('Calculator\n\n1\n10%3'), /10 remainder after division by 3/);
+  assert.equal(say('**Meeting**\n2026-12-26\n* 2 **books**'), 'Answer ready. Meeting 2026-12-26 2 books');
+});
+
 test('the router preserves safe provider outcomes and does not echo transport details', async () => {
   for (const [error, code] of [
     [{ status: 429 }, 'rate-limit'], [{ status: 403 }, 'restricted'], [{ code: 'offline' }, 'offline'],
