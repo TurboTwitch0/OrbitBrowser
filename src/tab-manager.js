@@ -1,4 +1,4 @@
-import { currentSource, sourceEntry } from './browser-tabs.js';
+import { MAX_TABS, currentSource, sourceHistory } from './browser-tabs.js';
 import { fold } from './match.js';
 
 // Orbit tab manager engine. Every value here comes from the real tabs or the
@@ -67,14 +67,12 @@ function tabText(tab) {
 
 /** Best topic for one tab. Returns a topic def or a host fallback. */
 export function topicFor(tab) {
-  const text = tabText(tab);
+  const tokens = new Set(fold(tabText(tab)).match(/[\p{L}\p{N}]+/gu) || []);
   let best = null;
   for (const topic of TOPIC_DEFS) {
     let score = 0;
     for (const word of topic.words) {
-      if (word.length <= 3) {
-        if (new RegExp(`(?:^|[^a-z])${word}(?:[^a-z]|$)`).test(text)) score += 2;
-      } else if (text.includes(word)) score += 2;
+      if (tokens.has(word)) score += 2;
     }
     if (score && (!best || score > best.score)) best = { topic, score };
   }
@@ -86,7 +84,7 @@ export function topicFor(tab) {
       return { id: 'topic:' + key, key, name: topic.name, color: topic.color, kind: 'topic', hostHint: true, score: 1 };
     }
   }
-  const label = host || 'Other';
+  const label = host.length > 85 ? host.slice(0, 72) + '-' + hash(host) : host || 'Other';
   return { id: 'host:' + label, key: label, name: label, color: GROUP_COLORS[hash(label) % GROUP_COLORS.length], kind: 'host', score: 0 };
 }
 
@@ -98,12 +96,13 @@ function hash(value) {
 
 /** Resolve the visible group for a tab. A user-assigned group wins. */
 export function groupOfTab(tab, groupDefs = {}) {
-  if (tab.group && groupDefs[tab.group]) {
+  if (tab.group && Object.hasOwn(groupDefs, tab.group)) {
     const saved = groupDefs[tab.group];
     return { id: tab.group, name: saved.name, color: saved.color, kind: saved.kind || 'custom' };
   }
   const topic = topicFor(tab);
-  return { id: topic.id, name: topic.name, color: topic.color, kind: topic.kind };
+  const definition = groupDefs[topic.id] || topic;
+  return { id: topic.id, name: definition.name, color: definition.color, kind: topic.kind };
 }
 
 /** Group tabs by topic or by their assigned group. Pure; safe for 1000+ tabs. */
@@ -131,7 +130,7 @@ export function planOrganize(tabs, groupDefs = {}) {
   const groups = { ...groupDefs };
   const assignments = {};
   for (const tab of tabs) {
-    if (tab.group && groups[tab.group]) continue;
+    if (tab.group && Object.hasOwn(groups, tab.group)) continue;
     const topic = topicFor(tab);
     if (!groups[topic.id]) groups[topic.id] = { name: topic.name, color: topic.color, kind: topic.kind };
     assignments[tab.id] = topic.id;
@@ -143,49 +142,47 @@ export function planOrganize(tabs, groupDefs = {}) {
 
 // ------------------------------------------------------------- duplicates
 
-const TRACKING = /^(?:utm_[a-z]+|fbclid|gclid|mc_cid|mc_eid|igshid|ref|ref_src)$/i;
+const TRACKING = /^(?:utm_[a-z_]+|fbclid|gclid|mc_cid|mc_eid|igshid)$/i;
 
-/** Canonical URL for duplicate checks: no hash, no tracking, no trailing slash. */
+// This key only suggests addresses for manual review. Keep query order,
+// encoding, referral codes, path slashes and hash-based application routes.
 export function normalizeUrl(value) {
   let url;
-  try { url = new URL(String(value || '')); } catch { return String(value || '').trim().toLowerCase(); }
-  const params = [...url.searchParams].filter(([key]) => !TRACKING.test(key)).sort(([a], [b]) => a.localeCompare(b));
-  const search = params.length ? '?' + new URLSearchParams(params).toString() : '';
-  const host = url.hostname.replace(/^www\./i, '').toLowerCase();
-  const path = url.pathname.replace(/\/+$/, '') || '/';
-  return host + path + search;
+  try { url = new URL(value); } catch { return ''; }
+  const params = url.search.slice(1).split('&').filter(part => !TRACKING.test(part.split('=', 1)[0]));
+  return url.origin + url.pathname + (params.join('&') ? '?' + params.join('&') : '') + url.hash;
 }
 
-/** Exact duplicates (same canonical URL) and likely duplicates (same title, same site). */
-export function findDuplicates(tabs) {
-  const exact = new Map();
-  for (const tab of tabs) {
-    const url = tabUrlOf(tab);
-    if (!url) continue;
-    const key = normalizeUrl(url);
-    if (!exact.has(key)) exact.set(key, []);
-    exact.get(key).push(tab);
-  }
+// Exact means the same resolved URL in the same space. A similar title or
+// tracking-only difference may have distinct state and is never bulk-closed.
+export function findDuplicates(tabs, activeId) {
   const list = [];
-  const used = new Set();
-  for (const [key, group] of exact) {
-    if (group.length < 2) continue;
-    group.forEach(tab => used.add(tab.id));
-    list.push({ key, kind: 'exact', url: key, keep: group[0].id, duplicateIds: group.slice(1).map(tab => tab.id), tabIds: group.map(tab => tab.id) });
+  const compared = new Set();
+  function collect(kind, keyFor) {
+    const matches = new Map();
+    for (const tab of tabs) {
+      if (compared.has(tab.id)) continue;
+      const match = keyFor(tab);
+      if (!match) continue;
+      const key = [kind, tab.spaceId, match].join('|');
+      if (!matches.has(key)) matches.set(key, []);
+      matches.get(key).push(tab);
+    }
+    for (const [key, group] of matches) {
+      if (group.length < 2) continue;
+      group.forEach(tab => compared.add(tab.id));
+      const keep = group.find(tab => tab.id === activeId) || group.find(tab => tab.pinned) || group[0];
+      const extras = group.filter(tab => tab !== keep && !tab.pinned && tab.id !== activeId);
+      list.push({ key, kind, url: tabUrlOf(keep), keep: keep.id,
+        duplicateIds: extras.map(tab => tab.id), tabIds: group.map(tab => tab.id) });
+    }
   }
-  const titles = new Map();
-  for (const tab of tabs) {
-    if (used.has(tab.id)) continue;
-    const title = fold(tabTitle(tab)).replace(/\s*[-–—|·]\s*[^-–—|·]{1,30}$/, '').trim();
-    if (title.length < 6) continue;
-    const key = hostOf(tabUrlOf(tab)) + '|' + title;
-    if (!titles.has(key)) titles.set(key, []);
-    titles.get(key).push(tab);
-  }
-  for (const [key, group] of titles) {
-    if (group.length < 2) continue;
-    list.push({ key, kind: 'likely', url: tabUrlOf(group[1]), keep: group[0].id, duplicateIds: group.slice(1).map(tab => tab.id), tabIds: group.map(tab => tab.id) });
-  }
+  collect('exact', tabUrlOf);
+  collect('likely', tab => normalizeUrl(tabUrlOf(tab)));
+  collect('likely', tab => {
+    const title = fold(tabTitle(tab));
+    return title.length >= 6 && title !== hostOf(tabUrlOf(tab)) ? hostOf(tabUrlOf(tab)) + '|' + title : '';
+  });
   return list;
 }
 
@@ -271,21 +268,21 @@ export function resumeTab(tabs, id) {
 export function cleanupPlan(tabs, { now = Date.now(), staleDays = 7, pageBytesById = {}, activeId = '' } = {}) {
   const currentId = activeId || tabs.find(tab => tab.active)?.id;
   const out = [];
-  const duplicates = findDuplicates(tabs);
-  const exact = duplicates.filter(item => item.kind === 'exact');
+  const duplicates = findDuplicates(tabs, currentId);
+  const exact = duplicates.filter(item => item.kind === 'exact' && item.duplicateIds.length);
   const likely = duplicates.filter(item => item.kind === 'likely');
   if (exact.length) {
     const count = exact.reduce((sum, item) => sum + item.duplicateIds.length, 0);
     out.push({ id: 'close-exact-duplicates', kind: 'duplicates', destructive: true, tabIds: exact.flatMap(item => item.duplicateIds),
       title: `Close ${count} exact duplicate ${count === 1 ? 'tab' : 'tabs'}`,
-      detail: 'Keep the first copy of each address and close the others. Closed tabs stay in Recently closed.' });
+      detail: 'Keep the active tab, all pinned copies and at least one tab for each address in each space.' });
   }
   if (likely.length) {
-    out.push({ id: 'review-likely-duplicates', kind: 'review', destructive: false, tabIds: likely.flatMap(item => item.duplicateIds),
-      title: `Review ${likely.length} ${likely.length === 1 ? 'pair' : 'pairs'} with the same title and site`,
+    out.push({ id: 'review-likely-duplicates', kind: 'review', destructive: false, tabIds: likely.flatMap(item => item.tabIds),
+      title: `Review ${likely.length} ${likely.length === 1 ? 'pair' : 'pairs'} with similar addresses or titles`,
       detail: 'These pages may have different paths. Open them before you close one.' });
   }
-  const stale = tabs.filter(tab => !tab.pinned && Number.isFinite(tab.usedAt) && now - tab.usedAt > staleDays * 86400000);
+  const stale = tabs.filter(tab => tab.id !== currentId && !tab.pinned && Number.isFinite(tab.usedAt) && now - tab.usedAt > staleDays * 86400000);
   if (stale.length) {
     out.push({ id: 'close-stale', kind: 'stale', destructive: true, tabIds: stale.map(tab => tab.id),
       title: `Close ${stale.length} ${stale.length === 1 ? 'tab' : 'tabs'} not opened in ${staleDays} days`,
@@ -297,78 +294,70 @@ export function cleanupPlan(tabs, { now = Date.now(), staleDays = 7, pageBytesBy
       title: `Group ${ungrouped.length} tabs by topic`,
       detail: 'Adds a topic group to each tab. You can rename groups, change colors and undo.' });
   }
-  const groups = groupTabs(tabs);
-  const big = groups.filter(group => group.tabs.length >= 6);
-  if (big.length) {
-    out.push({ id: 'suspend-big-groups', kind: 'suspend', destructive: false,
-      tabIds: big.flatMap(group => group.tabs).map(tab => tab.id),
-      title: `Suspend tabs in ${big.length === 1 ? 'the large group ' + big[0].name : big.length + ' large groups'}`,
-      detail: 'Suspended tabs stay in the tab strip and reload when you select them.' });
-  }
-  const loadedInactive = tabs.filter(tab => !tab.suspended && !tab.pinned && tab.id !== currentId);
-  const stringBytes = Object.values(pageBytesById).reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0);
-  if (tabs.length >= 12 || stringBytes > 200000) {
+  const loadedInactive = tabs.filter(tab => !tab.suspended && !tab.pinned && tab.id !== currentId && pageBytesById[tab.id] > 0);
+  if (loadedInactive.length) {
+    const bytes = loadedInactive.reduce((sum, tab) => sum + pageBytesById[tab.id], 0);
     out.push({ id: 'suspend-inactive', kind: 'suspend', destructive: false, tabIds: loadedInactive.map(tab => tab.id),
-      title: `Suspend ${loadedInactive.length} inactive loaded ${loadedInactive.length === 1 ? 'tab' : 'tabs'}`,
-      detail: 'Keeps pinned tabs and the active tab loaded. This can free memory but Orbit cannot measure the exact saving.' });
+      title: `Release Reader text in ${loadedInactive.length} inactive ${loadedInactive.length === 1 ? 'tab' : 'tabs'}`,
+      detail: `These tabs hold ${formatBytes(bytes)} of text. Their addresses stay open. Reader may need the network to reload.` });
   }
   return out;
 }
 
 // ---------------------------------------------------------------- sessions
 
-const cleanText = value => String(value ?? '').replace(/\s+/g, ' ').trim();
+const cleanText = value => (typeof value === 'string' ? value : '').replace(/\s+/g, ' ').trim();
 
-export function snapshotTabs(tabs, limit = 200) {
+export function snapshotTabs(tabs, limit = MAX_TABS) {
   const out = [];
   for (const tab of Array.isArray(tabs) ? tabs : []) {
-    if (!Array.isArray(tab?.entries)) continue;
-    const entries = tab.entries.map(sourceEntry).filter(Boolean).slice(-24);
-    if (!entries.length) continue;
-    out.push({
-      spaceId: ['home', 'study', 'workshop', 'research'].includes(tab.spaceId) ? tab.spaceId : 'home',
-      pinned: tab.pinned === true, group: typeof tab.group === 'string' ? tab.group.slice(0, 80) : '',
-      index: Math.min(entries.length - 1, Math.max(0, Number.isInteger(tab.index) ? tab.index : entries.length - 1)),
-      entries,
-    });
     if (out.length >= limit) break;
+    const history = sourceHistory(tab);
+    if (history) out.push(history);
   }
   return out;
 }
 
 export function newId(prefix = '') {
-  return prefix + (globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+  return prefix + crypto.randomUUID();
 }
 
-export function createSession({ name, tabs, groups = {}, now = Date.now(), spaceId } = {}) {
-  const snapshot = snapshotTabs(tabs);
-  const label = cleanText(name).slice(0, 80) || 'Session ' + new Date(now).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  return { id: newId('session-'), name: label, createdAt: now, spaceId: ['home', 'study', 'workshop', 'research'].includes(spaceId) ? spaceId : '',
-    groups: snapshotGroups(tabs, groups), tabs: snapshot };
-}
-
-function snapshotGroups(tabs, groups) {
-  const used = {};
-  for (const tab of tabs || []) if (tab?.group && groups?.[tab.group]) used[tab.group] = { ...groups[tab.group] };
-  return used;
-}
-
-/** Turn a saved session back into dock tabs. Unknown or unsafe URLs are skipped. */
-export function restoreSessionTabs(session, { limit = 20 } = {}) {
-  const tabs = [];
-  let skipped = 0;
-  for (const saved of Array.isArray(session?.tabs) ? session.tabs : []) {
-    const entries = (Array.isArray(saved?.entries) ? saved.entries : []).map(sourceEntry).filter(Boolean).slice(-24);
-    if (!entries.length) { skipped++; continue; }
-    if (tabs.length >= limit) { skipped++; continue; }
-    tabs.push({
-      id: newId(), spaceId: ['home', 'study', 'workshop', 'research'].includes(saved.spaceId) ? saved.spaceId : 'home',
-      pinned: saved.pinned === true, group: typeof saved.group === 'string' ? saved.group.slice(0, 80) : '',
-      entries, index: Math.min(entries.length - 1, Math.max(0, Number.isInteger(saved.index) ? saved.index : entries.length - 1)),
-      suspended: false,
-    });
+function savedGroups(raw) {
+  const groups = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return groups;
+  for (const [key, value] of Object.entries(raw)) {
+    if (!/^[a-z0-9._:-]{1,90}$/i.test(key) || Object.hasOwn(Object.prototype, key) || key === 'prototype' || !value || typeof value !== 'object') continue;
+    const name = cleanText(value.name).slice(0, 60);
+    const color = typeof value.color === 'string' && /^#[0-9a-f]{6}$/i.test(value.color) ? value.color : GROUP_COLORS[hash(key) % GROUP_COLORS.length];
+    groups[key] = { name: name || 'Group', color, kind: ['topic', 'host', 'custom'].includes(value.kind) ? value.kind : 'custom' };
   }
-  return { tabs, skipped };
+  return groups;
+}
+
+function savedView({ tabs, groups, activeId, activeIndex }) {
+  const snapshot = snapshotTabs(tabs);
+  const selected = activeId ? tabs.findIndex(tab => tab.id === activeId) : activeIndex;
+  const definitions = savedGroups(groups);
+  const assigned = new Set(snapshot.map(tab => tab.group).filter(Boolean));
+  return {
+    tabs: snapshot,
+    groups: Object.fromEntries(Object.entries(definitions).filter(([id]) => assigned.has(id))),
+    activeIndex: Number.isInteger(selected) && snapshot[selected] ? selected : 0,
+  };
+}
+
+export function createSession({ name, now = Date.now(), spaceId, ...view } = {}) {
+  const label = cleanText(name).slice(0, 80) || 'Session ' + new Date(now).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return { id: newId('session-'), name: label, createdAt: now,
+    spaceId: ['home', 'study', 'workshop', 'research'].includes(spaceId) ? spaceId : '', ...savedView(view) };
+}
+
+export function restoreSessionTabs(session, { limit = MAX_TABS } = {}) {
+  const entries = Array.isArray(session?.tabs) ? session.tabs : [];
+  const tabs = snapshotTabs(entries, limit).map(item => ({ ...item, id: newId() }));
+  const active = tabs[session?.activeIndex] || tabs[0];
+  if (active) delete active.suspended;
+  return { tabs, skipped: entries.length - tabs.length, activeId: active?.id };
 }
 
 function dayKey(value) {
@@ -381,140 +370,87 @@ export function resolveSession(sessions, { day = '', topic = '', now = Date.now(
   const list = (Array.isArray(sessions) ? sessions : []).filter(item => Array.isArray(item?.tabs) && item.tabs.length);
   if (!list.length) return null;
   const words = topicWords(topic).filter(word => !['session', 'workspace', 'tabs', 'tab'].includes(word));
-  const matchesTopic = session => !words.length || words.some(word =>
-    fold(session.name).includes(word) || session.spaceId === word
-    || session.tabs.some(tab => fold(tab.entries?.[0]?.title || '').includes(word) || (tab.spaceId === word)));
-  let target = '';
-  if (day === 'today') target = dayKey(now);
-  if (day === 'yesterday') target = dayKey(now - 86400000);
-  if (day === 'recent') return [...list].filter(matchesTopic).sort((a, b) => b.createdAt - a.createdAt)[0] || null;
-  if (day === 'last') {
-    const week = list.filter(session => now - session.createdAt <= 7 * 86400000);
-    return [...week].filter(matchesTopic).sort((a, b) => b.createdAt - a.createdAt)[0] || null;
-  }
-  const sameDay = target ? list.filter(session => dayKey(session.createdAt) === target) : list;
-  const exact = sameDay.filter(matchesTopic).sort((a, b) => b.createdAt - a.createdAt)[0];
-  if (exact) return exact;
-  if (words.length) {
-    const anyDay = list.filter(matchesTopic).sort((a, b) => b.createdAt - a.createdAt)[0];
-    if (anyDay) return anyDay;
-  }
-  if (day) {
-    // No session matched the words on that day. Name the closest real one.
-    return [...sameDay].sort((a, b) => b.createdAt - a.createdAt)[0] || null;
-  }
-  return null;
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const target = day === 'today' ? dayKey(now) : day === 'yesterday' ? dayKey(yesterday) : '';
+  const candidates = list.filter(session => {
+    if (target && dayKey(session.createdAt) !== target) return false;
+    if (!words.length) return true;
+    const titles = session.tabs.map(tab => tabTitle(tab) + ' ' + tab.spaceId);
+    const tokens = new Set(topicWords([session.name, session.spaceId, ...titles].join(' ')));
+    return words.every(word => tokens.has(word));
+  }).sort((a, b) => b.createdAt - a.createdAt);
+  return candidates.find(item => fold(item.name) === fold(topic)) || candidates[0] || null;
 }
-
-// ---------------------------------------------------------- snapshots/points
 
 export function normalizeManager(saved) {
-  const groups = {};
-  for (const [key, value] of Object.entries(saved?.groups && typeof saved.groups === 'object' ? saved.groups : {})) {
-    if (typeof key !== 'string' || key.length > 90 || !value || typeof value !== 'object') continue;
-    const name = cleanText(value.name).slice(0, 60);
-    const color = /^#[0-9a-f]{6}$/i.test(value.color || '') ? value.color : GROUP_COLORS[hash(key) % GROUP_COLORS.length];
-    groups[key] = { name: name || 'Group', color, kind: ['topic', 'host', 'custom'].includes(value.kind) ? value.kind : 'custom' };
+  function restoreList(value, limit, fields, newestFirst = true) {
+    if (!Array.isArray(value)) return [];
+    const items = [];
+    const seen = new Set();
+    for (const item of newestFirst ? value : value.slice().reverse()) {
+      if (!Array.isArray(item?.tabs) || !item.tabs.length) continue;
+      const id = typeof item.id === 'string' && item.id.length > 0 && item.id.length <= 100 && !seen.has(item.id) ? item.id : newId();
+      const view = savedView(item);
+      if (!view.tabs.length) continue;
+      seen.add(id);
+      items.push({ id, ...fields(item), ...view });
+      if (items.length === limit) break;
+    }
+    return newestFirst ? items : items.reverse();
   }
-  const sessions = (Array.isArray(saved?.sessions) ? saved.sessions : []).filter(item => Array.isArray(item?.tabs) && typeof item?.id === 'string').slice(0, MAX_SESSIONS)
-    .map(item => ({ id: item.id, name: cleanText(item.name).slice(0, 80) || 'Session', createdAt: Number.isFinite(item.createdAt) ? item.createdAt : 0,
+  const at = value => Number.isFinite(value) && value >= 0 && value <= 8640000000000000 ? value : 0;
+  return {
+    groups: savedGroups(saved?.groups),
+    sessions: restoreList(saved?.sessions, MAX_SESSIONS, item => ({
+      name: cleanText(item.name).slice(0, 80) || 'Session', createdAt: at(item.createdAt),
       spaceId: ['home', 'study', 'workshop', 'research'].includes(item.spaceId) ? item.spaceId : '',
-      groups: item.groups && typeof item.groups === 'object' ? item.groups : {}, tabs: snapshotTabs(item.tabs) }));
-  const snapshots = (Array.isArray(saved?.snapshots) ? saved.snapshots : []).filter(item => Array.isArray(item?.tabs) && typeof item?.id === 'string').slice(0, MAX_SNAPSHOTS)
-    .map(item => ({ id: item.id, at: Number.isFinite(item.at) ? item.at : 0, reason: cleanText(item.reason).slice(0, 80),
-      tabs: snapshotTabs(item.tabs), groups: item.groups && typeof item.groups === 'object' ? item.groups : {} }));
-  const restorePoints = (Array.isArray(saved?.restorePoints) ? saved.restorePoints : []).filter(item => Array.isArray(item?.tabs)).slice(-MAX_RESTORE_POINTS)
-    .map(item => ({ id: typeof item.id === 'string' ? item.id : newId('point-'), at: Number.isFinite(item.at) ? item.at : 0,
-      label: cleanText(item.label).slice(0, 80), reason: cleanText(item.reason).slice(0, 40), tabs: snapshotTabs(item.tabs) }));
-  return { groups, sessions, snapshots, restorePoints };
+    })),
+    snapshots: restoreList(saved?.snapshots, MAX_SNAPSHOTS, item => ({
+      at: at(item.at), reason: cleanText(item.reason).slice(0, 80),
+    })),
+    restorePoints: restoreList(saved?.restorePoints, MAX_RESTORE_POINTS, item => ({
+      at: at(item.at), label: cleanText(item.label).slice(0, 80) || 'Closed tabs', reason: cleanText(item.reason).slice(0, 40),
+    }), false),
+  };
 }
 
-export function takeSnapshot({ tabs, groups = {}, reason = 'Manual snapshot', now = Date.now() } = {}) {
-  return { id: newId('snapshot-'), at: now, reason: cleanText(reason).slice(0, 80), tabs: snapshotTabs(tabs), groups: snapshotGroups(tabs, groups) };
+export function takeSnapshot({ reason = 'Manual snapshot', now = Date.now(), ...view } = {}) {
+  return { id: newId('snapshot-'), at: now, reason: cleanText(reason).slice(0, 80), ...savedView(view) };
 }
 
 export function withSnapshot(manager, snapshot) {
   return { ...manager, snapshots: [snapshot, ...(manager.snapshots || [])].slice(0, MAX_SNAPSHOTS) };
 }
 
-export function withRestorePoint(manager, { label, reason, tabs, now = Date.now() }) {
-  const tabsSnapshot = snapshotTabs(tabs);
-  if (!tabsSnapshot.length) return manager;
-  const point = { id: newId('point-'), at: now, label: cleanText(label).slice(0, 80) || 'Closed tabs', reason, tabs: tabsSnapshot };
+export function withRestorePoint(manager, { label, reason, now = Date.now(), ...view }) {
+  const snapshot = savedView({ groups: manager.groups, ...view });
+  if (!snapshot.tabs.length) return manager;
+  const point = { id: newId('point-'), at: now, label: cleanText(label).slice(0, 80) || 'Closed tabs', reason, ...snapshot };
   return { ...manager, restorePoints: [...(manager.restorePoints || []), point].slice(-MAX_RESTORE_POINTS) };
 }
 
 // ------------------------------------------------------ natural language
 
-const SPACE_WORDS = { home: 'home', study: 'study', workshop: 'workshop' };
-
-/** Read a natural-language tab command. Returns null when the text is not one. */
-export function parseTabCommand(input) {
-  const text = cleanText(input).replace(/[.!?]+$/, '');
-  if (text.length < 3 || text.length > 200) return null;
-  const lower = text.toLowerCase();
-
-  const restore = /^(?:please\s+)?(?:restore|reopen|bring\s+back|recover|open)\b/i.exec(text);
-  if (restore && /\b(?:session|workspace)\b/i.test(text)) {
-    const day = /\byesterday(?:'s|’s)?\b/i.test(lower) ? 'yesterday' : /\btoday(?:'s|’s)?\b/i.test(lower) ? 'today'
-      : /\b(?:last|previous)\s+(?:session|workspace)\b/i.test(lower) ? 'last' : '';
-    const about = /\b(?:about|for|on)\s+(.+)$/i.exec(text)?.[1];
-    const possessive = /\b(?:yesterday|today)(?:'s|’s)?\s+([\w-]+)\s+(?:session|workspace)\b/i.exec(text)?.[1]
-      || /\b(?:my|the)\s+([\w-]+)\s+(?:session|workspace)\b/i.exec(text)?.[1];
-    const topic = cleanText(about || possessive || '').replace(/\b(?:session|workspace)\b.*$/i, '').trim().slice(0, 60);
-    return { action: 'restore-session', day, topic, text };
-  }
-  if (/^(?:please\s+)?(?:reopen|restore)\b/i.test(text) && /\bclosed\b/i.test(text)) return { action: 'closed', text };
-  if (/\b(?:close|remove|delete|clear)\b.*\bduplicates?\b/i.test(lower)) return { action: 'close-duplicates', destructive: true, text };
-  if (/\b(?:show|find|list|check|any|got)\b.*\bduplicates?\b/i.test(lower) || /^duplicate(?:s|\s+tabs?)?$/i.test(lower)) return { action: 'duplicates', text };
-  if (/^(?:please\s+)?(?:create|make|save|turn|build)\b.*\b(?:workspace|session)\b/i.test(text)) {
-    const name = /\b(?:called|named|as)\s+["“']?([^"”']{1,60})["”']?/i.exec(text)?.[1]
-      || /\bfrom\s+(?:these|my|the|all)\s+([\w ]{1,40}?)\s*(?:tabs?|pages?)?$/i.exec(text)?.[1] || '';
-    const wantsReplace = /\b(?:this|current)\b/i.test(text) && /\btabs?\b/i.test(text);
-    return { action: 'session', name: cleanText(name).replace(/\btabs?\b$/i, '').trim(), fromCurrent: wantsReplace || !name, text };
-  }
-  const find = /^(?:please\s+)?(?:find|show|list|which|get)\b[^]*?\b(?:related\s+to|about|on|for)\s+(.+)$/i.exec(text);
-  if (find && /\b(?:websites?|sites?|pages?|tabs?|links?)\b/i.test(text)) {
-    return { action: 'find', topic: cleanText(find[1]).replace(/\b(?:tabs?|pages?|websites?)\b.*$/i, '').trim().slice(0, 80), text };
-  }
-  if (/^(?:please\s+)?(?:organi[sz]e|group|sort|tidy)\b[^]*?\btabs?\b/i.test(text) || /^(?:organi[sz]e|group)\s+(?:them|these|those|everything)$/i.test(text)) {
-    const topic = /\b(?:organi[sz]e|group|sort|tidy)\b\s+(?:all\s+)?(?:my\s+|the\s+|these\s+|those\s+)?([\w-]{2,40})\s+tabs?\b/i.exec(text)?.[1] || '';
-    const cleaned = cleanText(topic).replace(/^(?:my|the|these|those|all|open|current|browser|of)$/i, '').trim();
-    return { action: 'organize', topic: cleaned, rawTopic: cleaned, text };
-  }
-  if (/^(?:please\s+)?(?:close)\b/i.test(text) && /\b(?:all|every|everything)\b/i.test(text) && /\btabs?\b/i.test(text)) return { action: 'close-all', destructive: true, text };
-  if (/^(?:please\s+)?(?:clean\s?up|tidy|recommend|suggest)\b/i.test(lower) || /\bcleanup\b/i.test(lower)) return { action: 'cleanup', text };
-  if (/^(?:please\s+)?suspend\b/i.test(lower)) {
-    const inactive = /\b(?:inactive|other|background|unused|old)\b/i.test(lower);
-    const topic = /\b(?:in|about|related to|from)\s+(.+)$/i.exec(text)?.[1];
-    return { action: 'suspend', inactiveOnly: inactive || !topic, topic: cleanText(topic || '').replace(/\btabs?\b$/i, '').trim().slice(0, 60), text };
-  }
-  const move = /^(?:please\s+)?move\b[^]*?\b(?:to|into)\s+(?:the\s+)?(home|study|workshop)\b[^]*$/i.exec(text);
-  if (move) {
-    const topic = /\b(?:tabs?|websites?|pages?)\s+(?:about|on|for|related to)\s+(.+?)\s+(?:to|into)\s+/i.exec(text)?.[1]
-      || /\b(?:move|send)\s+(?:my|the|these|all)?\s*(.+?)\s+tabs?\b/i.exec(text)?.[1];
-    return { action: 'move-space', spaceId: SPACE_WORDS[move[1].toLowerCase()], topic: cleanText(topic || '').trim().slice(0, 60), text };
-  }
-  if (/^(?:please\s+)?(?:save|take|make|create)\b.*\bsnapshot\b/i.test(text) || /^snapshot\b/i.test(text)) return { action: 'snapshot', text };
-  return null;
-}
+export { parseTabCommand } from './tab-command.js';
 
 /** Preview a parsed command against real tabs. Read-only: nothing changes. */
 export function previewTabCommand(command, { tabs = [], groups = {}, sessions = [], activeId = '', now = Date.now() } = {}) {
   if (!command) return { ok: false, text: 'That is not a tab command. Try “Organize my tabs” or “Show duplicate tabs”.' };
   const byId = new Map(tabs.map(tab => [tab.id, tab]));
-  const related = command.action === 'find'
-    ? relatedTabs(tabs, command.topic).map(row => row.tab)
-    : command.action === 'organize' && command.topic
-      ? relatedTabs(tabs, command.topic).map(row => row.tab) : tabs;
+  const related = command.topic ? relatedTabs(tabs, command.topic).map(row => row.tab) : tabs;
   switch (command.action) {
+    case 'closed':
+    case 'sessions':
+    case 'manager':
+      return { ok: true, action: command.action, readOnly: true };
     case 'duplicates': {
-      const dupes = findDuplicates(tabs);
+      const dupes = findDuplicates(tabs, activeId);
       const exactCopies = dupes.filter(item => item.kind === 'exact').reduce((sum, item) => sum + item.duplicateIds.length, 0);
       const likely = dupes.filter(item => item.kind === 'likely').length;
       const parts = [];
       if (exactCopies) parts.push(exactCopies + ' extra ' + (exactCopies === 1 ? 'copy' : 'copies') + ' of a page');
-      if (likely) parts.push(likely + ' possible ' + (likely === 1 ? 'pair' : 'pairs') + ' with the same title and site');
+      if (likely) parts.push(likely + ' possible ' + (likely === 1 ? 'pair' : 'pairs') + ' with similar addresses or titles');
       return { ok: true, readOnly: true, action: 'duplicates', pairs: dupes.map(item => ({ ...item, keepTitle: tabTitle(byId.get(item.keep) || {}), duplicateTitles: item.duplicateIds.map(id => tabTitle(byId.get(id) || {})) })),
         summary: parts.length ? parts.join('; ') + '.' : 'No duplicate tabs were found.' };
     }
@@ -526,24 +462,25 @@ export function previewTabCommand(command, { tabs = [], groups = {}, sessions = 
     }
     case 'organize': {
       const target = command.topic ? related : tabs;
-      if (!target.length) return { ok: false, text: `No open tab matches “${command.topic}”.` };
+      if (!target.length) return { ok: false, text: command.topic ? `No open tab matches “${command.topic}”.` : 'Open some pages to organize them.' };
       const planned = planOrganize(target, groups);
-      const names = [...new Set(target.map(tab => planned.tabs.find(item => item.id === tab.id)?.group).filter(Boolean)
+      if (!planned.assigned) return { ok: false, text: 'Matching tabs are already grouped.' };
+      const names = [...new Set(planned.tabs.map(tab => tab.group).filter(Boolean)
         .map(id => planned.groups[id]?.name || id))];
       return { ok: true, action: 'organize', tabIds: target.map(tab => tab.id), groups: planned.groups, assignments: planned.tabs,
         summary: `Group ${planned.assigned} ${planned.assigned === 1 ? 'tab' : 'tabs'} into ${names.length} ${names.length === 1 ? 'group' : 'groups'}: ${names.join(', ')}.`,
         changes: names };
     }
     case 'close-duplicates': {
-      const dupes = findDuplicates(tabs).filter(item => item.kind === 'exact');
+      const dupes = findDuplicates(tabs, activeId).filter(item => item.kind === 'exact' && item.duplicateIds.length);
       if (!dupes.length) return { ok: false, text: 'There are no exact duplicate tabs to close.' };
       const ids = dupes.flatMap(item => item.duplicateIds);
       return { ok: true, destructive: true, action: 'close-duplicates', tabIds: ids,
         titles: ids.map(id => tabTitle(byId.get(id) || {})),
-        summary: `Close ${ids.length} exact duplicate ${ids.length === 1 ? 'tab' : 'tabs'} and keep the first copy of each address.` };
+        summary: `Close ${ids.length} exact duplicate ${ids.length === 1 ? 'tab' : 'tabs'} and keep active and pinned tabs.` };
     }
     case 'suspend': {
-      const pool = command.topic || command.inactiveOnly ? related : tabs;
+      const pool = related;
       const activeTabId = activeId || tabs.find(tab => tab.active)?.id;
       const plan = suspendPlan(pool, activeTabId);
       if (!plan.tabIds.length) return { ok: false, text: 'Nothing can be suspended safely. The active tab and pinned tabs stay loaded.' };
@@ -551,8 +488,7 @@ export function previewTabCommand(command, { tabs = [], groups = {}, sessions = 
         summary: `Suspend ${plan.tabIds.length} ${plan.tabIds.length === 1 ? 'tab' : 'tabs'}. They stay in the tab strip and reload when you select them.` };
     }
     case 'move-space': {
-      const target = command.topic ? related : tabs.filter(tab => tab.spaceId !== command.spaceId);
-      const move = target.filter(tab => tab.spaceId !== command.spaceId);
+      const move = related.filter(tab => tab.spaceId !== command.spaceId);
       if (!move.length) return { ok: false, text: `No matching tab is outside the ${command.spaceId} space.` };
       return { ok: true, action: 'move-space', spaceId: command.spaceId, tabIds: move.map(tab => tab.id),
         summary: `Move ${move.length} ${move.length === 1 ? 'tab' : 'tabs'} to ${command.spaceId[0].toUpperCase() + command.spaceId.slice(1)}.` };
@@ -569,16 +505,17 @@ export function previewTabCommand(command, { tabs = [], groups = {}, sessions = 
         summary: `Open “${session.name}” from ${new Date(session.createdAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. It has ${session.tabs.length} ${session.tabs.length === 1 ? 'tab' : 'tabs'} in the saved snapshot.` };
     }
     case 'cleanup': {
-      const recommendations = cleanupPlan(tabs, { now });
+      const recommendations = cleanupPlan(tabs, { now, activeId });
       return { ok: true, readOnly: true, action: 'cleanup', recommendations,
         summary: recommendations.length ? `${recommendations.length} cleanup ${recommendations.length === 1 ? 'recommendation' : 'recommendations'}.` : 'Nothing to clean up right now.' };
     }
     case 'snapshot':
+      if (!tabs.length) return { ok: false, text: 'Open a tab before saving a snapshot.' };
       return { ok: true, action: 'snapshot', summary: `Save a snapshot of ${tabs.length} ${tabs.length === 1 ? 'tab' : 'tabs'}. You can restore it later from the Tab manager.` };
     case 'close-all':
       if (!tabs.length) return { ok: false, text: 'No open tabs to close.' };
       return { ok: true, destructive: true, action: 'close-all', tabIds: tabs.map(tab => tab.id),
-        summary: `Close all ${tabs.length} tabs. They remain in Recently closed and a restore point is saved.` };
+        summary: `Close all ${tabs.length} tabs. A restore point keeps them. Recently closed shows the last ten.` };
     default:
       return { ok: false, text: 'That tab command is not available.' };
   }

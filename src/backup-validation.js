@@ -48,6 +48,14 @@ function validList(key, list) {
   }
 }
 
+function validVisit(entry) {
+  return Boolean(publicAddress(typeof entry === 'string' ? entry : entry?.url));
+}
+
+function validHistory(tab) {
+  return Array.isArray(tab?.entries) && tab.entries.length > 0 && tab.entries.every(validVisit);
+}
+
 function validRecord(key, value) {
   if (!safeTree(value)) return false;
   if (value === null && nullable.has(key)) return true;
@@ -56,6 +64,14 @@ function validRecord(key, value) {
   if (key === 'orbit.turbo.model.v1') return typeof value === 'string';
   if (!object(value)) return false;
   switch (key) {
+    case 'orbit.source-browser.v1':
+      return (Array.isArray(value.tabs) ? value.tabs.every(validHistory) : validHistory(value)) &&
+        (value.closed === undefined || Array.isArray(value.closed) && value.closed.every(tab =>
+          validVisit(tab?.entry) && (tab.entries === undefined || validHistory(tab))));
+    case 'orbit.tab-manager.v1':
+      return ['sessions', 'snapshots', 'restorePoints'].every(field => value[field] === undefined ||
+        Array.isArray(value[field]) && value[field].every(snapshot =>
+          Array.isArray(snapshot?.tabs) && snapshot.tabs.every(validHistory)));
     case 'orbit.navigation': return value.visits === undefined || Array.isArray(value.visits) &&
       value.visits.every(visit => strings(visit, ['spaceId', 'tabId']));
     case 'orbit.agent-workspace.v1':
