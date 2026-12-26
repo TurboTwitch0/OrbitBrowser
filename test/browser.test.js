@@ -210,7 +210,12 @@ test('typed and clicked mentions route private workspace lookups and follow-ups 
   assert.equal(await page.locator('.or-tab-list button').count(), 12);
   await page.locator('.or-tab-list button').filter({ hasText: /Research lab/ }).waitFor();
   await button('Find notes in Study').click();
-  const answer = page.locator('.orbit-agent-turn').last();
+  // The in-progress article can already contain the question and “Starting”.
+  // Wait for this follow-up's completed turn before checking its contents.
+  const answer = page.locator('.orbit-agent-turn[data-turn]').filter({
+    has: page.locator('.orbit-agent-question', { hasText: /^Find notes in Study$/ }),
+  });
+  await answer.waitFor();
   assert.match(await answer.innerText(), /Reaction rates/);
   assert.match(await answer.innerText(), /1 note in Study/);
   await answer.locator('.or-tab-list button').click();

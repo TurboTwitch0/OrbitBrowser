@@ -13,10 +13,17 @@ function DashboardPanel(props) {
   const [loaded, setLoaded] = useState(null);
   useEffect(() => {
     let mounted = true;
-    import('./AgentDashboard.jsx').then(
-      module => { if (mounted) setLoaded(module); },
-      error => { if (mounted) setLoaded({ error }); },
-    );
+    // Await the whole Vite import. A rejection handler passed to .then()
+    // can be bundled inside the CSS preload and miss a failed stylesheet.
+    async function openPanel() {
+      try {
+        const panel = await import('./AgentDashboard.jsx');
+        if (mounted) setLoaded(panel);
+      } catch (error) {
+        if (mounted) setLoaded({ error });
+      }
+    }
+    void openPanel();
     return () => { mounted = false; };
   }, []);
   if (loaded?.error) throw loaded.error;

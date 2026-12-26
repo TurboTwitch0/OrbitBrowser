@@ -46,6 +46,33 @@ try {
   assert.deepEqual(posts, []);
   assert.deepEqual(errors, []);
   console.log(count, 'offline reloads. Both chats opened, partial downloads survived and no page errors or POSTs occurred.');
+  await context.close();
+
+  // A blocked stylesheet takes a different path from a blocked JS module in
+  // the production bundle. Exercise it without a previously cached copy.
+  const fresh = await touchContext(browser, { width: 390, height: 780 }, {
+    reducedMotion: 'reduce', serviceWorkers: 'block',
+  });
+  const dashboard = await fresh.newPage();
+  const failures = [];
+  dashboard.on('pageerror', error => failures.push(error.message));
+  const stylesheet = '**/assets/AgentDashboard-*.css';
+  let blocked = 0;
+  await dashboard.route(stylesheet, route => {
+    blocked++;
+    return route.abort('failed');
+  });
+  await dashboard.goto(origin + '/#orbit-dashboard');
+  await dashboard.getByRole('alert').filter({ hasText: /Turbo AI couldn’t load/ }).waitFor();
+  assert.ok(blocked > 0);
+  await dashboard.getByRole('button', { name: 'Back to workspace', exact: true }).click();
+  await dashboard.locator('#hero-search-input').waitFor();
+  await dashboard.unroute(stylesheet);
+  await dashboard.reload();
+  await dashboard.locator('#open-turbo-ai').click();
+  await dashboard.locator('#orbit-dashboard-query').waitFor();
+  assert.deepEqual(failures, []);
+  console.log('A failed dashboard stylesheet offered an exit. The AI input opened after recovery without page errors.');
 } finally {
   await browser?.close();
   await server.close();
