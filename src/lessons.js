@@ -17,14 +17,30 @@ for (const [name, aliases, ...passages] of lessons) {
 
 function topicOf(text) {
   return fold(text).replace(/[’]/g, "'").replace(/[.!?]+$/g, '')
+    .replace(/[?!.] (?:answer|reply|explain) (?:in|with) (?:one|a single) (?:short |simple )?sentence$/, '')
     .replace(/^(?:(?:please|briefly|simply) |(?:can|could|would) you |in (?:one |a )(?:short |simple )?sentence,? |in simple (?:terms|words),? )+/, '')
     .replace(/^(?:offline lesson|built-in lesson|quick lesson) (?:on|about) /, '')
     .replace(/^(?:what(?:'s| is| are)|explain(?: to me)?|teach me(?: about)?|tell me about|help me understand|define|describe|give me a lesson on|quiz me on|test me on|make (?:a quiz|study notes) on|compare) /, '')
     .replace(/^(?:the |a |an )?(?:difference|differences|contrast) between /, '')
     .replace(/^(?:the |a |an )/, '')
     .replace(/[.?!,]? (?:include|give|show|use|with) (?:me )?(?:a |an |one )?(?:worked |simple |short |everyday |real[- ]world )?(?:example|base case)$/, '')
-    .replace(/(?:,? (?:simply|briefly|step by step|like i(?:'m| am) (?:five|\d{1,2})(?: years? old)?|in (?:easy|simple|plain) (?:terms|words|english|language)|in one (?:short )?sentence|for (?:beginners|children|a beginner|kids)))+$/, '')
+    .replace(/(?:,? (?:simply|briefly|step by step|like i(?:'m| am) (?:five|\d{1,2})(?: years? old)?|in (?:easy|simple|plain) (?:terms|words|english|language)|in one (?:short |simple )?sentence|for (?:beginners|children|a child|a beginner|kids)))+$/, '')
     .replace(/\bvs\./, 'vs').trim();
+}
+
+// Match whole requests. Mentioning a material in a story, or asking about
+// another heat source such as a microwave, is not a conduction question.
+export function lessonForQuestion(input) {
+  if (typeof input !== 'string' || input.length > 230 || /[\n:;{}]/.test(input)) return null;
+  const topic = topicOf(input);
+  const contact = /^(?:why|how) (?:does|do) (?:a |an |the |my )?((?:metal |steel |silver |alumini?um |copper |iron )?(?:spoons?|forks?|ladles?|knives|knife|utensils?)) (?:get|feel|become) (?:warm|hot|warmer|hotter) (?:when (?:left |placed )?)?(?:in|touching) (?:a (?:cup|bowl) of )?(?:hot |warm |boiling )?(tea|soup|coffee|water|milk|chocolate|broth)$/.exec(topic);
+  if (contact) {
+    // Only these two closed vocabulary captures can enter a fact. Keep
+    // the shared lesson and its quiz unchanged for the next question.
+    const [, utensil, liquid] = contact;
+    return { ...names.get('Thermal conduction'), contact: { utensil, liquid } };
+  }
+  return topics.get(topic) || null;
 }
 
 const follow = [
@@ -47,7 +63,7 @@ export function lessonReply(input, last, { offline = true, standalone = false } 
   const prior = names.get(last?.lesson);
   let part = prior && follow.find(([, pattern]) => pattern.test(text))?.[0];
   if (!part && !offline && !/^(?:offline lesson|built-in lesson|quick lesson) (?:on|about) /i.test(text)) return null;
-  const lesson = part ? prior : topics.get(topicOf(text));
+  const lesson = part ? prior : lessonForQuestion(text);
   if (!lesson) return null;
   const { name, notes, questions } = lesson;
   if (part === 'solution' && last.lessonPart !== 'quiz') return null;
@@ -59,6 +75,10 @@ export function lessonReply(input, last, { offline = true, standalone = false } 
   const base = { label: 'Built-in lesson', heading: standalone ? 'Built-in lesson · ' + name : name, lesson: name, lessonPart: part, agent: 'study',
     kind: 'local', quiet: true, sources: [] };
   const paragraphs = notes.map(note => note.text);
+  if (lesson.contact) {
+    const { utensil, liquid } = lesson.contact;
+    paragraphs[0] = `In thermal conduction, heat moves by direct contact from the warmer ${liquid} to the cooler ${utensil}.`;
+  }
   if (part === 'quiz') {
     const lines = questions.map((item, i) => (i + 1) + '. ' + item.question.replace(/^Fill in the blank · /, ''));
     if (standalone) return { ...base, heading: 'Quick quiz · ' + name,

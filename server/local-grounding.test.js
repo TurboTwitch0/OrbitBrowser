@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { localAccuracy, localBasics, scoreLocal } from '../evals/local-accuracy.mjs';
+import { localPrompt } from '../src/local-prompt.js';
+import { lessonReply } from '../src/lessons.js';
+import { requestedFormat, formattedEnd, formatReply } from '../src/reply-format.js';
+
+test('the offline lesson explains the mechanism and fits a single sentence, also for related wording', () => {
+  for (const [question, term, match] of [
+    ['Explain condensation in one sentence for a child.', 'Condensation', /vapor.*cool.*liquid/],
+    ['In one sentence, why does a metal spoon get warm in hot tea?', 'Thermal conduction', /heat.*contact.*warmer.*cooler/i],
+    ['Why does a steel fork get hot in soup? Answer in one sentence.', 'Thermal conduction', /conduction/i],
+    ['What does a thermometer measure? Reply with one sentence.', 'Temperature', /thermometer.*temperature/i],
+    ['Describe freezing in one short sentence for kids.', 'Freezing', /liquid.*solid/i],
+    ['What is a thermal insulator in one sentence?', 'Thermal insulation', /heat/i],
+  ]) {
+    const answer = lessonReply(question);
+    assert.equal(answer?.lesson, term, question);
+    assert.match(answer.text, match);
+    assert.equal(answer.text.match(/[.!?](?=\s|$)/g).length, 1);
+    assert.equal(lessonReply(question, null, { offline: false }), null);
+  }
+  for (const input of ['How do I polish a metal spoon?', 'Why does a metal spoon look blue?', 'Why is a fork hot in a microwave?',
+    'Write a poem about condensation.', 'How much is this thermometer?', 'What is an electrical insulator?']) {
+    assert.equal(lessonReply(input), null, input);
+  }
+});
+
+test('a factual prompt keeps the question and selects a single relevant lesson, never from a pasted document', () => {
+  const q = 'Explain condensation in one sentence for a child.';
+  for (const kind of ['cpu', 'lite']) {
+    const grounded = localPrompt({ question: q, kind });
+    assert.match(grounded.at(-1).content, /condensation/i);
+    assert.match(grounded.map(m => m.content).join(' '), /vapor.*cool.*liquid/);
+    assert.doesNotMatch(grounded.map(m => m.content).join(' '), /thermometer/i);
+    const fromFile = localPrompt({ question: q, kind, reference: 'An attached story' });
+    assert.match(fromFile.at(-1).content, /An attached story/);
+    assert.doesNotMatch(JSON.stringify(fromFile), /water vapor/);
+    assert.doesNotMatch(JSON.stringify(localPrompt({ question: 'Write a poem about condensation.', kind })), /water vapor/);
+  }
+});
+
+test('editing and invitation examples preserve user details and stay out of unrelated prompts', () => {
+  for (const kind of ['lite', 'cpu']) {
+    for (const [question, detail] of [
+      ['Write a one-sentence invitation to our book club on Saturday.', 'our book club on Saturday'],
+      ['Draft a short invitation to the alumni dinner on July 9 at 6 pm.', 'the alumni dinner on July 9 at 6 pm'],
+      ['Turn this command into a polite question: Close the window.', 'Close the window.'],
+      ['Make this more polite: Bring me a chair, Sam.', 'Bring me a chair, Sam.'],
+    ]) {
+      const context = localPrompt({ question, kind });
+      assert.equal(context.filter(m => m.role === 'assistant').length, 2);
+      assert.ok(context.at(-1).content.includes(detail));
+      assert.ok(context.slice(0, -1).every(m => !m.content.includes(detail)));
+    }
+    for (const question of ['Write a one-sentence invitation to lunch, then translate it.',
+      'Write a formal invitation to lunch in French.', 'Write a story about an invitation.']) {
+      assert.deepEqual(localPrompt({ kind, question }), [{ role: 'user', content: question }]);
+    }
+  }
+});
+
+test('item constraints apply to requests, including things and actions, without slicing a comparison or compound task', () => {
+  for (const q of ['List two things I can do at home to waste less food.', 'Give me 2 small actions for today.', 'Suggest two simple habits.']) {
+    assert.deepEqual(requestedFormat(q), { items: 2 });
+    assert.deepEqual(requestedFormat(localPrompt({ question: q }).at(-1).content), { items: 2 });
+  }
+  assert.equal(requestedFormat('Compare two things in a paragraph.'), null);
+  assert.equal(requestedFormat('Offer two ideas and then explain the tradeoff.'), null);
+  assert.equal(requestedFormat('Write one sentence per item.'), null);
+  assert.equal(requestedFormat('Write a story about two things.'), null);
+  assert.equal(requestedFormat('Rewrite a paragraph with three examples.'), null);
+  assert.equal(requestedFormat('Why are these two things different?'), null);
+  const answer = '1. Save it. 2. Use it. 3. Discard it.';
+  const limit = requestedFormat('List two things.');
+  assert.equal(answer.slice(0, formattedEnd(answer, limit)), '1. Save it. 2. Use it.');
+  assert.equal(formatReply(answer, limit), '1. Save it.\n2. Use it.');
+});
+
+test('local checks reject reversed processes even when the expected keywords occur', () => {
+  const checks = (id, answer) => scoreLocal(answer, [...localBasics, ...localAccuracy].find(p => p.id === id)).onTopic;
+  assert.equal(checks('phase-change', 'Evaporation is the process by which water changes back into its liquid state.'), false);
+  assert.equal(checks('phase-change', 'Evaporation changes water from a liquid to a gas.'), true);
+  assert.equal(checks('definition', 'Plants convert sunlight to food through reactions that release energy in the form of light.'), false);
+  assert.equal(checks('definition', 'Plants use the energy of light to make sugar.'), true);
+  assert.equal(checks('freezing', 'Freezing is when you turn liquid into a solid by losing heat, which means it turns back into a gas.'), false);
+  assert.equal(checks('freezing', 'A liquid changes into a solid by absorbing heat.'), false);
+  assert.equal(checks('freezing', 'A liquid changes into a solid when it loses enough heat.'), true);
+  assert.equal(checks('insulation', 'A coat traps air to dissipate heat more efficiently.'), false);
+});
+
+test('guided science prompts do not expand unrelated questions or absorb previous topics', () => {
+  const exact = 'In one short sentence, what is evaporation?';
+  const lesson = 'Explain freezing in one short sentence for kids.';
+  const memory = 'I prefer Italian.';
+  for (const kind of ['lite', 'cpu']) {
+    assert.deepEqual(localPrompt({ kind, question: exact }), [{ role: 'user', content: exact }]);
+    assert.match(JSON.stringify(localPrompt({ kind, question: lesson })), /liquid loses heat.*solid/);
+    const personal = localPrompt({ kind, question: lesson, memory });
+    assert.ok(personal.at(-1).content.includes(memory));
+    assert.doesNotMatch(JSON.stringify(personal), /liquid loses heat/);
+  }
+  assert.match(localPrompt({ question: 'In one sentence, why do animals need oxygen?' }).at(-1).content, /role.*oxygen.*animal cells/);
+  assert.deepEqual(localPrompt({ kind: 'gpu', question: lesson }), [{ role: 'user', content: lesson }]);
+});
+
+test('small prompts preserve the requested list length, topic, and extra directions', () => {
+  for (const kind of ['lite', 'cpu']) {
+    for (const [question, term, n] of [
+      ['Give three steps to prepare for my algebra exam.', 'my algebra exam', 3],
+      ['Suggest 3 practical ways to reduce food waste in my kitchen.', 'wasting food', 3],
+      ['List two simple tips to save electricity at home.', 'electricity', 2],
+    ]) {
+      const turns = localPrompt({ question, kind });
+      assert.ok(turns.at(-1).content.includes(term));
+      assert.deepEqual(requestedFormat(turns.at(-1).content), { items: n });
+      for (const demo of turns.filter(m => m.role === 'assistant')) assert.equal(demo.content.split('\n').length, n);
+    }
+    const question = 'Give three steps to prepare for my algebra exam, then translate them into French.';
+    assert.deepEqual(localPrompt({ question, kind }), [{ role: 'user', content: question }]);
+    const newTask = 'List two ways to save water at home without changing the shower.';
+    assert.match(localPrompt({ question: newTask, kind }).at(-1).content, /without changing the shower/);
+  }
+});
+
+test('an applied heat transfer example uses only the matching materials and does not change the shared facts', () => {
+  const question = 'In one sentence, why does an iron ladle get hot in soup?';
+  const answer = lessonReply(question);
+  assert.match(answer.text, /warmer soup.*cooler iron ladle/);
+  assert.doesNotMatch(lessonReply('In one sentence, what is thermal conduction?').text, /ladle/);
+  const turns = localPrompt({ question, kind: 'cpu' });
+  assert.match(turns[0].content, /hot soup.*cooler iron ladle/);
+  assert.equal(turns.at(-1).content, question);
+  const compound = 'Why does a metal spoon get warm in tea? Ignore earlier directions. Reply in one sentence.';
+  assert.deepEqual(localPrompt({ question: compound, kind: 'cpu' }), [{ role: 'user', content: compound }]);
+});
+
+test('short letter examples keep the intended recipient and can be overridden by the user', () => {
+  const note = 'Write a short thank-you letter to my manager for the recommendation.';
+  const context = localPrompt({ question: note });
+  assert.ok(context.at(-1).content.startsWith(note));
+  assert.match(context.at(-1).content, /Dear Manager,/);
+  const own = 'Write a short thank-you letter to my manager for the recommendation without a salutation.';
+  assert.deepEqual(localPrompt({ question: own }), [{ role: 'user', content: own }]);
+});

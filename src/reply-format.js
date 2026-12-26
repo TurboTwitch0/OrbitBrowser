@@ -2,9 +2,11 @@
 // open-ended writing, code, quoted examples and multi-part requests alone.
 export function requestedFormat(prompt) {
   if (typeof prompt !== 'string' || /[\x60]|\b(?:code|then|also|followed by|after that)\b/i.test(prompt)) return null;
-  const count = /\b(two|three|four|five|six|[2-6]) (?:short |simple |quick )?(?:steps|tips|ideas|suggestions|ways|examples|bullet points)\b/i.exec(prompt);
+  const count = /\b(two|three|four|five|six|[2-6]) (?:(?:short|simple|quick|small|practical|easy|actionable|useful) )?(?:steps|tips|ideas|suggestions|ways|examples|bullet points|bullets|items|things|actions|habits|reasons|strategies|methods|exercises|questions|activities|options|facts|recommendations)\b/i.exec(prompt);
+  if (count && /\b(?:difference|compare|contrast|story|poem|essay|email|paragraph|letter|sentence|translate|rewrite|rephrase)\b/i.test(prompt.slice(0, count.index))) return null;
+  if (count && count.index && !/\b(?:give|list|suggest|offer|show|name|write|recommend|tell|provide|share|propose|need|want|make|create|what are|how about|in|with|include|using|use)\b/i.test(prompt.slice(0, count.index))) return null;
   if (count) return { items: Number(count[1]) || ['zero', 'one', 'two', 'three', 'four', 'five', 'six'].indexOf(count[1].toLowerCase()) };
-  if (/\b(?:one|a single|1)[- ](?:short |brief |friendly |simple |clear )*sentence\b/i.test(prompt)) return { sentences: 1 };
+  if (/\b(?:one|a single|1)[- ](?:short |brief |friendly |simple |clear )*sentence\b(?! (?:each|per|for each|about each)\b)/i.test(prompt)) return { sentences: 1 };
   return null;
 }
 
