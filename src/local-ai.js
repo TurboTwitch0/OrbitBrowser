@@ -151,13 +151,15 @@ export function storagePlan(model, { quotaBytes = 0, usageBytes = 0, savedBytes 
 
 export const megabytes = bytes => Math.round((Number.isFinite(bytes) ? bytes : 0) / 1e6);
 
-/** One sentence for the model row: what it needs and what is free. */
-export function storageMessage(model, plan, { cached = false } = {}) {
+// Browsers can pad the reported quota for privacy. A real write failure
+// takes precedence over an optimistic estimate.
+export function storageMessage(model, plan, { cached = false, showEstimate = true } = {}) {
   const needs = megabytes(plan.requiredBytes);
-  if (cached) return 'Saved on this device.' + (plan.quotaKnown ? ' ' + megabytes(plan.freeBytes) + ' MB is free.' : '');
-  if (!plan.quotaKnown) return `Needs about ${needs} MB of free space on this device.`;
-  if (!plan.ok) return `Needs about ${needs} MB. Only ${megabytes(plan.freeBytes)} MB is free. Free some space${model?.key === 'gpu' ? ', or use Lite' : ''}.`;
-  return `Needs about ${needs} MB. ${megabytes(plan.freeBytes)} MB is free.`;
+  const estimate = plan.quotaKnown && showEstimate ? ` ${megabytes(plan.freeBytes)} MB free (estimate).` : '';
+  if (cached) return 'Saved on this device.' + estimate;
+  const requirement = `Needs about ${needs} MB.`;
+  if (!plan.ok) return requirement + estimate + ` Free some space${model?.key === 'gpu' ? ', or use Lite' : ''}.`;
+  return requirement + estimate;
 }
 
 /** Pick the model that fits this device. Cached files always win. */

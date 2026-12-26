@@ -18,6 +18,7 @@
     "test:offline": "npm run build && node scripts/verify-offline.mjs",
     "test:updates": "npm run build && node scripts/verify-updates.mjs",
     "test:model": "npm run build && node scripts/verify-model.mjs",
+    "test:model-limits": "npm run build && node scripts/verify-model-limits.mjs",
     "test:live": "node scripts/smoke-live.mjs",
     "test:semantic": "npm run build && node scripts/verify-meaning.mjs",
     "test:local-ai": "npm run build && node scripts/eval-local-ai.mjs"

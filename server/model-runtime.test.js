@@ -155,6 +155,23 @@ test('available space accounts for already verified files and cached models avoi
   assert.match(speedLabel({ tokensPerSecond: 18.6, firstTokenMs: 456 }), /456 ms/);
 });
 
+test('a rejected model write takes precedence over a padded browser quota estimate', () => {
+  const state = {
+    kind: 'lite', status: 'idle', online: true,
+    storage: { quotaBytes: 10762228151, usageBytes: 24809911 },
+    offline: { modelPartial: true, download: { state: 'partial', present: 2, expected: 5 } },
+  };
+  const initial = modelPresentation(state);
+  assert.match(initial.details, /10737 MB.*estimat/i);
+  const failed = modelPresentation({ ...state, status: 'error', error: { code: 'quota', message: 'Free some space.' } });
+  assert.equal(failed.title, 'Free some space.');
+  assert.doesNotMatch(failed.details, /10737/);
+  assert.match(failed.details, /Needs about 282 MB/);
+  assert.match(failed.details, /2 of 5 files saved/);
+  assert.equal(failed.canRemove, true);
+  assert.equal(failed.action, 'Resume download');
+});
+
 test('unavailable storage does not discard in-memory preferences or claim that they were saved', t => {
   globalValue(t, 'localStorage', undefined);
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new DOMException('denied'); } });

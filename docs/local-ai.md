@@ -8,7 +8,7 @@ Orbit uses one local model session for the dashboard and standalone Turbo AI cha
 | Standard | Qwen2.5 0.5B Instruct, q4, Apache 2.0 | WebLLM on hardware WebGPU | 297 MB download plus 320 MB headroom |
 | Semantic search | all-MiniLM-L6-v2, q8, Apache 2.0 | Separate WebAssembly encoder | Up to 47 MB including the shared runtime |
 
-Sizes are decimal MB, rounded up and including the chat worker or runtime. The device's actual quota and eviction rules vary. Estimates subtract verified saved bytes on a partial installation. A complete saved model can reload without reserving another full copy. If the browser hides its storage estimate, Orbit handles a failed write when it happens.
+Sizes are decimal MB, rounded up and including the chat worker or runtime. The device's actual quota and eviction rules vary. Estimates subtract verified saved bytes on a partial installation. A complete saved model can reload without reserving another full copy. Browsers can hide or pad storage estimates. When a write fails, Orbit shows the storage error and keeps the verified files. It suppresses the conflicting estimate.
 
 ## Loading and recovery
 
@@ -53,6 +53,7 @@ The model choice uses `orbit.turbo.model.v1`. Length and creativity use `orbit.l
 
 - `npm test` covers cache integrity, recovery, quota, feature checks, driver errors, watchdog boundaries and prompt selection. GPU fixtures exercise failure handling.
 - `npm run test:offline` checks the installed shell, both chat surfaces, Reader, OCR, storage quota and failed model removal without downloading weights.
+- `npm run test:model-limits` limits the origin's storage in a disposable Chromium profile. It tests a real cache write refusal or an early quota warning, then resumes in two windows, cancels the transfer, reloads offline and removes the partial download. This requests public Lite files and can transfer up to the full weight file on a fast connection.
 - `npm run test:semantic` interrupts the optional encoder download and verifies that resume fetches just the missing weight. It changes one configuration byte, disconnects Chromium and verifies detection. After a selective repair, it checks real matching, offline reload, both search fields, highlighting and removal.
 - `npm run test:model` uses a disposable profile. It interrupts one Lite request, verifies selective resume, introduces a one-byte corruption in the config, checks selective repair, disconnects, reloads, cancels live generation and verifies real replies in both chats. It then removes the model. `npm run test:model -- standard` verifies download, offline reload, inference and removal on a suitable GPU.
 - `npm run test:local-ai` measures eight real offline replies via `/model` in a new profile with Precise decoding. It checks for fresh model statistics and the corresponding saved assistant text. `npm run test:local-ai -- gpu` writes a separate Standard report. The heuristic checks assess topic, format, size and looping. Read the answers before drawing conclusions about factual accuracy.

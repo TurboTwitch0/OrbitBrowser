@@ -3900,8 +3900,10 @@ test('disabling online services takes effect in other open windows and preserves
   await page.bringToFront();
   await page.locator('.orbit-browse-switch button:disabled').waitFor();
   await enter('#orbit-dashboard-query', 'Explain evaporation');
-  await page.locator('.orbit-agent-turn').last().waitFor();
-  assert.match(await page.locator('.orbit-agent-turn').last().innerText(), /liquid/i);
+  const reply = page.locator('.orbit-agent-turn[data-turn][data-outcome="complete"]')
+    .filter({ hasText: 'Explain evaporation' });
+  await reply.waitFor();
+  assert.match(await reply.innerText(), /liquid/i);
   assert.deepEqual(calls, []);
   const result = await page.evaluate(async () => {
     try { await fetch('/api/orbit-reader', { method: 'POST', body: '{}' }); return 'sent'; }

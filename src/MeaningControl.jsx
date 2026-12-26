@@ -172,7 +172,7 @@ export function MeaningControl({ state, browse, active }) {
         : <>
           {status.partial && <p>{status.present} of {status.expected} files verified. Completed files will be reused.</p>}
           {canSetUp ? <>
-            <p>{storageMessage(meaningModel, status.plan, { cached: status.complete })}</p>
+            <p>{storageMessage(meaningModel, status.plan, { cached: status.complete, showEstimate: !error })}</p>
             <button type="button" disabled={!status.plan.ok} className="or-get-model" onClick={() => enable(cachedOnly)}>{label}</button>
           </> : <p>{status.blocked ? 'Allow site storage to save MiniLM.' : !online ? 'Connect to finish setting up MiniLM.' : 'Choose Auto to finish setup. Once saved, it works with browsing off.'}</p>}
           {status.hasFiles && <button type="button" onClick={disable}>Remove search files</button>}

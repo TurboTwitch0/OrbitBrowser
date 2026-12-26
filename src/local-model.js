@@ -85,7 +85,10 @@ export function modelPresentation(state) {
   const details = [
     model.name + ' · about ' + model.downloadMB + ' MB.',
     compatible !== title && compatible,
-    !noSpace && storageMessage(model, plan, { cached: saved && !damaged }),
+    !noSpace && storageMessage(model, plan, {
+      cached: saved && !damaged,
+      showEstimate: !offline?.storageBlocked && !['quota', 'storage', 'cache'].includes(error?.code),
+    }),
     partial && offline.download.present + ' of ' + offline.download.expected + ' files saved.',
     device?.warnings?.find(text => text.startsWith('Data saver')) && !saved && 'Data saver is on.',
     state.settingsWarning,
