@@ -66,11 +66,14 @@ function invitation(text, lite) {
   const event = /^(?:please )?(?:write|compose|draft|make) (?:a |an )?(?:one[- ]sentence|short|brief) (?:invite|invitation) (?:to|for) ([^.!?;:\n]{3,128})[.!]?$/i.exec(text)?.[1];
   if (!event || /\b(?:then|also|translate|include|without|mention|don't|do not|in (?:a|the) .*tone)\b/i.test(event)) return null;
   const format = subject => 'Write an invitation: ' + subject + '. One sentence.';
+  // Model the full arrangement as well as a shorter example. Otherwise
+  // Lite can keep the date but drop a supplied location.
+  const sample = lite ? 'our open day at Oak House on Friday' : 'our picnic on Friday';
   return {
     content: format(event),
     instruction: lite ? '' : 'Invite the reader directly. Keep the event, time and place exactly as given.',
     examples: exampleTurns([
-      [format('our picnic on Friday'), 'Please join us for our picnic on Friday!'],
+      [format(sample), 'Please join us for ' + sample + '!'],
       [format('the art show this evening'), 'Please join us for the art show this evening!'],
     ]),
   };
@@ -146,14 +149,26 @@ function studyPrompt(question, lite) {
   // like a second question to the model.
   question = question.replace(/^(Why|How) (.+\?) (?:reply|answer) (?:in|with) one (short |simple )?sentence[.!]?$/i,
     (_, start, rest, adjective = '') => 'In one ' + adjective + 'sentence, ' + start.toLowerCase() + ' ' + rest);
+  if (lesson.contact) {
+    // Asking for the direction of heat transfer prevents circular replies
+    // about a spoon getting warm because it is in a warm drink.
+    const { utensil, liquid } = lesson.contact;
+    if (lite) return {
+      instruction: 'Use the term thermal conduction and explain direct contact.',
+      content: `In one sentence, how does heat move from the hot ${liquid} into the cooler ${utensil}?`,
+    };
+    return {
+      instruction: `Use this fact: Heat moves from the hot ${liquid} into the cooler ${utensil} by direct contact. This is thermal conduction.`,
+      content: question,
+      examples: exampleTurns([
+        ['In one sentence, why does a mug get warm when you add hot cocoa?',
+          'Heat transfers from the hot cocoa into the cooler mug by conduction.'],
+        ['In one sentence, why does butter melt on warm toast?',
+          'Heat moves from the warm toast to the cooler butter by direct contact.'],
+      ]),
+    };
+  }
   if (!lite) {
-    if (lesson.contact) {
-      const { utensil, liquid } = lesson.contact;
-      return {
-        instruction: `Use this fact: Heat moves from the hot ${liquid} into the cooler ${utensil} by direct contact. This is thermal conduction.`,
-        content: question,
-      };
-    }
     if (/^(?:explain|describe|define) \w+ in one (?:short |simple )?sentence for (?:kids|children|a child)[.!?]?$/i.test(question)) {
       return { content: 'In one sentence, simplify this fact for children: ' + fact };
     }

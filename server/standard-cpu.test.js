@@ -39,10 +39,12 @@ test('Standard CPU is a distinct, pinned Qwen download with its own quota and ca
 test('a GPU failure never triggers a second download or overrides the preferred saved model', () => {
   assert.equal(device.standard.ok, false);
   assert.ok(device.cpu.ok);
+  assert.match(device.standard.reason, /Standard on CPU or Lite/);
   assert.equal(recommendModel(device).id, 'lite');
   assert.equal(recommendModel(device, { cpuCached: true }).id, 'cpu');
   const small = classifyDevice({ memoryGB: 2 });
   assert.equal(small.cpu.ok, false);
+  assert.doesNotMatch(small.standard.reason, /Choose Standard on CPU/);
   assert.equal(recommendModel(small, { cpuCached: true }).id, 'lite');
   for (const facts of [{ wasm: false }, { workers: false }]) assert.equal(classifyDevice(facts).cpu.ok, false);
   const ui = modelPresentation({ kind: 'cpu', status: 'idle', device: small, online: true, offline });

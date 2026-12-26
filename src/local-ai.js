@@ -142,7 +142,8 @@ export function classifyDevice({
     [!pipeline, 'pipeline', 'WebGPU rejected a compute pipeline.', 'Update the graphics driver or choose Lite.'],
   ];
   const [, code = '', reason = '', advice] = blockers.find(([blocked]) => blocked) ?? [];
-  const standardReason = advice ? reason + ' ' + (liteReason || advice) : reason;
+  const nextStep = !cpuReason ? 'Choose Standard on CPU or Lite.' : liteReason || advice;
+  const standardReason = advice ? reason + ' ' + nextStep : reason;
   if (knownCores && cores < 2) warnings.push('Lite may be slow on a single processor core.');
   const tier = standardReason ? software ? 'weak' : 'unsupported'
     : shaderF16 && (!knownCores || cores >= 8) && (!knownMemory || memoryGB >= 8) ? 'strong' : 'capable';

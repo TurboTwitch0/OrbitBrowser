@@ -60,6 +60,14 @@ test('editing and invitation examples preserve user details and stay out of unre
   }
 });
 
+test('Lite demonstrates keeping venue and date together while preserving the new arrangement', () => {
+  const event = 'our team picnic at Coast Park on Monday';
+  const context = localPrompt({ kind: 'lite', question: 'Write a short invitation to ' + event + '.' });
+  assert.ok(context.at(-1).content.includes(event));
+  assert.ok(context.filter(m => m.role === 'assistant').some(m => / at \w+ \w+ on \w+!/.test(m.content)));
+  assert.ok(!context.at(-1).content.includes('Oak House'));
+});
+
 test('item constraints apply to requests, including things and actions, without slicing a comparison or compound task', () => {
   for (const q of ['List two things I can do at home to waste less food.', 'Give me 2 small actions for today.', 'Suggest two simple habits.']) {
     assert.deepEqual(requestedFormat(q), { items: 2 });
@@ -86,6 +94,10 @@ test('local checks reject reversed processes even when the expected keywords occ
   assert.equal(checks('freezing', 'Freezing is when you turn liquid into a solid by losing heat, which means it turns back into a gas.'), false);
   assert.equal(checks('freezing', 'A liquid changes into a solid by absorbing heat.'), false);
   assert.equal(checks('freezing', 'A liquid changes into a solid when it loses enough heat.'), true);
+  assert.equal(checks('coffee', 'A silver spoon becomes warm when it comes into contact with hot coffee.'), false);
+  assert.equal(checks('coffee', 'Heat moves from the spoon into the coffee by conduction.'), false);
+  assert.equal(checks('coffee', 'The spoon absorbs heat from the coffee by conduction.'), true);
+  assert.equal(checks('conduction', 'A spoon gets warm because of the heat of the tea itself.'), false);
   assert.equal(checks('insulation', 'A coat traps air to dissipate heat more efficiently.'), false);
 });
 
@@ -128,6 +140,8 @@ test('an applied heat transfer example uses only the matching materials and does
   const answer = lessonReply(question);
   assert.match(answer.text, /warmer soup.*cooler iron ladle/);
   assert.doesNotMatch(lessonReply('In one sentence, what is thermal conduction?').text, /ladle/);
+  const lite = localPrompt({ question, kind: 'lite' });
+  assert.match(lite.at(-1).content, /heat move from the hot soup into the cooler iron ladle/);
   const turns = localPrompt({ question, kind: 'cpu' });
   assert.match(turns[0].content, /hot soup.*cooler iron ladle/);
   assert.equal(turns.at(-1).content, question);

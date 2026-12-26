@@ -17,6 +17,10 @@ export const localBasics = [
     all: [/notes/i, /please|could you|would you|would it|mind|appreciate/i], avoid: /as an AI|cannot|don.t have|unable|sorry/i },
 ];
 
+// Merely restating that a warm spoon touches the drink does not explain why.
+const heatTransfer = [/heat|energy|conduction/i, /contact|conduct|transfer|flows?|moves?|travels?/i];
+const backwardsHeat = /evaporat|high surface area|stainless|heat of the tea itself|surrounding air|melting point|hotter (?:object )?\(?(?:the )?(?:metal|spoon)|cooler (?:object )?\(?(?:the )?(?:tea|coffee)|(?:from|out of) (?:the )?(?:metal |silver )?spoon (?:to|into) (?:the )?(?:tea|coffee)/i;
+
 // A topic match does not prove a correct answer. Preserve the complete model
 // replies and review them, including those that pass every automated check.
 // The first six prompts are the earlier production sample. Cases after them
@@ -34,9 +38,9 @@ export const localAccuracy = [
   { id: 'club', text: 'Write a one-sentence invitation to our book club on Saturday.',
     all: [/book club/i, /Saturday/i, /join|invite|come|inviting|love to see/i], avoid: /fiction|fantasy|Friday|Sunday/i, sentences: 1 },
   { id: 'conduction', text: 'In one sentence, why does a metal spoon get warm in hot tea?',
-    all: [/tea/i, /heat|energ|warm/i, /contact|conduct|transfer|flows?|moves?|travels?/i], avoid: /evaporat|high surface area|stainless|heat of the tea itself|hotter (?:object )?\(?(?:the )?(?:metal|spoon)|cooler (?:object )?\(?(?:the )?tea/i, sentences: 1 },
+    all: [/\btea\b/i, /spoon/i, ...heatTransfer], avoid: backwardsHeat, sentences: 1 },
   { id: 'coffee', text: 'Why does a silver spoon become warm in coffee? Reply in one sentence.',
-    all: [/coffee/i, /heat|energy|warm/i, /contact|conduct|transfer|flows?|moves?|travels?/i], avoid: /evaporat|high surface area|stainless|hotter (?:object )?\(?(?:the )?(?:metal|spoon)|cooler (?:object )?\(?(?:the )?coffee/i, sentences: 1 },
+    all: [/coffee/i, /spoon/i, ...heatTransfer], avoid: backwardsHeat, sentences: 1 },
   { id: 'freezing', text: 'Explain freezing in one short sentence for kids.',
     all: [/solid|ice/i, /liquid|water/i, /cold|cool|heat|energy|temperatur/i], avoid: /evaporat|boil|\b(?:vapou?r|gas|steam)\b|(?:absorbs?|absorbing|gaining|gains?) (?:energy|heat)/i, sentences: 1 },
   { id: 'date-and-place', text: 'Draft a short invitation to our chess night at River Hall on Thursday.',
