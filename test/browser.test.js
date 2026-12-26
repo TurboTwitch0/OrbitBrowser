@@ -3814,3 +3814,100 @@ test('open search menus discard deleted history from another window without send
   assert.ok(await menu.isVisible());
   assert.deepEqual(calls, []);
 });
+
+test('ending a private session cannot flush its prompts, answers or drafts into the next conversation', async t => {
+  const { page, enter } = await launch(t, '/#orbit-dashboard', { init: () => {
+    if (!sessionStorage.getItem('seeded')) {
+      sessionStorage.setItem('seeded', 'yes');
+      sessionStorage.setItem('orbit.private-session.v1', '1');
+      localStorage.setItem('orbit.agent-workspace.v1', JSON.stringify({ browse: 'auto', draft: 'Keep this saved draft', turns: [] }));
+    }
+  } });
+  const query = page.locator('#orbit-dashboard-query');
+  await page.locator('#orbit-private-badge').waitFor();
+  await enter('#orbit-dashboard-query', '13579 + 25');
+  await page.locator('.orbit-agent-turn').last().locator('.or-answer-actions').waitFor();
+  await query.fill('A private draft about the oriole');
+  const read = () => page.evaluate(() => [localStorage.getItem('orbit.agent-workspace.v1'), localStorage.getItem('orbit.recent-searches.v1')].join(' '));
+  assert.doesNotMatch(await read(), /13579|13604|oriole/);
+  page.on('dialog', dialog => dialog.accept());
+  await page.locator('#orbit-private-end').click();
+  await page.locator('#orbit-private-badge').waitFor({ state: 'detached' });
+  await query.waitFor();
+  const draft = await query.inputValue();
+  await enter('#orbit-dashboard-query', '8 + 16');
+  await page.waitForFunction(() => localStorage.getItem('orbit.agent-workspace.v1')?.includes('8 + 16'));
+  assert.doesNotMatch(await read(), /13579|13604|oriole/);
+  assert.equal(draft, 'Keep this saved draft');
+  assert.equal(await page.locator('.orbit-agent-turn').count(), 1);
+});
+
+test('an interrupted backup is recovered before workspace settings and notes are read', async t => {
+  const { page } = await launch(t, '/', { init: () => {
+    localStorage.setItem('orbit.settings', '{"name":"Unfinished change"}');
+    localStorage.setItem('orbit.backup-journal.v1', JSON.stringify({ version: 1, stage: 'restoring',
+      previous: { 'orbit.settings': '{"name":"My saved name"}', 'orbit.answer-notes.v1': JSON.stringify([{
+        id: 'note-11111111-1111-4111-8111-111111111111', title: 'Preserved hawthorn', text: 'Restore this original text',
+        spaceId: 'home', category: 'answer-note', origin: 'user' }]) },
+    }));
+  } });
+  await page.locator('#settings-toggle').click();
+  assert.equal(await page.locator('#settings-name').inputValue(), 'My saved name');
+  await page.keyboard.press('Escape');
+  await page.locator('#command-input').fill('Preserved hawthorn');
+  await page.locator('#command-input-suggestions [role=option]').filter({ hasText: 'Note · Home' }).first().waitFor();
+});
+
+test('disabling online services takes effect in other open windows and preserves the previous switches', async t => {
+  const { page, calls, enter } = await launch(t, '/#orbit-dashboard');
+  const other = await page.context().newPage();
+  await other.goto(origin);
+  await other.locator('#settings-toggle').click();
+  await other.locator('#open-privacy-center').click();
+  await other.locator('[data-feature=ai]').uncheck();
+  await other.locator('[data-feature=reader]').uncheck();
+  await page.bringToFront();
+  await page.locator('.orbit-browse-switch button:disabled').waitFor();
+  await enter('#orbit-dashboard-query', 'Explain evaporation');
+  await page.locator('.orbit-agent-turn').last().waitFor();
+  assert.match(await page.locator('.orbit-agent-turn').last().innerText(), /liquid/i);
+  assert.deepEqual(calls, []);
+  const result = await page.evaluate(async () => {
+    try { await fetch('/api/orbit-reader', { method: 'POST', body: '{}' }); return 'sent'; }
+    catch (error) { return error.reason; }
+  });
+  assert.equal(result, 'privacy-disabled');
+  assert.equal(await page.evaluate(() => fetch('https://en.wikipedia.org/w/api.php?action=query')
+    .then(() => 'sent', error => error.reason)), 'privacy-disabled');
+  assert.equal(await page.evaluate(() => fetch('/api/orbit-sources', { method: 'POST', body: '{}' })
+    .then(() => 'sent', error => error.reason)), 'privacy-disabled');
+  await other.locator('[data-feature=ai]').check();
+  await page.locator('.orbit-browse-switch button:disabled').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.orbit-browse-switch [aria-pressed=true]').innerText(), 'Auto');
+});
+
+test('disabled drafts do not replace an earlier draft or reappear after another window turns saving on', async t => {
+  const { page, enter } = await launch(t, '/#orbit-dashboard', { init: () => {
+    if (localStorage.getItem('orbit.agent-workspace.v1')) return;
+    localStorage.setItem('orbit.privacy.v1', JSON.stringify({ features: { drafts: false } }));
+    localStorage.setItem('orbit.agent-workspace.v1', JSON.stringify({ draft: 'Finish the budget tomorrow', turns: [] }));
+  } });
+  const query = page.locator('#orbit-dashboard-query');
+  await query.waitFor();
+  assert.equal(await query.inputValue(), '');
+  await query.fill('private notes on appointments');
+  const other = await page.context().newPage();
+  await other.goto(origin);
+  await other.locator('#settings-toggle').click();
+  await other.locator('#open-privacy-center').click();
+  await other.locator('[data-feature=drafts]').check();
+  await page.bringToFront();
+  await enter('#orbit-dashboard-query', '24 + 17');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('orbit.agent-workspace.v1')).turns.length === 1);
+  const current = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.agent-workspace.v1')));
+  assert.equal(current.draft, 'Finish the budget tomorrow');
+  assert.doesNotMatch(JSON.stringify(current), /appointments/);
+  await page.reload();
+  await query.waitFor();
+  assert.equal(await query.inputValue(), 'Finish the budget tomorrow');
+});

@@ -222,6 +222,7 @@ export async function searchReferences(query, { signal } = {}) {
     if (timedOut) throw new ReferenceSearchError('timeout', 'Reference search took too long. Please try again.');
     if (signal?.aborted || controller.signal.aborted) throw new ReferenceSearchError('aborted', 'Reference search was canceled.');
     if (error instanceof ReferenceSearchError) throw error;
+    if (error?.reason === 'privacy-disabled') throw error;
     throw new ReferenceSearchError('network', 'Could not reach Wikipedia. Check your connection and try again.');
   } finally {
     clearTimeout(timeout);

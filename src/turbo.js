@@ -3,6 +3,7 @@ import './turbo.css';
 import './turbo-screen.css';
 import { icon } from './icons.js';
 import { chatStorage, chatVersions, reconcileChats } from './chat-storage.js';
+import { canPersist } from './privacy.js';
 import { TURBO_APPS as UNIVERSE_APPS, EXTERNAL_APPS, TURBO_AI_DESTINATIONS, TURBO_UNIVERSE_URL } from './turbo-catalog.js';
 import { localModel, modelPresentation, modelLabels } from './local-model.js';
 import { lengthOptions, creativityOptions, generationSummary } from './local-ai.js';
@@ -60,6 +61,7 @@ let cloudAccessCode = '';
 const STORAGE = 'orbit.turbo.conversations.v1';
 const DRAFTS = 'orbit.turbo.drafts.v1';
 function readDrafts() {
+  if (!canPersist(DRAFTS)) return new Map();
   try {
     const value = JSON.parse(sessionStorage.getItem(DRAFTS));
     if (!value || typeof value !== 'object' || Array.isArray(value)) return new Map();
@@ -70,6 +72,7 @@ function readDrafts() {
 }
 
 function saveDrafts(drafts) {
+  if (!canPersist(DRAFTS)) return;
   try {
     const recent = [...drafts.entries()].filter(([, text]) => !isPrivatePrompt(text)).slice(-MAX_THREADS * 2);
     if (recent.length) sessionStorage.setItem(DRAFTS, JSON.stringify(Object.fromEntries(recent)));
@@ -530,6 +533,10 @@ export function mountTurbo(root, {
 
   function persist(removeId) {
     if (thread()?.private && !removeId) return;
+    if (!canPersist(STORAGE)) {
+      query('.turbo-rail-foot').lastChild.textContent = ' Chat saving is off in this tab';
+      return false;
+    }
     receiveChanges();
     const threads = removeId ? state.threads.filter(item => item.id !== removeId) : state.threads;
     // Private turns stay ephemeral in both on-device and hosted chats.
@@ -1402,7 +1409,7 @@ export function mountTurbo(root, {
       const resultText = (issue ? 'Partial results. ' + issue.message + ' ' : '') +
         `Found ${references.length} Wikipedia ${references.length === 1 ? 'article' : 'articles'}.`;
       announcement = resultText;
-      if (!issue) rememberSearch(text, 'research');
+      if (!issue && canPersist(STORAGE) && !item.private) rememberSearch(text, 'research');
       rememberDraft('', previousDraftKey);
       const flags = issue ? { local: true, partial: true } : {};
       saveMessage(item, { role: 'user', text, ...flags }, { role: 'assistant', text: resultText, references, searchQuery, ...flags });

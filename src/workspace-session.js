@@ -1,20 +1,29 @@
 import { objectFromStorage, save } from './state.js';
 
 const activityKey = 'orbit.recent-tabs.v1';
+// Fall back to this tab only if the browser cannot persist recent activity.
+// Construct each future save from disk so blocked visits cannot leak later.
+let temporaryRecent;
 const positionsKey = 'orbit.workspace-positions.v1';
-const recent = objectFromStorage(activityKey);
 const panels = ['#workspace', '.orbit-page', '.sidebar-scroll', '.orbit-answer-note textarea', '[data-page-field="journal-body"]',
   '.library-reader', '.turbo-messages', '.turbo-thread-list'];
 
 export function markRecent(spaceId, tabId) {
   if (!spaceId || !tabId || tabId === 'today' || tabId === 'turboagents') return;
+  const recent = objectFromStorage(activityKey);
   const previous = Array.isArray(recent[spaceId]) ? recent[spaceId] : [];
   if (previous[0] === tabId) return;
   recent[spaceId] = [tabId, ...previous.filter(id => id !== tabId)].slice(0, 24);
-  save(activityKey, recent);
+  if (save(activityKey, recent)) temporaryRecent = undefined;
+  else {
+    temporaryRecent ??= recent;
+    const prior = Array.isArray(temporaryRecent[spaceId]) ? temporaryRecent[spaceId] : [];
+    temporaryRecent[spaceId] = [tabId, ...prior.filter(id => id !== tabId)].slice(0, 24);
+  }
 }
 
 export function quickAccess(space, webTabs = []) {
+  const recent = temporaryRecent || objectFromStorage(activityKey);
   const ids = Array.isArray(recent[space.id]) ? recent[space.id] : [];
   const available = [...space.tabs, ...webTabs.filter(tab => tab.spaceId === space.id)]
     .filter(tab => tab.category !== 'dashboard' && tab.id !== 'turboagents');

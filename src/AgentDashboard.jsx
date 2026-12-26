@@ -24,6 +24,7 @@ import { bindSearchField } from './search-field.js';
 import { localModel, modelPresentation } from './local-model.js';
 import { LocalModelControl } from './LocalModelControl.jsx';
 import { read, save } from './state.js';
+import { canPersist, featureEnabled } from './privacy.js';
 import { icon } from './icons.js';
 import { planCoordinator, updateCoordinatorStep } from './agent-plan.js';
 import { agentSystemById } from './agent-system.js';
@@ -32,6 +33,11 @@ const DASHBOARD_STORAGE = 'orbit.agent-workspace.v1';
 const TRANSCRIPT_VIEW = 'orbit.agent-position.v1';
 const MAX_PROMPT = 1200;
 const MAX_TURNS = 16;
+const networkAllowed = () => featureEnabled('ai');
+function watchPrivacy(listener) {
+  window.addEventListener('orbit:privacy-change', listener);
+  return () => window.removeEventListener('orbit:privacy-change', listener);
+}
 const pagePrompts = ['Key points', 'Quiz me', 'Make a 15-minute plan'];
 const examples = [
   { agent: 'TabManager', prompt: 'Summarize my open tabs', workflow: 'tabs' },
@@ -134,8 +140,10 @@ export function AgentDashboard({
   const saved = storage.initial;
   const persisted = useRef(saved);
   const lastComposer = useRef(saved);
-  const [browse, setBrowse] = useState(saved.browse);
-  const [draft, setDraft] = useState(saved.draft);
+  const [browseChoice, setBrowse] = useState(saved.browse);
+  const allowOnline = React.useSyncExternalStore(watchPrivacy, networkAllowed);
+  const browse = allowOnline ? browseChoice : 'off';
+  const [draft, setDraft] = useState(() => canPersist('orbit.turbo.drafts.v1') ? saved.draft : '');
   const [turns, setTurns] = useState(saved.turns);
   const [workflow, setWorkflow] = useState(saved.workflow);
   const [request, setRequest] = useState(null);
@@ -161,7 +169,7 @@ export function AgentDashboard({
   // A long transcript makes the saved record large, so typing must not write it
   // on every key. The draft goes in after a short pause and on leaving the page.
   const latest = useRef({});
-  latest.current = { browse, draft, workflow, turns, pageScope };
+  latest.current = { browse: browseChoice, draft, workflow, turns, pageScope };
   const draftTimer = useRef(null);
   const saveFailed = useRef(false);
   function receiveChanges() {
@@ -183,6 +191,7 @@ export function AgentDashboard({
   function writeDashboard(clear = false) {
     clearTimeout(draftTimer.current);
     draftTimer.current = null;
+    if (!canPersist(DASHBOARD_STORAGE)) return false;
     receiveChanges();
     const { browse, draft, workflow, turns, pageScope } = latest.current;
     const composer = pageScope ? savedDraft.current : { draft, workflow };
@@ -191,9 +200,10 @@ export function AgentDashboard({
     const next = { ...persisted.current, turns: clear ? [] : turns.filter(retainedTurn) };
     // An idle tab must not replace another tab's more recent composer settings.
     for (const key of Object.keys(fields)) {
+      if (key === 'draft' && !canPersist('orbit.turbo.drafts.v1')) continue;
       if (fields[key] !== lastComposer.current[key]) next[key] = fields[key];
     }
-    if (clear && !pageScope) fields.draft = next.draft = '';
+    if (clear && !pageScope && canPersist('orbit.turbo.drafts.v1')) fields.draft = next.draft = '';
     if (!storage.write(next)) return false;
     persisted.current = next;
     lastComposer.current = fields;
@@ -201,10 +211,10 @@ export function AgentDashboard({
   }
   function storeDashboard() {
     const success = writeDashboard();
-    if (!success && !saveFailed.current) notify?.('Chat changes could not be saved. Check site storage.', 'error');
+    if (!success && !saveFailed.current && canPersist(DASHBOARD_STORAGE)) notify?.('Chat changes could not be saved. Check site storage.', 'error');
     saveFailed.current = !success;
   }
-  useEffect(() => { storeDashboard(); }, [browse, workflow, turns, pageScope]);
+  useEffect(() => { storeDashboard(); }, [browseChoice, workflow, turns, pageScope]);
   useEffect(() => {
     clearTimeout(draftTimer.current);
     draftTimer.current = setTimeout(storeDashboard, 300);
@@ -542,11 +552,12 @@ export function AgentDashboard({
       if (signal.aborted) return;
       const status = replyState(result);
       if (status === 'unavailable' && result.kind !== 'unavailable') throw new Error('No answer was returned. Try again.');
-      if (status === 'complete' && !result.private && browse === 'auto' && result.kind !== 'address' && !source && !target) rememberSearch(question, next);
+      if (status === 'complete' && !result.private && browse === 'auto' && result.kind !== 'address' && !source && !target && canPersist(DASHBOARD_STORAGE)) rememberSearch(question, next);
       if (status === 'unavailable' && fromComposer) setDraft(text => text || question);
       setAnnounce(replyAnnouncement(result));
       const attached = target && context.webTabs.find(tab => tab.id === target.tabId && tab.url === target.url);
-      const turn = { id, when: Date.now(), question, workflow: next, spaceId: context.spaceId, result, activity,
+      const turn = { id, when: Date.now(), question, workflow: next, spaceId: context.spaceId,
+        result: canPersist(DASHBOARD_STORAGE) ? result : { ...result, private: true }, activity,
         expand: result.kind === 'unavailable' && !expandPage && attached &&
           (target.selection || !attached.paragraphs?.length) ? (attached.paragraphs?.length ? 'local' : 'public') : undefined,
         retryFrom: status !== 'complete' ? prior?.id : undefined,
@@ -634,7 +645,7 @@ export function AgentDashboard({
   function deleteChat() {
     setConfirmClear(false);
     const cleared = { ...latest.current, turns: [], draft: '' };
-    if (!writeDashboard(true) && turns.some(retainedTurn)) {
+    if (canPersist(DASHBOARD_STORAGE) && !writeDashboard(true) && turns.some(retainedTurn)) {
       setNotice('Could not clear the saved chat. Check site storage and try again.');
       input.current?.focus({ preventScroll: true });
       return;
@@ -704,7 +715,7 @@ export function AgentDashboard({
           setConfirmClear(false);
           input.current?.focus({ preventScroll: true });
         }}>
-        <span>Clear this chat? Saved notes and Canvas cards stay.</span>
+        <span>{canPersist(DASHBOARD_STORAGE) ? 'Clear this chat? Saved notes and Canvas cards stay.' : 'Clear this view? Previously saved chats stay on this device.'}</span>
         <button type="button" onClick={deleteChat}>Clear chat</button>
         <button ref={cancelClear} type="button" onClick={() => { setConfirmClear(false); input.current?.focus({ preventScroll: true }); }}>Cancel</button>
       </div>}
@@ -736,7 +747,8 @@ export function AgentDashboard({
           <button type="button" className="orbit-mention" aria-label="Choose a TurboAgent" title="Choose a TurboAgent (@)" data-mention="">@</button>
           <div className="orbit-browse-switch" role="group" aria-label="Browse Web">
             <span>Browse Web</span>
-            <button type="button" aria-pressed={browse === 'auto'} onClick={() => changeBrowse('auto')}>Auto</button>
+            <button type="button" aria-pressed={browse === 'auto'} disabled={!allowOnline}
+              title={allowOnline ? undefined : 'Online search is off in Privacy Center'} onClick={() => changeBrowse('auto')}>Auto</button>
             <button type="button" aria-pressed={browse === 'off'} onClick={() => changeBrowse('off')}>Off</button>
           </div>
           {request ? <button key="stop" type="button" className="orbit-send" onClick={event => {
@@ -746,7 +758,7 @@ export function AgentDashboard({
             <button key="ask" type="submit" className="orbit-send" disabled={!draft.trim()}>Ask Orbit <span aria-hidden="true">↑</span></button>}
         </div>
       </form>
-      <p className="orbit-agent-privacy">{pageScope ? 'Page questions stay on this device. Remove the page to ask about other topics.' : browse === 'auto' ? 'Auto looks up public topics online. Tab and note searches stay on this device.' : 'Off uses only this device.'}</p>
+      <p className="orbit-agent-privacy">{pageScope ? 'Page questions stay on this device. Remove the page to ask about other topics.' : !allowOnline ? 'Online search is off in Privacy Center. Local tools are available.' : browse === 'auto' ? 'Auto looks up public topics online. Tab and note searches stay on this device.' : 'Off uses only this device.'}</p>
     </div>
   </section>;
 }

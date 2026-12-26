@@ -150,8 +150,7 @@ export function readJson(storage, key, fallback) {
 
 export function writeJson(storage, key, value) {
   try {
-    storage?.setItem(key, JSON.stringify(value));
-    return true;
+    return Boolean(storage) && storage.setItem(key, JSON.stringify(value)) !== false;
   } catch { return false; }
 }
 

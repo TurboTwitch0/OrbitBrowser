@@ -1,6 +1,6 @@
 import {
   DATA_GROUPS, escapePrivacy as escape, setFeature, isPrivateSession,
-  setPrivateSession, privacyFeatures, storageReport, quotaStatus, createBackup,
+  setPrivateSession, endPrivateSession, needsPrivacyReload, privacyFeatures, storageReport, quotaStatus, createBackup,
   validateBackup, restoreBackup, undoLastRestore, recoverInterruptedWrites, clearStorage,
   trashEntries, restoreClear, deleteTrashEntry, clearCaches,
 } from './privacy.js';
@@ -121,10 +121,11 @@ export function mountPrivacyCenter(root, { notify } = {}) {
     const target = event.target.closest('button, [data-clear-group]');
     if (!target || busy) return;
     if (target.dataset.privateToggle !== undefined) {
-      const next = !isPrivateSession();
-      setPrivateSession(next);
-      notify?.(next ? 'Private session started. New activity will not be saved.' : 'Private session ended. Nothing new was saved.', next ? 'success' : 'success');
-      refresh(next ? 'Private session is on.' : 'Private session is off.');
+      if (isPrivateSession()) return endPrivateSession();
+      if (!setPrivateSession(true)) return refresh('This browser could not start a private session. Private session is still off.');
+      pending = null;
+      refresh('Private session is on. Ending it reloads Orbit and discards unsaved activity in this tab.');
+      root.querySelector('[data-private-toggle]')?.focus();
       return;
     }
     if (target.dataset.clearGroup) {
@@ -210,9 +211,12 @@ export function mountPrivacyCenter(root, { notify } = {}) {
   root.addEventListener('change', async event => {
     const feature = event.target.closest('[data-feature]');
     if (feature) {
-      const ok = setFeature(feature.dataset.feature, feature.checked);
-      if (!ok) notify?.('Orbit could not save that privacy setting.', 'error');
-      refresh(feature.checked ? 'This feature may save or send data again.' : 'This feature is off. New saves or requests are blocked.');
+      const id = feature.dataset.feature;
+      const ok = setFeature(id, feature.checked);
+      if (!ok) refresh('Orbit could not save that privacy setting. The previous choice is still in effect.');
+      else if (feature.checked && needsPrivacyReload(id)) refresh('Reload Orbit to resume saving. Unsaved activity from while saving was off will be discarded.');
+      else refresh(feature.checked ? 'This feature may save or send data again.' : 'This feature is off. New saves or requests are blocked.');
+      root.querySelector('[data-feature="' + id + '"]')?.focus();
       return;
     }
     const file = event.target.closest('[data-backup-file]');

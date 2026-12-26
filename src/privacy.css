@@ -65,11 +65,14 @@
 .pc-foot p { margin: 0; color: var(--muted, #b1adc0); font-size: 11px; max-width: 60ch; }
 .pc-shell input, .pc-shell select, .pc-shell textarea { font-size: 13px; }
 
+html[data-private-session] body { display: flex; flex-direction: column; height: var(--orbit-vv-height, 100dvh); }
+html[data-private-session] #orbit-root { flex: 1; min-height: 0; }
+html[data-private-session] .orbit-split { height: 100%; }
 #orbit-private-badge {
-  position: fixed; top: 10px; right: 12px; z-index: 80; display: flex; align-items: center; gap: 10px;
-  max-width: min(560px, calc(100vw - 24px)); padding: 8px 10px 8px 12px; border-radius: 10px;
-  background: #241d16; border: 1px solid rgb(255 174 120 / .5); color: #ffe9d9;
-  font: 12px/1.35 Inter, system-ui, sans-serif; box-shadow: 0 10px 30px -12px #000;
+  order: -1; display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: max(3px, var(--orbit-safe-top, 0px)) 12px 3px;
+  background: #241d20; border-bottom: 1px solid rgb(255 174 120 / .32); color: #ffe9d9;
+  font: 12px/1.35 var(--font-sans);
 }
 #orbit-private-badge button { min-height: 30px; padding: 4px 9px; border: 1px solid rgb(255 174 120 / .4); border-radius: 7px; background: rgb(255 174 120 / .14); color: inherit; font: inherit; cursor: pointer; }
 #orbit-private-badge button:hover { background: rgb(255 174 120 / .24); }
@@ -80,7 +83,8 @@
   .pc-switches { grid-template-columns: 1fr; }
   .pc-trash li, .pc-group { align-items: flex-start; }
   .pc-button { min-height: 40px; }
-  #orbit-private-badge { top: auto; bottom: calc(74px + env(safe-area-inset-bottom)); left: 10px; right: 10px; max-width: none; }
+  #orbit-private-badge button { flex: none; min-height: 36px; }
+  #orbit-private-badge span span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pc-meter-bar i { transition: none; }

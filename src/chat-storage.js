@@ -16,7 +16,7 @@ export function chatStorage(key, normalize) {
   function write(value) {
     try {
       const raw = JSON.stringify(value);
-      if (raw !== previous) localStorage.setItem(key, raw);
+      if (raw !== previous && localStorage.setItem(key, raw) === false) return false;
       previous = raw;
       return true;
     } catch {

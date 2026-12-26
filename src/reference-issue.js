@@ -1,6 +1,7 @@
 // Cross the API boundary with a small set of reason codes. Never surface
 // a provider's raw exception, which can contain the query or a signed URL.
 const guidance = {
+  'privacy-disabled': 'Online search is off in Privacy Center. Use a saved reading or turn online search back on.',
   offline: 'You’re offline. Reconnect to search public sources or open a saved reading.',
   network: 'Couldn’t reach the reference service. Check your connection and try again.',
   timeout: 'The reference service took too long. Try again in a moment.',
@@ -15,7 +16,7 @@ const guidance = {
 
 export function referenceIssue(error) {
   const status = error?.status;
-  let code = error?.code;
+  let code = error?.reason === 'privacy-disabled' ? 'privacy-disabled' : error?.code;
   if (status === 429) code = 'rate-limit';
   else if (status === 401 || status === 403 || status === 451) code = 'restricted';
   else if (status === 400 || status === 415) code = 'invalid-query';

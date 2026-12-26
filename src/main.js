@@ -1,3 +1,4 @@
+import { privacyRecovery } from './privacy-bootstrap.js';
 import '@fontsource-variable/inter';
 import '@fontsource/instrument-serif/latin-400.css';
 import '@fontsource/instrument-serif/latin-400-italic.css';
@@ -30,7 +31,7 @@ import { loadHighlights } from './highlights.js';
 import { ACCENTS, AMBIENT_MOODS, CONTRASTS, applyAccent, applyContrast, normalizeAccent, normalizeContrast, normalizeMood } from './themes.js';
 import { deviceCacheSummary, deviceData, deviceSummary } from './device-data.js';
 import { mountMobile } from './mobile.js';
-import { initPrivacy, applyPrivacyIndicator } from './privacy.js';
+import { setPrivacyNotifier, applyPrivacyIndicator } from './privacy.js';
 import './design-system.css';
 import './mobile.css';
 import './privacy.css';
@@ -1613,8 +1614,11 @@ document.addEventListener('keydown', event => {
 });
 
 toast.querySelector('#dismiss-toast').addEventListener('click', hideToast);
-const privacyRecovery = initPrivacy({ notify: showToast });
-window.addEventListener('orbit:privacy-change', () => applyPrivacyIndicator());
+setPrivacyNotifier(showToast);
+window.addEventListener('orbit:privacy-change', event => {
+  applyPrivacyIndicator();
+  if (event.detail?.external && app.querySelector('#privacy-dialog[open]')) privacyCenter?.refresh('Privacy settings changed in another window.');
+});
 window.addEventListener('orbit:storage-failed', () => showToast('Browser storage is full. Export a backup, then remove old chats, research or cached files in the Privacy Center.', 'error'));
 try {
   const privacyNotice = sessionStorage.getItem('orbit.privacy.notice');

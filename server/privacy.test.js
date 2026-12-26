@@ -283,3 +283,37 @@ test('private mode blocks a session draft and a local history write at the same 
   assert.equal(sessionStorage.getItem('orbit.turbo.drafts.v1'), null);
   assert.equal(localStorage.getItem('orbit.recent-searches.v1'), null);
 });
+
+test('a blocked private write never reports storage success or advances a chat revision', async () => {
+  useStorage();
+  const { save } = await import('../src/state.js');
+  const { writeJson } = await import('../src/board-system.js');
+  const { chatStorage } = await import('../src/chat-storage.js');
+  const key = 'orbit.agent-workspace.v1';
+  const old = { turns: [], draft: 'existing' };
+  assert.equal(save(key, old), true);
+  const chat = chatStorage(key, value => value);
+  setPrivateSession(true);
+  assert.equal(save('orbit.recent-searches.v1', [{ query: 'personal' }]), false);
+  assert.equal(writeJson(localStorage, 'orbit.boards.v1', { private: true }), false);
+  assert.equal(chat.write({ ...old, draft: 'private' }), false);
+  assert.equal(chat.changes(), null);
+  assert.deepEqual(JSON.parse(localStorage.getItem(key)), old);
+  assert.equal(save('orbit.settings', { accent: 'ember' }), true);
+  setPrivateSession(false);
+  assert.equal(setFeature('chats', false), true);
+  assert.equal(chat.write({ ...old, draft: 'hidden' }), false);
+  assert.equal(sessionStorage.setItem('orbit.turbo.drafts.v1', '{"new":"hidden"}'), false);
+  assert.equal(sessionStorage.getItem('orbit.turbo.drafts.v1'), null);
+});
+
+test('updating one preference merges newer choices from another tab and keeps unknown fields', () => {
+  useStorage();
+  localStorage.setItem(PRIVACY_KEY, JSON.stringify({ version: 1, future: 'kept', features: { ai: false, future: false } }));
+  assert.equal(setFeature('reader', false), true);
+  const stored = JSON.parse(localStorage.getItem(PRIVACY_KEY));
+  assert.equal(stored.features.ai, false);
+  assert.equal(stored.features.reader, false);
+  assert.equal(stored.features.future, false);
+  assert.equal(stored.future, 'kept');
+});

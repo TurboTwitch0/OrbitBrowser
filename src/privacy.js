@@ -17,7 +17,7 @@ const EXCLUDED_BACKUP = new Set([TRASH_KEY, JOURNAL_KEY, PRIVACY_KEY, PRIVATE_KE
 export const FEATURES = Object.freeze([
   { id: 'history', label: 'Browsing history', detail: 'Tabs, page history, the last open tab and where you left off.' },
   { id: 'recent', label: 'Recent activity', detail: 'Recent tabs, recent searches and panel positions.' },
-  { id: 'drafts', label: 'Saved drafts', detail: 'Text kept in note and saved-link forms before you submit.' },
+  { id: 'drafts', label: 'Saved drafts', detail: 'Text kept in chat, note and saved-link forms before you submit.' },
   { id: 'chats', label: 'Chats and prompts', detail: 'Turbo AI and TurboAgents conversations on this device.' },
   { id: 'memory', label: 'Memory items', detail: 'Facts you asked Orbit to remember. Existing items stay until you clear them.' },
   { id: 'ai', label: 'Online search and hosted AI', detail: 'Sends search topics to reference services, or your chat to the hosted AI. Off keeps these requests on your device.' },
@@ -98,6 +98,9 @@ let notifySink = null;
 let blockedAt = 0;
 let features = {};
 let privateMode = false;
+let featureRecord;
+let listening = false;
+const paused = new Set();
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -139,15 +142,31 @@ export function featureFor(key) {
   return BY_KEY.get(key)?.feature || null;
 }
 
-export function reloadPrivacy() {
-  const stored = parse(readRaw(LOCAL(), PRIVACY_KEY), {});
+function readFeatures(raw) {
+  const stored = parse(raw, {});
+  featureRecord = raw;
   features = Object.fromEntries(FEATURES.map(item => [item.id, stored?.features?.[item.id] !== false]));
+  return stored;
+}
+
+function syncFeatures() {
+  if (!listening) return;
+  const raw = readRaw(LOCAL(), PRIVACY_KEY);
+  if (raw !== featureRecord) readFeatures(raw);
+}
+
+export function reloadPrivacy() {
+  const stored = readFeatures(readRaw(LOCAL(), PRIVACY_KEY));
   privateMode = readRaw(SESSION(), PRIVATE_KEY) === '1';
-  if (!stored?.features) rawSet(LOCAL(), PRIVACY_KEY, JSON.stringify({ version: 1, features }));
+  if (!stored?.features && !featureRecord) {
+    const raw = JSON.stringify({ version: 1, features });
+    if (rawSet(LOCAL(), PRIVACY_KEY, raw)) featureRecord = raw;
+  }
   return features;
 }
 
 export function featureEnabled(id) {
+  syncFeatures();
   return features[id] !== false;
 }
 
@@ -157,10 +176,12 @@ export function privacyFeatures() {
 
 export function setFeature(id, enabled) {
   if (!FEATURES.some(item => item.id === id)) return false;
-  const next = { ...features, [id]: enabled === true };
-  if (!rawSet(LOCAL(), PRIVACY_KEY, JSON.stringify({ version: 1, features: next }))) return false;
-  features = next;
-  dispatch('orbit:privacy-change', { feature: id, enabled: next[id] });
+  const stored = readFeatures(readRaw(LOCAL(), PRIVACY_KEY));
+  const next = { ...stored?.features, ...features, [id]: enabled === true };
+  const raw = JSON.stringify({ version: 1, ...stored, features: next });
+  if (!rawSet(LOCAL(), PRIVACY_KEY, raw)) return false;
+  readFeatures(raw);
+  dispatch('orbit:privacy-change', { feature: id, enabled: features[id] });
   return true;
 }
 
@@ -169,11 +190,39 @@ export function isPrivateSession() {
 }
 
 export function setPrivateSession(enabled) {
+  const ok = enabled === true ? rawSet(SESSION(), PRIVATE_KEY, '1') : rawRemove(SESSION(), PRIVATE_KEY);
+  if (!ok) return privateMode;
   privateMode = enabled === true;
-  if (privateMode) rawSet(SESSION(), PRIVATE_KEY, '1');
-  else rawRemove(SESSION(), PRIVATE_KEY);
   dispatch('orbit:privacy-change', { private: privateMode });
   return privateMode;
+}
+
+// Keep this document's guard active through blur, pagehide and React teardown.
+// Only the new document can resume normal saves. Turning the guard off in
+// place would flush queued private prompts and navigation to ordinary storage.
+export function endPrivateSession() {
+  if (!privateMode || !globalThis.confirm('End the private session and reload Orbit? Unsaved activity in this tab will be discarded.')) return;
+  if (!rawRemove(SESSION(), PRIVATE_KEY)) {
+    notifySink?.('Could not end this private session. Close the tab to discard it.', 'error');
+    return;
+  }
+  globalThis.location.reload();
+}
+
+export const needsPrivacyReload = feature => paused.has(feature);
+
+// A disabled feature can retain activity in memory. Do not replay those
+// changes if this or another window subsequently turns saving back on.
+export function canPersist(key) {
+  syncFeatures();
+  const owner = featureFor(key);
+  if (key === 'orbit.turbo.drafts.v1' && (features.chats === false || paused.has('chats'))) {
+    if (!privateMode && listening) paused.add('chats');
+    return false;
+  }
+  if (owner && !privateMode && features[owner] === false && listening) paused.add(owner);
+  if (paused.has(owner)) return false;
+  return writeAllowed(key);
 }
 
 // Pure decision function, used by the storage hook and the regression tests.
@@ -184,8 +233,9 @@ export function writeAllowed(key, { privateSession = privateMode, featureMap = f
     // Preferences are safe to keep. Everything that records activity or user
     // content stays in this tab only.
     return ['orbit.settings', 'orbit.audio', 'orbit.research.style', 'orbit.memory-enabled.v1',
-      'orbit.search-by-meaning.v1', 'orbit.local-ai.settings.v1', 'orbit.local-ai.stats.v1'].includes(key);
+      'orbit.search-by-meaning.v1', 'orbit.local-ai.settings.v1', 'orbit.local-ai.stats.v1', 'orbit.turbo.model.v1'].includes(key);
   }
+  if (key === 'orbit.turbo.drafts.v1' && featureMap.chats === false) return false;
   const owner = featureFor(key);
   return !owner || featureMap[owner] !== false;
 }
@@ -197,11 +247,14 @@ export function removalAllowed(key, { privateSession = privateMode } = {}) {
 }
 
 function announceBlocked(key, action) {
+  // Automatic position and history writes happen on almost every interaction.
+  // The private badge and chat status already describe that behavior.
+  if (['chats', 'history', 'recent', 'drafts'].includes(featureFor(key))) return;
   const now = Date.now();
   if (now - blockedAt < 1500) return;
   blockedAt = now;
   dispatch('orbit:privacy-block', { key, action });
-  notifySink?.(privateMode ? 'Private session: this ' + action + ' was not saved.' : 'Saving is off for this feature in Privacy settings.', 'error');
+  notifySink?.(privateMode ? 'Private session is on. This change was not saved.' : 'Saving is off for this feature in Privacy Center.', 'error');
 }
 
 export function setPrivacyNotifier(notify) {
@@ -225,32 +278,26 @@ export function installPrivacyGuard() {
     originalClear.set(storage, storage.clear.bind(storage));
   }
   const proto = Object.getPrototypeOf(local || session);
-  if (!proto || proto.__orbitPrivacyGuard) return false;
-  proto.__orbitPrivacyGuard = true;
+  if (!proto || proto === Object.prototype || proto.__orbitPrivacyGuard) return false;
+  Object.defineProperty(proto, '__orbitPrivacyGuard', { value: true });
   proto.setItem = function setItem(key, value) {
-    const isSession = this === SESSION();
-    if (key === PRIVATE_KEY) return originalSet.get(this)?.call(this, key, value);
-    if (isSession) {
-      const owner = featureFor(key);
-      if ((privateMode && isOrbitKey(key)) || (owner && features[owner] === false)) {
-        announceBlocked(key, 'save');
-        return;
-      }
-    } else if (!writeAllowed(key)) {
+    key = String(key);
+    if (!canPersist(key) || (this === SESSION() && privateMode && isOrbitKey(key) && key !== PRIVATE_KEY)) {
       announceBlocked(key, 'save');
-      return;
+      return false;
     }
     return originalSet.get(this)?.call(this, key, value);
   };
   proto.removeItem = function removeItem(key) {
-    if (this === LOCAL() ? !removalAllowed(key) : (privateMode && isOrbitKey(key) && key !== PRIVATE_KEY)) {
+    key = String(key);
+    if (!removalAllowed(key) || (this === SESSION() && !canPersist(key))) {
       announceBlocked(key, 'delete');
-      return;
+      return false;
     }
     return originalRemove.get(this)?.call(this, key);
   };
   proto.clear = function clear() {
-    if (privateMode) { announceBlocked('*', 'clear'); return; }
+    if (privateMode) { announceBlocked('*', 'clear'); return false; }
     return originalClear.get(this)?.call(this);
   };
   return true;
@@ -260,6 +307,19 @@ export function initPrivacy({ notify } = {}) {
   if (notify) setPrivacyNotifier(notify);
   installPrivacyGuard();
   reloadPrivacy();
+  if (!listening && globalThis.addEventListener) {
+    listening = true;
+    globalThis.addEventListener('storage', event => {
+      if (event.key !== PRIVACY_KEY && event.key !== null) return;
+      syncFeatures();
+      dispatch('orbit:privacy-change', { external: true });
+    });
+    // A document restored from the back-forward cache still has its old
+    // in-memory chats and settings. Never resume it in a different mode.
+    globalThis.addEventListener('pageshow', event => {
+      if (event.persisted && privateMode !== (readRaw(SESSION(), PRIVATE_KEY) === '1')) globalThis.location.reload();
+    });
+  }
   purgeExpiredTrash();
   const recovery = recoverInterruptedWrites();
   applyPrivacyIndicator();
@@ -275,13 +335,15 @@ export function installRequestGuard() {
   const page = globalThis.location;
   const guarded = async function privacyFetch(input, init) {
     let path = '';
+    let directSearch = false;
     try {
       const raw = typeof input === 'string' || input instanceof URL ? String(input) : input.url;
       const url = new URL(raw, page?.href);
-      if (url.origin === page?.origin) path = url.pathname;
+      if (url.origin === page?.origin) path = url.pathname.replace(/\/+$/, '');
+      directSearch = url.hostname === 'en.wikipedia.org' && url.pathname === '/w/api.php';
     } catch { path = ''; }
     if (path === READER_PATH && !featureEnabled('reader')) throw privacyError('Reader page fetch is off in Privacy settings.');
-    if (AI_PATHS.has(path) && !featureEnabled('ai')) throw privacyError('Online search and hosted AI are off in Privacy settings.');
+    if ((AI_PATHS.has(path) || directSearch) && !featureEnabled('ai')) throw privacyError('Online search and hosted AI are off in Privacy settings.');
     return base.call(this, input, init);
   };
   guarded.__orbitPrivacy = true;
@@ -581,18 +643,15 @@ export function undoLastRestore() {
 export function applyPrivacyIndicator() {
   if (!globalThis.document?.body) return;
   let badge = document.getElementById('orbit-private-badge');
-  if (!privateMode) { badge?.remove(); return; }
+  if (!privateMode) { badge?.remove(); delete document.documentElement.dataset.privateSession; return; }
   if (!badge) {
     badge = document.createElement('div');
     badge.id = 'orbit-private-badge';
     badge.setAttribute('role', 'status');
-    badge.innerHTML = '<span>Private session · new history, chats, drafts and notes stay in this tab</span>' +
+    badge.innerHTML = '<span>Private session<span> · New activity won’t be saved</span></span>' +
       '<button type="button" id="orbit-private-end">End private session</button>';
     document.body.appendChild(badge);
-    badge.querySelector('button').addEventListener('click', () => {
-      setPrivateSession(false);
-      notifySink?.('Private session ended. Nothing new was saved.', 'success');
-    });
+    badge.querySelector('button').addEventListener('click', endPrivateSession);
   }
   document.documentElement.dataset.privateSession = 'on';
 }

@@ -7,8 +7,9 @@ export function read(key, fallback) {
 
 export function save(key, value) {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
-    return true;
+    // Native Storage returns undefined. Orbit's guard returns false when a
+    // preference prevents the write, which is distinct from quota exhaustion.
+    return localStorage.setItem(key, JSON.stringify(value)) !== false;
   } catch {
     // Storage can be full, disabled or over quota. The shell listens and shows
     // one plain warning instead of pretending the write worked.
