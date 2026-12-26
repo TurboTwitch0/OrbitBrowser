@@ -96,7 +96,9 @@ if (turboEntryAgent || requestedMode === '#turboagents' || requestedMode !== '#o
   }
   canvas = false;
 }
-let mobileSidebar = savedNavigation.drawer === true && matchMedia('(max-width: 730px)').matches;
+let drawerLayout = matchMedia('(max-width: 730px)').matches;
+let mobileSidebar = savedNavigation.drawer === true && drawerLayout;
+let drawerOpener = '#sidebar-toggle';
 let tabFilter = typeof savedNavigation.filter === 'string' ? savedNavigation.filter.slice(0, 128) : '';
 let disposeCanvas;
 let disposePage;
@@ -153,7 +155,7 @@ const mobile = mountMobile({
   app,
   actions: {
     home: () => selectTab(current().spaceId, 'today'),
-    openSpaces: () => setDrawer(true),
+    openSpaces: trigger => setDrawer(true, trigger),
     closeSpaces: () => setDrawer(false),
     isDrawerOpen: () => mobileSidebar,
     canvas: () => { if (!canvas) toggleCanvas(); else app.querySelector('#canvas-toggle')?.focus({ preventScroll: true }); },
@@ -181,7 +183,7 @@ function selectTab(spaceId, tabId, showCanvas = false, resume) {
   if (!spaces().find(space => space.id === spaceId)?.tabs.some(tab => tab.id === tabId)) return;
   if (current().spaceId !== spaceId) tabFilter = '';
   canvas = showCanvas === true;
-  mobileSidebar = resume?.drawer === true;
+  mobileSidebar = resume?.drawer === true && drawerLayout;
   if (resume) tabFilter = typeof resume.filter === 'string' ? resume.filter.slice(0, 128) : '';
   lastTabs[spaceId] = tabId;
   markRecent(spaceId, tabId);
@@ -888,7 +890,8 @@ function render(resume) {
   headerSearch = bindSearchField(app.querySelector('#command'), searchOptions);
   const hero = app.querySelector('#open-orbit-dashboard');
   heroSearch = hero ? bindSearchField(hero, searchOptions) : undefined;
-  mobile.sync({ space, tab, drawer: mobileSidebar, canvas, bottomNav: settings.bottomNav !== 'hide' });
+  mobile.sync({ space, tab, canvas, bottomNav: settings.bottomNav !== 'hide' });
+  syncDrawerControls();
   tracker.enter(view, resume?.scroll);
   ambient.setMode(settings.motion);
   ambient.setMood(settings.mood);
@@ -1426,19 +1429,45 @@ function toggleCanvas() {
   app.querySelector('#canvas-toggle').focus({ preventScroll: true });
 }
 
-function setDrawer(open) {
-  mobileSidebar = open;
-  persistNavigation();
-  app.querySelector('.shell').classList.toggle('drawer-open', open);
-  app.querySelector('.sidebar').classList.toggle('sidebar-open', open);
-  app.querySelector('#sidebar-toggle').setAttribute('aria-expanded', String(open));
-  // A drawer covers the page on a phone, so keep the hidden page out of the
-  // tab order and the screen reader until it closes.
-  const page = app.querySelector('#workspace');
-  if (page) page.inert = open && matchMedia('(max-width: 730px)').matches;
-  if (open) app.querySelector('.space-button.selected')?.focus({ preventScroll: true });
-  else app.querySelector('#sidebar-toggle').focus({ preventScroll: true });
+function syncDrawerControls() {
+  app.querySelector('.shell').classList.toggle('drawer-open', mobileSidebar);
+  app.querySelector('.sidebar').classList.toggle('sidebar-open', mobileSidebar);
+  app.querySelector('#workspace').inert = mobileSidebar;
+  for (const control of app.querySelectorAll('[aria-controls="workspace-sidebar"]')) {
+    if (drawerLayout) control.setAttribute('aria-expanded', String(mobileSidebar));
+    else control.removeAttribute('aria-expanded');
+  }
 }
+
+function setDrawer(open, trigger) {
+  if (drawerLayout) {
+    if (open) drawerOpener = trigger?.dataset.mobile === 'spaces' ? '[data-mobile="spaces"]' : '#sidebar-toggle';
+    mobileSidebar = open;
+    persistNavigation();
+    syncDrawerControls();
+  }
+  if (open) app.querySelector('.space-button.selected')?.focus({ preventScroll: true });
+  else if (drawerLayout) {
+    const target = app.querySelector(drawerOpener);
+    (target?.getClientRects().length ? target : app.querySelector('#sidebar-toggle')).focus({ preventScroll: true });
+  }
+}
+
+// The sidebar uses a container query. A rotation or moving the source divider
+// can turn an open drawer into a permanent rail without remounting the page.
+new ResizeObserver(([entry]) => {
+  const width = entry.contentRect.width;
+  if (!width || drawerLayout === (width <= 730)) return;
+  drawerLayout = width <= 730;
+  if (mobileSidebar) {
+    mobileSidebar = false;
+    persistNavigation();
+  }
+  syncDrawerControls();
+  if (drawerLayout && app.querySelector('.sidebar').contains(document.activeElement)) {
+    app.querySelector('#sidebar-toggle').focus({ preventScroll: true });
+  }
+}).observe(app.closest('.orbit-split-primary'));
 
 app.addEventListener('click', async event => {
   if (event.target.closest('.skip-link')) {

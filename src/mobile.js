@@ -328,7 +328,7 @@ export function mountMobile({ app, actions }) {
       event.stopPropagation();
       const id = nav.dataset.mobile;
       if (id === 'home') actions.home();
-      else if (id === 'spaces') actions.isDrawerOpen() ? actions.closeSpaces() : actions.openSpaces();
+      else if (id === 'spaces') actions.isDrawerOpen() ? actions.closeSpaces() : actions.openSpaces(nav);
       else if (id === 'canvas') actions.canvas();
       else if (id === 'search') actions.search();
       else if (id === 'ask') actions.ask();
@@ -419,7 +419,7 @@ export function mountMobile({ app, actions }) {
   function navMarkup() {
     return '<nav class="orbit-bottom-nav" aria-label="Main navigation" aria-describedby="orbit-mobile-help">' +
       NAV_ITEMS.map(item => '<button type="button" data-mobile="' + item.id + '"' +
-        (item.id === 'spaces' ? ' aria-expanded="false" aria-controls="workspace-sidebar"' : '') +
+        (item.id === 'spaces' ? ' aria-controls="workspace-sidebar"' : '') +
         '>' + icon(item.icon, 20) + '<span>' + item.label + '</span></button>').join('') + '</nav>';
   }
 
@@ -437,8 +437,6 @@ export function mountMobile({ app, actions }) {
       nav.setAttribute('aria-describedby', 'orbit-mobile-help');
       const home = nav.querySelector('[data-mobile="home"]');
       if (home) home.setAttribute('aria-current', state.tab?.id === 'today' ? 'page' : 'false');
-      const spaces = nav.querySelector('[data-mobile="spaces"]');
-      if (spaces) spaces.setAttribute('aria-expanded', String(state.drawer === true));
       const canvas = nav.querySelector('[data-mobile="canvas"]');
       if (canvas) canvas.setAttribute('aria-pressed', String(state.canvas === true));
     }
