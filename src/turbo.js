@@ -1681,10 +1681,8 @@ export function mountTurbo(root, {
     beginChat(agent(), nextProvider);
   }, options);
   window.addEventListener('online', () => {
-    if (needsModel(agent())) {
-      void refreshProviders(true);
-      void refreshOffline();
-    } else if (agent() === SEARCH) render();
+    if (needsModel(agent())) void refreshProviders(true);
+    else if (agent() === SEARCH) render();
   }, options);
   window.addEventListener('offline', () => {
     statusRequest?.abort();
@@ -1692,10 +1690,7 @@ export function mountTurbo(root, {
     providers = [];
     providerStatus = 'offline';
     if (agent() === SEARCH) render();
-    else if (needsModel(agent())) {
-      renderProvider();
-      void refreshOffline();
-    }
+    else if (needsModel(agent())) renderProvider();
   }, options);
   query('#turbo-tool-form').addEventListener('submit', event => {
     event.preventDefault();

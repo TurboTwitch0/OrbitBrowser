@@ -114,6 +114,7 @@ export function createLocalModel({ models = engines, detect = detectDevice, esti
   let engine;
   let operation;
   let refreshId = 0;
+  let pendingCheck;
   let idleTimer;
   let removeTimer;
   let channel;
@@ -137,17 +138,23 @@ export function createLocalModel({ models = engines, detect = detectDevice, esti
     return { device, storage, offline };
   }
 
-  async function refresh({ force = false } = {}) {
+  async function refresh({ force = false, changed = false } = {}) {
     if (state.removing || operation) return;
+    // Both chat surfaces can mount in the same tick. A Cache.match on
+    // WebKit can materialize the entire file, even for a status check.
+    if (!force && !changed && pendingCheck?.id === refreshId) return pendingCheck.promise;
     const kind = state.kind;
     const id = ++refreshId;
     update({ checking: true, online: isOnline(), ...(force && { offline: null, message: '', error: null, status: 'idle' }) });
-    try {
-      const next = await inspect(kind);
+    const promise = inspect(kind).then(next => {
       if (id === refreshId) update({ ...next, checking: false });
-    } catch {
+    }, () => {
       if (id === refreshId) update({ checking: false, offline: { storageBlocked: true } });
-    }
+    }).finally(() => {
+      if (pendingCheck?.id === id) pendingCheck = undefined;
+    });
+    pendingCheck = { id, promise };
+    return promise;
   }
 
   function unload(message = 'Local model unloaded. Saved files stay on this device.', explicit = true) {
@@ -200,6 +207,7 @@ export function createLocalModel({ models = engines, detect = detectDevice, esti
     const { kind } = state;
     const entry = models[kind];
     const repair = modelPresentation(state).damaged;
+    let recheck = true;
     const job = new AbortController();
     const cancel = () => job.abort();
     signal?.addEventListener('abort', cancel, { once: true });
@@ -247,6 +255,9 @@ export function createLocalModel({ models = engines, detect = detectDevice, esti
         engine = instance;
         const id = await instance.load({ signal: job.signal, cachedOnly, variant: offline.variant });
         job.signal.throwIfAborted();
+        // The preflight checked all saved files and the worker verified
+        // their hashes. Only transfers and repairs can add new files.
+        recheck = !offline.ready || broken;
         update({ status: 'ready', unloaded: false, progress: 1, message: '', error: null });
         scheduleUnload();
         return id;
@@ -264,8 +275,10 @@ export function createLocalModel({ models = engines, detect = detectDevice, esti
       signal?.removeEventListener('abort', cancel);
       if (operation === job) {
         operation = undefined;
-        void refresh();
-        channel?.postMessage(kind);
+        if (recheck) {
+          void refresh();
+          channel?.postMessage(kind);
+        }
       }
     }
   }
@@ -273,8 +286,9 @@ export function createLocalModel({ models = engines, detect = detectDevice, esti
   async function toggle() {
     if (state.removing) return;
     if (state.status === 'loading' || state.status === 'ready') {
-      unload(state.status === 'loading' ? 'Loading stopped. Completed files stay saved.' : undefined);
-      await refresh();
+      const interrupted = state.status === 'loading';
+      unload(interrupted ? 'Loading stopped. Completed files stay saved.' : undefined);
+      if (interrupted || state.checking || !state.offline?.ready) await refresh();
       return;
     }
     const ui = modelPresentation(state);
@@ -294,7 +308,7 @@ export function createLocalModel({ models = engines, detect = detectDevice, esti
         const stopped = error.name === 'AbortError';
         update({ status: stopped ? 'idle' : 'error', message: stopped ? 'Reply stopped. Saved files stay on this device.' : '',
           progress: 0, error: stopped ? null : error });
-        void refresh();
+        if (!stopped || !state.offline?.ready) void refresh();
       }
       throw error;
     } finally { scheduleUnload(); }
@@ -331,12 +345,13 @@ export function createLocalModel({ models = engines, detect = detectDevice, esti
     const ctrl = new AbortController();
     const options = { signal: ctrl.signal };
     events?.addEventListener('storage', storageChanged, options);
-    events?.addEventListener('online', () => void refresh(), options);
-    events?.addEventListener('offline', () => void refresh(), options);
+    const connectivityChanged = () => update({ online: isOnline() });
+    events?.addEventListener('online', connectivityChanged, options);
+    events?.addEventListener('offline', connectivityChanged, options);
     globalThis.document?.addEventListener('visibilitychange', scheduleUnload, options);
     if (events?.BroadcastChannel) {
       channel = new events.BroadcastChannel('orbit.model.state');
-      channel.onmessage = event => { if (event.data === state.kind) void refresh(); };
+      channel.onmessage = event => { if (event.data === state.kind) void refresh({ changed: true }); };
     }
     return () => {
       ctrl.abort();

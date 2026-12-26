@@ -281,3 +281,105 @@ test('bounded replies respect explicit formats without cutting a multi-part task
   assert.equal(formatReply('It costs 1.25. 5.5 out of 8.', tips), 'It costs 1.25. 5.5 out of 8.');
   assert.deepEqual(requestedFormat('Give three tips. Use one short sentence per tip.'), { items: 3 });
 });
+
+test('both chats share a pending file check and connectivity changes do not read the weights again', async t => {
+  const navigator = { onLine: true };
+  globalValue(t, 'navigator', navigator);
+  const events = new EventTarget();
+  let reads = 0;
+  const session = createLocalModel({
+    events, models: { lite: { check: async () => { reads++; return { ready: true, modelCached: true }; } } },
+    detect: async () => classifyDevice(), estimate: async () => ({}),
+  });
+  const unsubscribe = session.subscribe(() => {});
+  t.after(() => { session.unload(); unsubscribe(); });
+  await Promise.all([session.refresh(), session.refresh()]);
+  assert.equal(reads, 1);
+  navigator.onLine = false;
+  events.dispatchEvent(new Event('offline'));
+  assert.equal(session.snapshot().online, false);
+  navigator.onLine = true;
+  events.dispatchEvent(new Event('online'));
+  assert.equal(session.snapshot().online, true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 1);
+  await session.refresh();
+  assert.equal(reads, 2, 'a later explicit check must still inspect file integrity');
+});
+
+test('a checked offline load, stop and unload leave no redundant cache reads running during navigation', async t => {
+  globalValue(t, 'navigator', { onLine: false });
+  let reads = 0;
+  const create = () => ({
+    async load() { this.modelId = 'saved'; return this.modelId; },
+    async stream() { this.modelId = null; throw new DOMException('Stopped', 'AbortError'); },
+    unload() { this.modelId = null; },
+  });
+  const events = new EventTarget();
+  const session = createLocalModel({
+    events, models: { lite: { create, check: async () => { reads++; return { ready: true, modelCached: true }; } } },
+    detect: async () => classifyDevice(), estimate: async () => ({}),
+  });
+  const unsubscribe = session.subscribe(() => {});
+  t.after(() => { session.unload(); unsubscribe(); });
+  const idle = () => new Promise(resolve => setImmediate(resolve));
+  await session.load({ cachedOnly: true });
+  await idle();
+  assert.equal(reads, 1, 'the initial preflight and worker already verified the saved model');
+  await assert.rejects(session.stream([]), { name: 'AbortError' });
+  await idle();
+  assert.equal(reads, 1, 'stopping an answer does not modify saved files');
+  await session.load({ cachedOnly: true });
+  await session.toggle();
+  await idle();
+  assert.equal(reads, 2, 'a new load checks again, unloading is memory-only');
+  assert.equal(session.snapshot().status, 'idle');
+  assert.equal(session.snapshot().checking, false);
+});
+
+test('a new download and a change from another window replace older file reports', async t => {
+  globalValue(t, 'navigator', { onLine: true });
+  const events = new EventTarget();
+  let channel;
+  const sent = [];
+  events.BroadcastChannel = class {
+    constructor() { channel = this; }
+    postMessage(id) { sent.push(id); }
+    close() {}
+  };
+  let reads = 0;
+  let finish;
+  const old = new Promise(resolve => { finish = resolve; });
+  let stored = false;
+  const session = createLocalModel({
+    events, detect: async () => classifyDevice(), estimate: async () => ({}),
+    models: { lite: {
+      async check() {
+        reads++;
+        if (reads === 3) return old;
+        return { ready: stored, modelCached: stored };
+      },
+      create: () => ({
+        async load() { stored = true; this.modelId = 'downloaded'; return this.modelId; },
+        unload() { this.modelId = null; },
+      }),
+    } },
+  });
+  const unsubscribe = session.subscribe(() => {});
+  t.after(() => { session.unload(); unsubscribe(); });
+  await session.load();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 2);
+  assert.equal(session.snapshot().offline.ready, true);
+  assert.deepEqual(sent, ['lite']);
+  const pending = session.refresh();
+  await new Promise(resolve => setImmediate(resolve));
+  stored = false;
+  channel.onmessage({ data: 'lite' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 4);
+  assert.equal(session.snapshot().offline.ready, false);
+  finish({ ready: true, modelCached: true });
+  await pending;
+  assert.equal(session.snapshot().offline.ready, false);
+});
