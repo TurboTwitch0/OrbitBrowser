@@ -3572,7 +3572,8 @@ test('model controls share preferences without a download and preserve both chat
   await button('Off').click();
   await button('Model settings').click();
   const dialog = page.getByRole('dialog', { name: 'On-device AI' });
-  await dialog.getByText(/Only 99 MB is free/).waitFor();
+  const lowSpace = /Needs about 282 MB\. 99 MB free \(estimate\)\. Free some space\./;
+  await dialog.getByText(lowSpace).waitFor();
   assert.ok(await dialog.getByRole('button', { name: 'Load local model' }).isDisabled());
   await page.locator('#orbit-model-length').selectOption('long');
   await page.locator('#orbit-model-creativity').selectOption('creative');
@@ -3587,7 +3588,8 @@ test('model controls share preferences without a download and preserve both chat
   assert.equal(await page.locator('#turbo-reply-creativity').inputValue(), 'creative');
   await page.locator('#turbo-input').fill(draft);
   await button('Use Lite').click();
-  await page.locator('#turbo-model-status').filter({ hasText: /Only 99 MB/ }).waitFor();
+  await page.locator('#turbo-model-status').filter({ hasText: lowSpace }).waitFor();
+  assert.ok(await page.locator('#turbo-load-model').isDisabled());
   assert.equal(await page.locator('#turbo-input').inputValue(), draft);
   assert.equal(await page.locator('#turbo-model-select').inputValue(), 'lite');
   assert.equal(requests.some(url => /turbo-(?:ai|lite)\.worker|huggingface\.co/.test(url)), false);
