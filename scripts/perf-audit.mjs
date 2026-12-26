@@ -7,6 +7,7 @@ import { gzipSync } from 'node:zlib';
 import { dirname, resolve, join } from 'node:path';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { waitForOfflineShell } from './browser-checks.mjs';
 
 const args = process.argv.slice(2);
 const distDir = resolve(args.find(arg => !arg.startsWith('--')) || 'dist');
@@ -209,31 +210,43 @@ async function dashboardRun(browser, origin, turns) {
     const turnsShown = await page.locator('.orbit-agent-turn').count();
     const scrollHeight = await page.evaluate(() => document.querySelector('.orbit-agent-scroll')?.scrollHeight || 0);
     const tasks = await page.evaluate(() => window.__perf?.longTasks || []);
+    const beforeKeys = await cdp.send('Performance.getMetrics');
     const typing = await page.evaluate(async () => {
       const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
       const input = document.querySelector('#orbit-dashboard-query');
       input.focus();
       const handlers = [];
+      const frames = [];
+      const setValue = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set;
       for (const term of ['How do reaction rates change?', 'Explain activation energy']) {
-        input.value = '';
+        setValue.call(input, '');
         for (let i = 1; i <= term.length; i += 1) {
           const at = performance.now();
-          input.value = term.slice(0, i);
-          input.dispatchEvent(new Event('input', { bubbles: true }));
+          // The native setter avoids updating React's value tracker without
+          // running onChange. Include the subsequent render in frame timing.
+          setValue.call(input, term.slice(0, i));
+          input.dispatchEvent(new InputEvent('input', { bubbles: true, data: term[i - 1], inputType: 'insertText' }));
           handlers.push(performance.now() - at);
           await frame();
+          frames.push(performance.now() - at);
         }
       }
       const sorted = [...handlers].sort((a, b) => a - b);
+      frames.sort((a, b) => a - b);
       return {
         keys: handlers.length,
         handlerAverageMs: Number((handlers.reduce((n, v) => n + v, 0) / handlers.length).toFixed(2)),
         handlerP95Ms: Number(sorted[Math.floor(sorted.length * 0.95)].toFixed(2)),
         handlerWorstMs: Number(sorted.at(-1).toFixed(2)),
+        frameP95Ms: Number(frames[Math.floor(frames.length * 0.95)].toFixed(2)),
+        slowFrames: frames.filter(ms => ms > 32).length,
       };
     });
     const after = await cdp.send('Performance.getMetrics');
     const metric = (set, name) => set.metrics.find(item => item.name === name)?.value || 0;
+    typing.scriptMsPerKey = round(1000 * (metric(after, 'ScriptDuration') - metric(beforeKeys, 'ScriptDuration')) / typing.keys);
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('orbit.agent-workspace.v1') || '{}').draft === 'Explain activation energy',
+      null, { timeout: 3000 });
     return {
       clickToInputMs,
       turnsShown,
@@ -361,7 +374,8 @@ async function serviceWorkerRun(browser, origin) {
   try {
     await page.goto(origin, { waitUntil: 'load' });
     await page.waitForSelector('#hero-search-input');
-    await page.waitForTimeout(3000);
+    await waitForOfflineShell(page);
+    const installedMs = await page.evaluate(() => Math.round(performance.now()));
     const state = await page.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
       const names = await caches.keys();
@@ -370,7 +384,21 @@ async function serviceWorkerRun(browser, origin) {
       return { controlled: Boolean(navigator.serviceWorker.controller), registered: Boolean(registration), cacheNames: names.length, cachedByCache: sizes,
         shellRequests: performance.getEntriesByType('resource').filter(item => /\/assets\//.test(item.name)).length };
     });
-    return { ...state, requestCount: first.length };
+    const requestCount = first.length;
+    await context.setOffline(true);
+    const offline = [];
+    for (let run = 0; run < trials; run++) {
+      const response = await page.reload({ waitUntil: 'domcontentloaded' });
+      if (!response?.ok() || !response.fromServiceWorker()) throw new Error('The offline shell did not serve the document.');
+      await page.waitForFunction(() => Boolean(document.querySelector('#hero-search-input') &&
+        performance.getEntriesByName('first-contentful-paint').length));
+      offline.push(await page.evaluate(() => ({
+        fcp: performance.getEntriesByName('first-contentful-paint')[0].startTime,
+        ready: Math.round(performance.now()),
+      })));
+    }
+    return { ...state, requestCount, installedMs, offlineFcpMs: median(offline.map(row => row.fcp)),
+      offlineReadyMs: median(offline.map(row => row.ready)), offlineTrials: offline.length };
   } finally { await context.close(); }
 }
 

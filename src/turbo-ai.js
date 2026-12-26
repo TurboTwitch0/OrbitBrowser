@@ -1,3 +1,5 @@
+import { offlineRequest, offlineSupported } from './offline-shell.js';
+export { registerTurboOffline } from './offline-shell.js';
 import { hasAnyTurboModelFiles, inspectTurboModelCache, repairTurboModelCache, TURBO_AI_MODEL_CACHES } from './turbo-ai-model.js';
 import { detectDevice } from './graphics.js';
 import { LOCAL_MODELS, createMeter, downloadState, generationOptions, normalizeProgress } from './local-ai.js';
@@ -5,7 +7,6 @@ import { LOCAL_MODELS, createMeter, downloadState, generationOptions, normalizeP
 export const TURBO_AI_MODEL_NAME = 'Qwen2.5 0.5B Instruct';
 export const TURBO_AI_MODEL_DOWNLOAD_MB = LOCAL_MODELS.gpu.downloadMB;
 
-const OFFLINE_WAIT = 25_000;
 const SHELL_META = 'orbit-shell-meta-v1';
 const SHELL_FILES = 'orbit-shell-files-v1-';
 const AI_WORKER_CACHE = 'orbit-ai-worker-v1';
@@ -19,56 +20,7 @@ const INPUT_BUDGET = 2500;
 const SYSTEM_BUDGET = 600;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-let registeringOffline;
 let preparingOfflineWorker;
-
-function offlineSupported() {
-  return import.meta.env?.PROD === true && globalThis.isSecureContext === true &&
-    Boolean(globalThis.navigator?.serviceWorker && globalThis.caches);
-}
-
-function offlineRequest(worker, type) {
-  if (!worker) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    const channel = new MessageChannel();
-    function finish(value) {
-      clearTimeout(timer);
-      channel.port1.close();
-      resolve(value);
-    }
-    const timer = setTimeout(() => finish(null), OFFLINE_WAIT);
-    channel.port1.onmessage = (event) => finish(event.data);
-    try {
-      worker.postMessage({ type }, [channel.port2]);
-    } catch {
-      channel.port2.close();
-      finish(null);
-    }
-  });
-}
-
-/** Start production offline support without downloading AI model files. */
-export function registerTurboOffline() {
-  if (!offlineSupported()) return Promise.resolve({ supported: false, shellReady: false });
-  if (registeringOffline) return registeringOffline;
-  registeringOffline = (async () => {
-    let timer;
-    try {
-      await navigator.serviceWorker.register('/orbit-ai-sw.js', { scope: '/', updateViaCache: 'none' });
-      const registration = await Promise.race([
-        navigator.serviceWorker.ready,
-        new Promise(resolve => { timer = setTimeout(() => resolve(null), OFFLINE_WAIT); }),
-      ]);
-      const reply = await offlineRequest(registration?.active, 'orbit-prepare-shell');
-      return { supported: true, shellReady: Boolean(reply?.shellReady) };
-    } catch {
-      return { supported: true, shellReady: false };
-    } finally {
-      clearTimeout(timer);
-    }
-  })().finally(() => { registeringOffline = undefined; });
-  return registeringOffline;
-}
 
 /** Check compatibility and the local files without fetching anything. */
 export async function getTurboOfflineStatus(device) {

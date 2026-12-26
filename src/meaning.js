@@ -17,7 +17,7 @@ export async function meaningCached() {
     return modelFiles.every(file => urls.has(base + file));
   } catch { return false; }
 }
-export const meaningKey = 'orbit.search-by-meaning.v1';
+export { meaningKey } from './semantic.js';
 
 // Don't teach the embedding that words like "find" are the subject of the
 // search. Leave substantive questions intact, including negation and units.

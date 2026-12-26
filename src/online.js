@@ -1,32 +1,9 @@
+import { sourceCache as cache, articleCache, request } from './web-request.js';
+export { clearSourceCache, getInstantData } from './web-request.js';
 import { publicAddress } from './state.js';
 import { normalizeQuery, searchReferences } from './turbo-search.js';
 import { referenceError, referenceIssue } from './reference-issue.js';
 
-const cache = new Map();
-
-async function request(path, body, signal, timeout) {
-  const deadline = AbortSignal.timeout(timeout);
-  const response = await fetch(path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    signal: signal ? AbortSignal.any([signal, deadline]) : deadline, redirect: 'error',
-    credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
-  });
-  if (!response.ok) {
-    const error = await response.json().catch(() => null);
-    const message = typeof error?.error === 'string' ? error.error : 'Orbit could not reach this site.';
-    throw Object.assign(new Error(message), {
-      status: response.status, reason: typeof error?.reason === 'string' ? error.reason : undefined,
-    });
-  }
-  return response;
-}
-
-export async function getInstantData(body, signal) {
-  const response = await request('/api/orbit-instant', body, signal, 4000);
-  return response.json();
-}
-
-const articleCache = new Map();
 const pendingPages = new Map();
 
 // Share one request between the two mounts a view switch can create. A request
@@ -195,9 +172,4 @@ export async function streamSources(query, { signal, kind = 'reference', onSourc
     cache.set(key, { sources, expires: Date.now() + 60000 });
   }
   return sources;
-}
-
-export function clearSourceCache() {
-  cache.clear();
-  articleCache.clear();
 }

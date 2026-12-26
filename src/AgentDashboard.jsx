@@ -23,10 +23,9 @@ import { agentById, chooseWorkflow, rememberSearch } from './intent.js';
 import { bindSearchField } from './search-field.js';
 import { localModel, modelPresentation } from './local-model.js';
 import { LocalModelControl } from './LocalModelControl.jsx';
-import { localInventory } from './workspace-answers.js';
 import { read, save } from './state.js';
 import { icon } from './icons.js';
-import { planCoordinator, runCoordinator, updateCoordinatorStep } from './agent-coordinator.js';
+import { planCoordinator, updateCoordinatorStep } from './agent-plan.js';
 import { agentSystemById } from './agent-system.js';
 
 const DASHBOARD_STORAGE = 'orbit.agent-workspace.v1';
@@ -91,6 +90,41 @@ function RequestProgress({ request }) {
     </details>}
   </div>;
 }
+
+// Completed answers are immutable. Typing a draft or streaming a new reply
+// should not rebuild every list, source card and quiz in the previous turns.
+// Event handlers read the last committed composer state, including retries.
+const FinishedTurn = React.memo(function FinishedTurn({ turn, browse, actions }) {
+  return <article data-turn={turn.id} data-outcome={replyState(turn.result)} className="orbit-agent-turn">
+    <p className="orbit-agent-question">{turn.question}</p>
+    {turn.result.private && <p className="orbit-agent-not-saved">Not saved on this device. It clears when you reload.</p>}
+    {Array.isArray(turn.activity) && turn.activity.length > 1 && <details className="orbit-agent-activity">
+      <summary>{turn.activity.length} activity updates</summary>
+      <ol>{turn.activity.map((step, i) => <li key={i}>{String(step)}</li>)}</ol>
+    </details>}
+    <AnswerBoundary>
+      <OrbitResults result={turn.result} question={turn.question}
+        onOpenSource={(...args) => actions.current.onOpenSource(...args)}
+        onSelectSource={(...args) => actions.current.onSelectSource(...args)}
+        onTab={(...args) => actions.current.onTab(...args)}
+        onOpenAll={sources => actions.current.openMany(sources, turn.spaceId)}
+        onSave={(sources, destination, text) => {
+          const saved = actions.current.saveNote({ question: turn.question, text: text || turn.result.text, sources, spaceId: turn.spaceId, destination, result: turn.result });
+          if (saved && destination !== 'notes') actions.current.onWorkspace();
+          return saved;
+        }}
+        onEditStep={(index, text) => actions.current.editTurnResult(turn.id, result => updateCoordinatorStep(result, index, text))}
+        notify={(...args) => actions.current.notify?.(...args)} onFollowUp={choice => actions.current.submit({ ...choice, previous: turn })}
+        onExpandPage={turn.expand && (turn.expand === 'local' || browse === 'auto') ? () => actions.current.submit({
+          question: turn.question, workflow: turn.workflow, scope: { ...turn.retryScope, selection: '' },
+          previous: null, expandPage: true,
+        }) : undefined}
+        onRetry={() => actions.current.submit({ question: turn.question, workflow: turn.workflow, source: turn.retrySource,
+          fromComposer: actions.current.draft === turn.question && !turn.retryScope,
+          scope: turn.retryScope, previous: actions.current.turns.find(item => item.id === turn.retryFrom) || null })} />
+    </AnswerBoundary>
+  </article>;
+});
 
 export function AgentDashboard({
   active, controller, snapshot, onOpenSource, openMany, onTab, onSelectSource, saveNote, notify,
@@ -294,7 +328,9 @@ export function AgentDashboard({
 
   async function answerLocal(question, { signal, agent }, workspace, label) {
     // The on-device prompt parts are not needed to draw the screen, so they load here.
-    const { localPrompt, wantsWorkspace } = await import('./local-prompt.js');
+    const [{ localPrompt, wantsWorkspace }, { localInventory }] = await Promise.all([
+      import('./local-prompt.js'), import('./workspace-answers.js'),
+    ]);
     signal.throwIfAborted();
     const context = localPrompt({
       history: localHistory(turns), question, agent, kind: localModel.snapshot().kind,
@@ -478,7 +514,7 @@ export function AgentDashboard({
       });
     };
     try {
-      const { runWorkflow } = await import('./workflows.js');
+      const { runWorkflow, runCoordinator } = await import('./workflows.js');
       signal.throwIfAborted();
       if (expandPage && target) {
         if (browse === 'auto') {
@@ -614,6 +650,12 @@ export function AgentDashboard({
     requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
   }
 
+  const turnActions = useRef(null);
+  useLayoutEffect(() => {
+    turnActions.current = { onOpenSource, onSelectSource, onTab, openMany, saveNote, onWorkspace,
+      editTurnResult, notify, submit, draft, turns };
+  });
+
   return <section className="orbit-agent-shell" id="orbit-dashboard" hidden={!active} aria-label="Orbit AI Dashboard">
     <header className="orbit-agent-header">
       <div className="orbit-agent-brand"><span aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon('orbit', 19) }} />
@@ -639,33 +681,7 @@ export function AgentDashboard({
             <span>@{example.agent}</span><strong>{example.prompt}</strong>
           </button>)}</div>
         </div>}
-        {turns.map(turn => <article key={turn.id} data-turn={turn.id} data-outcome={replyState(turn.result)} className="orbit-agent-turn">
-          <p className="orbit-agent-question">{turn.question}</p>
-          {turn.result.private && <p className="orbit-agent-not-saved">Not saved on this device. It clears when you reload.</p>}
-          {Array.isArray(turn.activity) && turn.activity.length > 1 && <details className="orbit-agent-activity">
-            <summary>{turn.activity.length} activity updates</summary>
-            <ol>{turn.activity.map((step, i) => <li key={i}>{String(step)}</li>)}</ol>
-          </details>}
-          <AnswerBoundary>
-            <OrbitResults result={turn.result} question={turn.question}
-              onOpenSource={onOpenSource} onSelectSource={onSelectSource} onTab={onTab}
-              onOpenAll={sources => openMany(sources, turn.spaceId)}
-              onSave={(sources, destination, text) => {
-                const saved = saveNote({ question: turn.question, text: text || turn.result.text, sources, spaceId: turn.spaceId, destination, result: turn.result });
-                if (saved && destination !== 'notes') onWorkspace();
-                return saved;
-              }}
-              onEditStep={(index, text) => editTurnResult(turn.id, result => updateCoordinatorStep(result, index, text))}
-              notify={notify} onFollowUp={choice => submit({ ...choice, previous: turn })}
-              onExpandPage={turn.expand && (turn.expand === 'local' || browse === 'auto') ? () => submit({
-                question: turn.question, workflow: turn.workflow, scope: { ...turn.retryScope, selection: '' },
-                previous: null, expandPage: true,
-              }) : undefined}
-              onRetry={() => submit({ question: turn.question, workflow: turn.workflow, source: turn.retrySource,
-                fromComposer: draft === turn.question && !turn.retryScope,
-                scope: turn.retryScope, previous: turns.find(item => item.id === turn.retryFrom) || null })} />
-          </AnswerBoundary>
-        </article>)}
+        {turns.map(turn => <FinishedTurn key={turn.id} turn={turn} browse={browse} actions={turnActions} />)}
         {request && <article className="orbit-agent-turn" aria-busy="true">
           <p className="orbit-agent-question">{request.question}</p>
           <RequestProgress request={request} />

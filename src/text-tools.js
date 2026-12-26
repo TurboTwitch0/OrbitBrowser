@@ -1,3 +1,4 @@
+export { writingIntent } from './intent-rules.js';
 // Narrow transformations for text the user actually supplied. No source
 // lookup, invented tasks, or side effects on the user's notes.
 const prefix = /^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i;
@@ -64,11 +65,4 @@ export function listReply(input) {
     items.sort((a, b) => direction * (numeric ? Number(a) - Number(b) : collator.compare(a, b)));
   }
   return { ...base, heading: sort ? 'Sorted list' : 'Unique items', text: items.join('\n'), list: items };
-}
-
-export function writingIntent(input) {
-  const action = String(input || '').trim().replace(prefix, '').split(/[:\n“"]/)[0];
-  if (/\b(?:code|program|python|function|javascript|sql|query|translate|spanish|french)\b/i.test(action)) return false;
-  return /^(?:make|rephrase|rewrite|revise|fix|edit|polish|correct|change|turn|proofread|shorten|tighten|trim|improve)\b/i.test(action)
-    && /\b(?:polite(?:ly)?|formal|professionally?|professional|less formal|casual|grammar|spelling|shorter|concise|clearer|proofread|rephrase|rewrite|shorten|polish|typos?)\b/i.test(action);
 }

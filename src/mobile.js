@@ -348,11 +348,18 @@ export function mountMobile({ app, actions }) {
     document.documentElement.classList.toggle('kb-open', keyboard);
   }
 
-  window.visualViewport?.addEventListener('resize', updateViewport);
-  window.visualViewport?.addEventListener('scroll', updateViewport);
-  window.addEventListener('resize', () => { updateViewport(); });
-  window.addEventListener('orientationchange', () => setTimeout(updateViewport, 250));
-  updateViewport();
+  // CSS uses 100dvh on first paint. Wait for a real viewport change before
+  // reading geometry, and merge overlapping resize, scroll and keyboard events.
+  let viewportFrame;
+  function scheduleViewport() {
+    if (viewportFrame) return;
+    viewportFrame = requestAnimationFrame(() => { viewportFrame = 0; updateViewport(); });
+  }
+  window.visualViewport?.addEventListener('resize', scheduleViewport);
+  window.visualViewport?.addEventListener('scroll', scheduleViewport);
+  window.addEventListener('resize', scheduleViewport);
+  window.addEventListener('pageshow', scheduleViewport);
+  window.addEventListener('orientationchange', () => setTimeout(scheduleViewport, 250));
 
   // A focused field must stay above the keyboard, not behind it.
   app.addEventListener('focusin', event => {
@@ -435,7 +442,6 @@ export function mountMobile({ app, actions }) {
       const canvas = nav.querySelector('[data-mobile="canvas"]');
       if (canvas) canvas.setAttribute('aria-pressed', String(state.canvas === true));
     }
-    ensureInstallSection();
     const message = (state.space?.label || '') + ' space. ' + (state.canvas ? 'Canvas view.' : (state.tab?.title || '') + '.');
     if (message !== lastAnnouncement) {
       lastAnnouncement = message;
@@ -443,5 +449,5 @@ export function mountMobile({ app, actions }) {
     }
   }
 
-  return { sync, closeMenu };
+  return { sync, closeMenu, ensureInstallSection };
 }

@@ -1,19 +1,17 @@
+import { isCodeQuestion, looksLikeMath, writingIntent } from './intent-rules.js';
 import { instantPreview } from './instant.js';
 import { hasCredentials, isPrivatePrompt, modelRequest, privacyNotice } from './private-input.js';
 import { objectFromStorage } from './state.js';
 import { fold, matchScore } from './match.js';
-import { workspaceRequest } from './workspace-answers.js';
+import { workspaceRequest } from './workspace-request.js';
 import { matchNormalizedText, matchTerms, textMatch } from './passages.js';
 import { fixSpelling, relatedSearches, workspaceCorrection } from './query-fix.js';
 import { loadReadings } from './readings.js';
 import { addressIntent, read, save } from './state.js';
-import { isCodeQuestion } from './code-help.js';
-import { writingIntent } from './text-tools.js';
-import { looksLikeMath } from './math-reason.js';
 import { normalizeQuestion } from './language.js';
 import { autocomplete, findPassage, loadSavedSearches, loadSearchFrequency, parseSearchQuery, savedSearchMatches, searchWorkspace } from './search-engine.js';
 import { loadHighlights } from './highlights.js';
-import { AGENT_MENU } from './agent-system.js';
+import { AGENT_MENU } from './agent-menu.js';
 
 export { AGENT_MENU };
 export const agentById = id => AGENT_MENU.find(item => item.id === id);

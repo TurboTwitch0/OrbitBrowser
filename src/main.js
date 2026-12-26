@@ -9,7 +9,7 @@ import { icon } from './icons.js';
 import { SPACES, renderPage, pageReference, bindPageActions, addStudioNote, libraryShelf } from './pages.js';
 import { getAudioState, subscribeAudio, toggleAudio } from './audio.js';
 import { mountAmbient } from './ambient.js';
-import { registerTurboOffline } from './turbo-ai.js';
+import { registerTurboOffline } from './offline-shell.js';
 import { read, save, objectFromStorage, parseWebAddress, publicAddress } from './state.js';
 import { hasCredentialLink, hasCredentials, privacyNotice } from './private-input.js';
 import { clearStudyProgress } from './study-progress.js';
@@ -576,8 +576,15 @@ function deviceDataHtml(persisted) {
         <p class="dialog-copy">Orbit keeps no passwords, payment card numbers or access tokens.</p>`;
 }
 
+// Most visits never open a dialog. Avoid rebuilding hidden forms or reading
+// every stored record during a page switch. Delegated events work on insert.
+function ensureDialogs() {
+  if (app.querySelector('#settings-dialog')) return;
+  app.insertAdjacentHTML('beforeend', dialogs());
+  mobile.ensureInstallSection();
+}
+
 function dialogs() {
-  const persisted = deviceData();
   return `<dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
     <form id="settings-form">
       <div class="settings-heading"><h2 id="settings-title">Workspace settings</h2><button type="button" class="icon-button" data-action="close-dialog" aria-label="Close settings">${icon('close')}</button></div>
@@ -611,7 +618,6 @@ function dialogs() {
         <div class="settings-backup"><span>Study progress</span><div><button type="button" class="utility-button" id="clear-study-progress">Reset study progress</button></div><p id="study-progress-status" class="dialog-copy" role="status"></p></div>
         <div class="settings-backup"><span>Privacy</span><div><button type="button" class="utility-button" id="open-privacy-center">Open Privacy Center</button></div><p class="dialog-copy">See what is stored, what can leave this device, and remove saved data.</p></div>
         <details class="settings-device" id="device-data"><summary>Saved in this browser</summary>
-          ${deviceDataHtml(persisted)}
         </details>
       </section>
       <div class="settings-footer">
@@ -841,7 +847,7 @@ function render(resume) {
     <button type="button" class="mobile-scrim" data-action="close-sidebar" aria-label="Close sidebar"></button>
     <main class="workspace${canvas ? ' workspace-canvas' : ''}${changed ? ' workspace-enter' : ''}" id="workspace" aria-label="${canvas ? 'Tab canvas' : escape(tab.title)}" tabindex="-1"></main>
     <footer class="statusbar"><span><i style="--space-color:${space.color}"></i>${escape(space.label)} space</span><span>${canvas ? 'Canvas view' : `${space.tabs.length} ${space.tabs.length === 1 ? 'tab' : 'tabs'}`}</span></footer>
-  </div>${dialogs()}`;
+  </div>`;
   if (canvas) {
     const all = searchableSpaces(true);
     const container = app.querySelector('#workspace');
@@ -962,6 +968,7 @@ function syncSettingsForm() {
 }
 
 function openPrivacyCenter() {
+  ensureDialogs();
   const dialog = app.querySelector('#privacy-dialog');
   if (!dialog) return;
   closeDialog(app.querySelector('#settings-dialog'));
@@ -982,13 +989,14 @@ function openPrivacyCenter() {
 }
 
 function openDialog(id, focusSelector) {
-  const dialog = app.querySelector(id);
   if (app.querySelector('dialog[open]')) return false;
+  ensureDialogs();
+  const dialog = app.querySelector(id);
+  if (id === '#settings-dialog') syncSettingsForm();
   restoreFocus = document.activeElement;
   dialog.showModal();
   if (focusSelector) dialog.querySelector(focusSelector)?.focus();
   if (id === '#settings-dialog') {
-    syncSettingsForm();
     void fillDeviceStorage();
   }
   return true;
@@ -1168,6 +1176,7 @@ function applyNoteTemplate(id) {
 }
 
 function openNoteDialog() {
+  ensureDialogs();
   const dialog = app.querySelector('#note-dialog');
   if (!dialog) return;
   dialog.querySelector('form').reset();
@@ -1293,6 +1302,7 @@ function openCommand() {
 }
 
 function openLinkEditor(link = null, prefill = '') {
+  ensureDialogs();
   const dialog = app.querySelector('#link-dialog');
   linkEditId = link?.id;
   dialog.querySelector('#link-dialog-title').textContent = link ? 'Edit saved link' : 'Add a saved link';

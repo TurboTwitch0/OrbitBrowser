@@ -1,3 +1,4 @@
+export { isCodeQuestion } from './intent-rules.js';
 import { prettyJson, traceArray } from './code-trace.js';
 import { codeGuide } from './code-guides.js';
 
@@ -64,20 +65,6 @@ export function containsCode(text) {
 }
 
 const limited = (label, text) => ({ ...local(label, text), limitation: true });
-
-export function isCodeQuestion(question) {
-  const text = String(question || '').trim();
-  if (!text || text.length > 800) return false;
-  if (/```/.test(text) || /\b(?:KeyError|IndexError|NameError|ValueError)\b/i.test(text)) return true;
-  if (/\b(?:json|base64|snake_case|kebab-case|camelCase|pascalCase)\b/i.test(text) && /\b(?:format|valid|validate|encode|decode|convert|escape|unescape)\b/i.test(text)) return true;
-  if (/\b(?:url|uri)[ -]?(?:encode|decode)\b|\bhtml\s+(?:escape|unescape)\b|\bescape\s+html\b|\bunescape\s+html\b/i.test(text)) return true;
-  if (/\b(?:typeerror|referenceerror|syntaxerror|indentationerror|cors|404|500 internal|nan)\b/i.test(text)) return true;
-  if (/\b(?:write|make|create|build)\s+(?:me\s+)?(?:a\s+)?(?:javascript|js|python|typescript|react|sql|html|css|bash|shell)?\s*(?:function|script|component|query|code)\b/i.test(text)) return true;
-  if (/\b(?:javascript|js|python|typescript|html|css|sql|regex|react|node(?:\.js)?|api|dom|closure|array\.map|fetch request|center a div)\b/i.test(text) && /\b(?:how|what|why|explain|write|fix|error|does|do|make|create|use|work|works)\b/i.test(text)) return true;
-  if (/^(?:explain|fix|debug|read|review)\s+(?:this|my|the)?\s*(?:code|function|script|program)\b/i.test(text)) return true;
-  if (/^(?:format|validate|pretty-print)\s+(?:this\s+)?json\b/i.test(text)) return true;
-  return false;
-}
 
 export function codeHelpAnswer(input, { offline = false } = {}) {
   if (typeof input !== 'string' || input.length > 6000) return null;

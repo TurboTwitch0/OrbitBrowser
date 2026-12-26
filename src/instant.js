@@ -1,6 +1,6 @@
 import { calculate } from './turbo-tools.js';
 import { glossary, snippetFor, isProgrammingTerm } from './instant-library.js';
-import { getInstantData } from './online.js';
+import { getInstantData } from './web-request.js';
 import { read, save } from './state.js';
 import { timeAnswer } from './time-answers.js';
 import { extraInstant } from './instant-extra.js';

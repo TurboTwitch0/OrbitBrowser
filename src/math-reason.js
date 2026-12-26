@@ -1,3 +1,5 @@
+import { looksLikeMath } from './intent-rules.js';
+export { looksLikeMath } from './intent-rules.js';
 import { instantPreview } from './instant.js';
 import { arithmeticRequest } from './arithmetic.js';
 import { elapsedTime, shapeMath, statistics } from './applied-math.js';
@@ -328,22 +330,6 @@ function wordProblem(question) {
     return { value: money(final), text: `New price: ${money(final)}\n\nStep 1: Find the discount: ${fmt(rate)}% of ${money(cost)} = ${money(discount)}\nStep 2: Subtract the discount: ${money(cost)} − ${money(discount)} = ${money(final)}` };
   }
   return numberTheory(question);
-}
-
-export function looksLikeMath(question) {
-  const text = String(question || '').trim();
-  if (!text || text.length > 400) return false;
-  if (/\b(?:median|mean|mode|range|area|perimeter|circumference|radius|discount|sales tax|tip|[a-z]+\s+off|split|as a fraction|in lowest terms|elapsed time)\b/i.test(text) && /\d/.test(text)) return true;
-  if (/\b(?:from|between)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s+(?:and|to|until)\s+\d{1,2}/i.test(text)) return true;
-  if (/^(?:@?math\b|solve\b|calculate\b|compute\b)/i.test(text) && /[=+\-*/^%\d]/i.test(text)) return true;
-  if (/\b(?:solve|calculate|compute|work out)\b/i.test(text) && /[a-z]\s*=|=\s*[-\d]\d*\s*[+\-*/^]?\s*\d|\d\s*[+\-*/^]\s*\d/i.test(text)) return true;
-  return /\b(?:quadratic|simultaneous|equation|gcd|greatest common (?:divisor|factor)|lcm|least common multiple|prime (?:factors?|factori[zs]ation)|factorize|factorise|simplify\s+(?:the fraction\s+)?\d+\s*\/\s*\d+|average of|mean of|median of|mode of|simple interest|prime number)\b/i.test(text)
-    || /^is\s+\d+\s+(?:a\s+)?prime\b/i.test(text)
-    || /\bif\s+\d+\s+[a-z]+\s+costs?\b/i.test(text)
-    || /\b(?:travels?|goes?|drives?|covers?|runs?|flies?)\s+\d+(?:\.\d+)?\s*(?:km|miles?|m)\b/i.test(text)
-    || /\b(?:costs?|priced at|price is)\b[^.!?]*?\b(?:reduced|discounted|decreased|off)\b[^.!?]*?\d+\s*%/i.test(text)
-    || /\b(?:compound|simple)\s+interest\b/i.test(text)
-    || /\bbetween\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s+and\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?/i.test(text);
 }
 
 export function solveAdvancedMath(input) {

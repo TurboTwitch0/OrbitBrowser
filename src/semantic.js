@@ -1,3 +1,4 @@
+export const meaningKey = 'orbit.search-by-meaning.v1';
 // Small, local meaning map for common close synonyms. It is not a model and
 // does not invent facts. Search uses it only to connect a query word to a word
 // that is actually present in a saved item. Exact and fuzzy matches still rank

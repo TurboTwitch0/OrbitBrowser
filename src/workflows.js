@@ -26,6 +26,7 @@ import { applyAnswerStyle, applyMemoryStyle, resolveFollowupQuestion, contextual
 import { rememberedName, memoryAnswerStyle } from './memory.js';
 import { explainConfidence } from './confidence.js';
 import { planCoordinator, runCoordinator } from './agent-coordinator.js';
+export { runCoordinator };
 import { analyzeData, claimsFrom, critiqueText, dataFromQuestion, factCheckClaims, organizeChecklist, presentationOutline } from './agent-tools.js';
 import { agentSystemById } from './agent-system.js';
 import { buildTeachLesson, saveTeachSession } from './learning.js';

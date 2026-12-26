@@ -2,10 +2,10 @@ import { icon } from './icons.js';
 import { copyAnswer } from './copy-answer.js';
 import { refreshInstant, resetInstantWords } from './instant.js';
 import { read } from './state.js';
-import { clearSourceCache } from './online.js';
+import { clearSourceCache } from './web-request.js';
 import { AGENT_MENU, agentById, agentChoice, clearOldSearches, deleteSearch, mentionAt, recentSearches, relatedTabs, suggestions, takeMention } from './intent.js';
 import { clearSavedSearches, clearSearchFrequency, recordSearchHit, removeSavedSearch, saveSearch } from './search-engine.js';
-import { meaningKey } from './meaning.js';
+import { meaningKey } from './semantic.js';
 import './search-field.css';
 
 const escape = value => String(value).replace(/[&<>"']/g, char => ({

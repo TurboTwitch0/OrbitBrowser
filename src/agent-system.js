@@ -1,3 +1,5 @@
+import { AGENT_INFO } from './agent-menu.js';
+export { AGENT_MENU, AGENT_ORDER } from './agent-menu.js';
 // The TurboAgents registry. Every agent declares what it accepts, which real
 // tools it can use, how it formats its answer, and what the user can do next.
 // Nothing here claims a capability the app does not have.
@@ -9,9 +11,7 @@ const userNext = [
 
 export const AGENT_SYSTEM = {
   research: {
-    name: 'Research', icon: 'search', workflow: 'research',
-    detail: 'Find cited answers with public sources',
-    tools: ['Public reference search', 'Cited excerpts', 'Reader page text'],
+    ...AGENT_INFO.research,
     input: 'A topic, a question or a public HTTPS address',
     output: 'Key points, each linked to a source',
     instruction: 'Answer from cited public sources. Put the answer first. State what the sources do not cover.',
@@ -23,9 +23,7 @@ export const AGENT_SYSTEM = {
     ],
   },
   compare: {
-    name: 'Compare', icon: 'canvas', workflow: 'research',
-    detail: 'Compare topics, websites or documents side by side',
-    tools: ['Two-topic source lookup', 'Comparison table', 'Conflict scan'],
+    ...AGENT_INFO.compare,
     input: 'Two or more named topics, for example “Compare Earth and Mars”',
     output: 'A comparison table and one cited passage for each side',
     instruction: 'Compare only the topics the user named. Use a table when two or more attributes are compared. Say which side has no evidence.',
@@ -36,9 +34,7 @@ export const AGENT_SYSTEM = {
     ],
   },
   study: {
-    name: 'Study', icon: 'study', workflow: 'study',
-    detail: 'Build sourced study notes and recall questions',
-    tools: ['Cited note builder', 'Active recall questions', 'Practice and review history'],
+    ...AGENT_INFO.study,
     input: 'A topic, a page or your saved notes',
     output: 'Study notes plus reveal-answer recall cards',
     instruction: 'Teach with a short example or practice check. Guide learners through graded work without doing it for them.',
@@ -49,9 +45,7 @@ export const AGENT_SYSTEM = {
     ],
   },
   code: {
-    name: 'Code', icon: 'code', workflow: 'code',
-    detail: 'Explain code and find developer documentation',
-    tools: ['MDN documentation search', 'On-device code model', 'Offline code checks'],
+    ...AGENT_INFO.code,
     input: 'A code question, a web API name or a JavaScript method',
     output: 'A short explanation or example with a way to test it',
     instruction: 'Help with original code and designs. Offer a small example or a fix with a way to test it. Keep security help defensive.',
@@ -62,9 +56,7 @@ export const AGENT_SYSTEM = {
     ],
   },
   writer: {
-    name: 'Writer', icon: 'note', workflow: 'write',
-    detail: 'Improve grammar, tone and clarity',
-    tools: ['Spelling and grammar rules', 'Tone and length rewrite', 'On-device rewrite model'],
+    ...AGENT_INFO.writer,
     input: 'Text to revise, or a note in your workspace',
     output: 'The revised text plus the changes that were made',
     instruction: 'Preserve the writer’s voice and meaning. Give a usable revision or outline when requested. Make feedback specific.',
@@ -75,9 +67,7 @@ export const AGENT_SYSTEM = {
     ],
   },
   planner: {
-    name: 'Planner', icon: 'clock', workflow: 'tabs',
-    detail: 'Plan sessions, tasks and Canvas steps',
-    tools: ['Workspace tab scan', 'Notes and Canvas scan', 'Time boxing'],
+    ...AGENT_INFO.planner,
     input: 'A space name, a time limit or a task you must finish',
     output: 'A time-boxed list of next actions from your own workspace',
     instruction: 'Plan doable tasks and healthy breaks. Use the user’s real tasks. Do not invent work that is not in their workspace.',
@@ -88,9 +78,7 @@ export const AGENT_SYSTEM = {
     ],
   },
   math: {
-    name: 'Math', icon: 'bolt', workflow: 'math',
-    detail: 'Solve math with visible steps and a check',
-    tools: ['Equation solver', 'Step-by-step working', 'Answer check'],
+    ...AGENT_INFO.math,
     input: 'An equation or a math word problem',
     output: 'The answer, the steps, and a check of the result',
     instruction: 'Teach math by showing the steps needed to check an answer. Check assumptions and offer a practice problem when useful.',
@@ -101,9 +89,7 @@ export const AGENT_SYSTEM = {
     ],
   },
   organizer: {
-    name: 'Organizer', icon: 'folder', workflow: 'organize',
-    detail: 'Turn results into an ordered checklist for Notes or Canvas',
-    tools: ['Collected result steps', 'Checklist and owner builder', 'Notes and Canvas export'],
+    ...AGENT_INFO.organizer,
     input: 'A finished answer, a topic or your open tabs',
     output: 'An ordered checklist with a time box and evidence per item',
     instruction: 'Group related work and keep the order realistic. Use only the material supplied. Mark anything unconfirmed.',
@@ -114,9 +100,7 @@ export const AGENT_SYSTEM = {
     ],
   },
   factcheck: {
-    name: 'FactCheck', icon: 'check', workflow: 'factcheck',
-    detail: 'Check claims against the cited sources',
-    tools: ['Claim splitting', 'Source passage matching', 'Number conflict scan'],
+    ...AGENT_INFO.factcheck,
     input: 'A claim, or a finished answer with sources',
     output: 'Each claim marked supported, unsupported or unclear, with the matching passage',
     instruction: 'Check each claim only against the supplied sources. Say when a passage matches wording but does not prove the claim.',
@@ -127,9 +111,7 @@ export const AGENT_SYSTEM = {
     ],
   },
   teacher: {
-    name: 'Teacher', icon: 'study', workflow: 'teach',
-    detail: 'Explain step by step and check understanding',
-    tools: ['Cited explanation ladder', 'Worked example', 'Practice check'],
+    ...AGENT_INFO.teacher,
     input: 'A concept, a process or a hard step in an answer',
     output: 'A short lesson, an example and one practice question',
     instruction: 'Teach in small steps, from concrete to abstract. Ask one check question. Never grade the learner’s work for them.',
@@ -140,9 +122,7 @@ export const AGENT_SYSTEM = {
     ],
   },
   brainstorm: {
-    name: 'Brainstorm', icon: 'sparkles', workflow: 'brainstorm',
-    detail: 'Generate distinct options and pick a first step',
-    tools: ['On-device idea model', 'Constraint-aware grouping', 'First-step picker'],
+    ...AGENT_INFO.brainstorm,
     input: 'A goal, a constraint and any option you already have',
     output: 'Grouped ideas, the wildcard option, and a first step',
     instruction: 'Offer distinct options that fit the stated constraints. Group them. Name the tradeoff of each group and one first step.',
@@ -153,9 +133,7 @@ export const AGENT_SYSTEM = {
     ],
   },
   presentation: {
-    name: 'Presentation', icon: 'screen', workflow: 'presentation',
-    detail: 'Build a slide outline from checked findings',
-    tools: ['Collected key points', 'Slide and speaker-note builder', 'Gap list'],
+    ...AGENT_INFO.presentation,
     input: 'Findings, a report or a topic with cited sources',
     output: 'A slide-by-slide outline with speaker notes and explicit gaps',
     instruction: 'Build slides only from supplied findings. Mark empty slots as gaps. Do not invent numbers, names or quotes.',
@@ -166,9 +144,7 @@ export const AGENT_SYSTEM = {
     ],
   },
   translator: {
-    name: 'Translator', icon: 'globe', workflow: 'translate',
-    detail: 'Translate text and explain the wording',
-    tools: ['On-device translation model', 'Language and tone notes'],
+    ...AGENT_INFO.translator,
     input: 'Text plus a target language, for example “Translate hello into Spanish”',
     output: 'The translation, then notes on tone, formality and untranslated terms',
     instruction: 'Translate the whole text. Keep names and numbers. Ask for the target language when it is missing. Note formal and informal choices.',
@@ -179,9 +155,7 @@ export const AGENT_SYSTEM = {
     ],
   },
   dataanalyst: {
-    name: 'DataAnalyst', icon: 'canvas', workflow: 'analyze',
-    detail: 'Read CSV or number lists and compute real statistics',
-    tools: ['CSV and TSV parser', 'Count, mean, median, range and spread', 'Missing-value report'],
+    ...AGENT_INFO.dataanalyst,
     input: 'Pasted CSV, TSV or a list of numbers',
     output: 'A statistics table, row count and a list of what was ignored',
     instruction: 'Report only values that were computed from the data. State the row count, blanks and columns that were ignored.',
@@ -192,9 +166,7 @@ export const AGENT_SYSTEM = {
     ],
   },
   critic: {
-    name: 'Critic', icon: 'search', workflow: 'critique',
-    detail: 'Review text or an answer with measured checks',
-    tools: ['Word and sentence counts', 'Passive-voice and filler-word scan', 'Evidence check against sources'],
+    ...AGENT_INFO.critic,
     input: 'Text to review or the last answer in this chat',
     output: 'Strengths, problems with a quoted example, and a fix for each',
     instruction: 'Judge only the supplied text. Quote the exact words you refer to. Separate style advice from factual problems.',
@@ -205,9 +177,7 @@ export const AGENT_SYSTEM = {
     ],
   },
   summarize: {
-    name: 'Summarize', icon: 'note', workflow: 'summarize',
-    detail: 'Condense a page, notes or pasted text',
-    tools: ['Key-sentence selection', 'Cited page text', 'Saved reading'],
+    ...AGENT_INFO.summarize,
     input: 'A public page, a saved note or pasted text',
     output: 'Key points that keep a link to their source',
     instruction: 'Keep the author’s meaning and the numbers. Do not add facts that are not in the text.',
@@ -218,9 +188,7 @@ export const AGENT_SYSTEM = {
     ],
   },
   tabs: {
-    name: 'TabManager', icon: 'tabs', workflow: 'tabs',
-    detail: 'Find tabs and notes across your spaces',
-    tools: ['Workspace index', 'Note search', 'Canvas scan'],
+    ...AGENT_INFO.tabs,
     input: 'A title, a word from a note, or a space name',
     output: 'Matching tabs, notes and Canvas cards in your own workspace',
     instruction: 'Use only the user’s workspace. Say when nothing matches instead of guessing.',
@@ -231,18 +199,6 @@ export const AGENT_SYSTEM = {
     ],
   },
 };
-
-// Order shown in the @ menu. The 15 coordinated agents come first.
-export const AGENT_ORDER = [
-  'research', 'compare', 'study', 'code', 'writer', 'planner', 'math',
-  'organizer', 'factcheck', 'teacher', 'brainstorm', 'presentation',
-  'translator', 'dataanalyst', 'critic', 'summarize', 'tabs',
-];
-
-export const AGENT_MENU = AGENT_ORDER.map(id => {
-  const agent = AGENT_SYSTEM[id];
-  return { id, name: agent.name, icon: agent.icon, detail: agent.detail, workflow: agent.workflow, tools: agent.tools };
-});
 
 export const agentSystemById = id => (Object.hasOwn(AGENT_SYSTEM, id) ? AGENT_SYSTEM[id] : null);
 

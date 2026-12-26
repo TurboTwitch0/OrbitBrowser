@@ -5,6 +5,7 @@ import { fold } from './match.js';
 // review and to find weak topics. Nothing leaves this browser.
 export const STUDY_KEY = 'orbit.study-progress.v1';
 const DAY = 86400000;
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MAX_SUBJECTS = 400;
 const MAX_QUESTIONS = 2000;
 const INTERVALS = [1, 3, 7, 14, 30, 60];
@@ -258,7 +259,7 @@ export function studySummary(now = new Date()) {
   for (let offset = 6; offset >= 0; offset -= 1) {
     const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
     const day = dayKey(date);
-    activity.push({ day, label: date.toLocaleDateString('en-US', { weekday: 'short' }), active: days.has(day), current: offset === 0 });
+    activity.push({ day, label: WEEKDAYS[date.getDay()], active: days.has(day), current: offset === 0 });
   }
   const time = now.getTime();
   const weakCandidates = [];
