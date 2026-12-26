@@ -1,4 +1,4 @@
-import { classifyDevice } from './local-ai.js';
+import { classifyDevice, supportsCpuRuntime } from './local-ai.js';
 
 // Minimum fallback limits requested by detectGPUDevice in WebLLM 0.2.86.
 // The 32-bit model works without shader-f16.
@@ -70,7 +70,7 @@ export async function detectDevice({ nav = globalThis.navigator, testPipeline = 
   const facts = {
     cores: nav?.hardwareConcurrency, memoryGB: nav?.deviceMemory, saveData: nav?.connection?.saveData,
     webgpu: probeGPU && typeof nav?.gpu?.requestAdapter === 'function',
-    wasm: typeof WebAssembly === 'object', workers: typeof Worker === 'function' || testPipeline,
+    wasm: typeof WebAssembly === 'object', simd: supportsCpuRuntime(), workers: typeof Worker === 'function' || testPipeline,
   };
   if (!facts.webgpu) return classifyDevice(facts);
   let adapter;

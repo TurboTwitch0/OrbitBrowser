@@ -93,6 +93,17 @@ export function generationSummary(settings) {
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
+// Both ONNX models use the SIMD runtime. Validate a minimal module with
+// a single function returning v128.const 0, without compiling any model.
+export function supportsCpuRuntime(wasm = globalThis.WebAssembly) {
+  try {
+    return wasm?.validate?.(new Uint8Array([
+      0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0,
+      10, 22, 1, 20, 0, 253, 12, ...Array(16).fill(0), 11,
+    ])) === true;
+  } catch { return false; }
+}
+
 /**
  * Read what the hardware can do. Pure: the caller passes browser facts, so the
  * rules can be tested without a real adapter.
@@ -100,7 +111,7 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 export function classifyDevice({
   webgpu = false, fallbackAdapter = false, shaderF16 = false,
   cores = 0, memoryGB = 0, saveData = false, adapterAvailable = true, missingLimit,
-  compute = true, pipeline = true, workers = true, wasm = true,
+  compute = true, pipeline = true, workers = true, wasm = true, simd = true,
 } = {}) {
   const warnings = [];
   const hasWebgpu = webgpu === true;
@@ -116,19 +127,22 @@ export function classifyDevice({
   if (knownMemory && memoryGB < 4) warnings.push('This device reports little memory.');
   if (saveData) warnings.push('Data saver is on, so a large download is not recommended.');
 
-  const liteReason = !workers || !wasm ? 'Lite needs WebAssembly and background workers in this browser.' : '';
+  const simdReason = 'This browser needs WebAssembly SIMD for on-device CPU models. Update the browser to use them.';
+  const liteReason = !workers || !wasm ? 'Lite needs WebAssembly and background workers in this browser.' : !simd ? simdReason : '';
   const cpuReason = !workers || !wasm ? 'Standard on CPU needs WebAssembly and background workers.'
+    : !simd ? simdReason
     : knownMemory && memoryGB < 4 ? 'Standard on CPU needs about 4 GB of device memory. Choose Lite.' : '';
   const blockers = [
-    [!hasWebgpu, 'webgpu', 'WebGPU is not available in this browser. Lite runs on the processor instead.'],
-    [!adapterAvailable, 'adapter', 'WebGPU could not access a graphics adapter. Check hardware acceleration or choose Lite.'],
-    [software, 'software', 'Software WebGPU is too slow for Standard. Lite runs on the processor instead.'],
-    [!workers || !wasm, 'worker', 'Standard needs WebAssembly and background workers in this browser.'],
-    [knownMemory && memoryGB < 4, 'memory', 'Standard needs about 4 GB of device memory. Lite is the safer choice.'],
-    [!compute || missingLimit, 'features', 'This GPU lacks the compute features or limits required by Standard. Choose Lite.'],
-    [!pipeline, 'pipeline', 'WebGPU rejected a compute pipeline. Update the graphics driver or choose Lite.'],
+    [!hasWebgpu, 'webgpu', 'WebGPU is not available in this browser.', 'Lite runs on the processor instead.'],
+    [!adapterAvailable, 'adapter', 'WebGPU could not access a graphics adapter.', 'Check hardware acceleration or choose Lite.'],
+    [software, 'software', 'Software WebGPU is too slow for Standard.', 'Lite runs on the processor instead.'],
+    [!workers || !wasm, 'worker', 'Standard needs WebAssembly and background workers.'],
+    [knownMemory && memoryGB < 4, 'memory', 'Standard needs about 4 GB of device memory.', 'Lite is the safer choice.'],
+    [!compute || missingLimit, 'features', 'This GPU lacks the compute features or limits required by Standard.', 'Choose Lite.'],
+    [!pipeline, 'pipeline', 'WebGPU rejected a compute pipeline.', 'Update the graphics driver or choose Lite.'],
   ];
-  const [, code = '', standardReason = ''] = blockers.find(([blocked]) => blocked) ?? [];
+  const [, code = '', reason = '', advice] = blockers.find(([blocked]) => blocked) ?? [];
+  const standardReason = advice ? reason + ' ' + (liteReason || advice) : reason;
   if (knownCores && cores < 2) warnings.push('Lite may be slow on a single processor core.');
   const tier = standardReason ? software ? 'weak' : 'unsupported'
     : shaderF16 && (!knownCores || cores >= 8) && (!knownMemory || memoryGB >= 8) ? 'strong' : 'capable';
@@ -136,7 +150,7 @@ export function classifyDevice({
   return {
     graphics, tier, shaderF16: shaderF16 === true, fallbackAdapter: software,
     lite: { ok: !liteReason, reason: liteReason },
-    cpu: { ok: !cpuReason, reason: cpuReason, code: cpuReason ? (!workers || !wasm ? 'wasm' : 'memory') : '' },
+    cpu: { ok: !cpuReason, reason: cpuReason, code: cpuReason ? (!workers || !wasm || !simd ? 'wasm' : 'memory') : '' },
     standard: { ok: !standardReason, reason: standardReason, code, missingLimit },
     recommendation: standardReason ? 'lite' : 'gpu',
     warnings,
@@ -176,7 +190,7 @@ export function recommendModel(report, { liteCached = false, standardCached = fa
   if (cpuCached && report?.cpu?.ok) return { id: 'cpu', why: 'Standard is saved for use on the processor.' };
   if (liteCached && report?.lite?.ok !== false) return { id: 'lite', why: 'Lite is already saved and runs on this device.' };
   if (report?.standard?.ok) return { id: 'gpu', why: 'This device has hardware WebGPU.' };
-  return { id: 'lite', why: 'Lite runs on the processor and works on this device.' };
+  return { id: 'lite', why: report?.lite?.reason || 'Lite runs on the processor and works on this device.' };
 }
 
 /** WebLLM and Transformers.js report progress in different shapes. */

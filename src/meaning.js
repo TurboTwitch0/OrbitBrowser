@@ -6,7 +6,7 @@ import { semanticModel as config, expectedMeaningFiles } from './meaning-files.j
 import { inspectModelFiles, repairModelFiles } from './model-cache.js';
 import { removeModelCaches } from './turbo-ai.js';
 import { quota, withCacheLock } from './local-model.js';
-import { meaningModel, storageMessage, storagePlan } from './local-ai.js';
+import { meaningModel, storageMessage, storagePlan, supportsCpuRuntime } from './local-ai.js';
 
 export async function meaningStatus() {
   try {
@@ -104,8 +104,15 @@ export function createMatcher(onProgress) {
       catch (error) { unload(error); }
     });
   }
+  function checkRuntime() {
+    if (typeof Worker !== 'function' || !supportsCpuRuntime()) {
+      throw new Error('Semantic search needs WebAssembly SIMD and background workers. Keyword search is still available.');
+    }
+  }
+
   async function load(signal, cachedOnly = true) {
     if (loaded) return;
+    checkRuntime();
     if (!cachedOnly) await prepareRuntime();
     signal?.throwIfAborted();
     if (operation) throw new Error('The matching model is busy.');
@@ -130,6 +137,7 @@ export function createMatcher(onProgress) {
     async enable(signal, { cachedOnly = false } = {}) {
       return withCacheLock('meaning', async () => {
         signal?.throwIfAborted();
+        checkRuntime();
         const status = await meaningStatus();
         signal?.throwIfAborted();
         if (status.blocked) throw new Error('Allow site storage before enabling semantic search.');

@@ -1,6 +1,6 @@
 import { requestPersistence, removeModelCaches, TurboAIError } from './turbo-ai.js';
 import { runtimeStatus } from './runtime-cache.js';
-import { LOCAL_MODELS, createMeter, downloadState, generationOptions, normalizeProgress } from './local-ai.js';
+import { LOCAL_MODELS, createMeter, downloadState, generationOptions, normalizeProgress, supportsCpuRuntime } from './local-ai.js';
 
 import { inspectModelFiles, repairModelFiles } from './model-cache.js';
 import { cpuModels, expectedCpuFiles, TURBO_LITE_MODEL_ID, TURBO_LITE_MODEL_CACHE, TURBO_LITE_REVISION } from './lite-files.js';
@@ -254,8 +254,8 @@ export function createTurboLite({ onProgress, onStats, onCrash, settings, model 
       if (signal?.aborted) throw stopped();
       if (modelId) return modelId;
       if (task?.kind === 'load') return task.promise;
-      if (typeof Worker !== 'function' || typeof WebAssembly !== 'object') {
-        throw new TurboAIError('wasm', 'This model needs a browser that supports WebAssembly and background workers.');
+      if (typeof Worker !== 'function' || !supportsCpuRuntime()) {
+        throw new TurboAIError('wasm', 'This model needs a browser that supports WebAssembly SIMD and background workers.');
       }
       if (!cachedOnly) requestPersistence();
       return request('load', { cachedOnly, model, ...cpuModels[model] }, { signal });

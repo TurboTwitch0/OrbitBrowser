@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyDevice, LOCAL_MODELS, mergeStats, recommendModel, storagePlan } from '../src/local-ai.js';
+import { classifyDevice, LOCAL_MODELS, mergeStats, recommendModel, storagePlan, supportsCpuRuntime } from '../src/local-ai.js';
 import { createLocalModel, modelLabels, modelPresentation } from '../src/local-model.js';
 import { cpuModels, expectedCpuFiles, expectedLiteFiles } from '../src/lite-files.js';
-import { removeTurboLiteModel } from '../src/turbo-lite.js';
+import { createTurboLite, removeTurboLiteModel } from '../src/turbo-lite.js';
 
 function setBrowserApi(t, name, value) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -82,4 +82,21 @@ test('CPU selection, offline reuse and removal stay independent from Lite and GP
   const stats = mergeStats([], { model: 'cpu', stats: { firstTokenMs: 11, tokensPerSecond: 4 } });
   assert.equal(stats[0]?.model, 'cpu');
   assert.equal(mergeStats(stats, { model: 'lite', stats: { tokensPerSecond: 7 } }).length, 2);
+});
+
+test('WebAssembly without SIMD stops both CPU downloads before opening a worker', async t => {
+  assert.equal(supportsCpuRuntime(), true);
+  assert.equal(supportsCpuRuntime({}), false);
+  assert.equal(supportsCpuRuntime({ validate() { throw new Error('blocked'); } }), false);
+  const report = classifyDevice({ simd: false });
+  assert.ok(!report.cpu.ok && !report.lite.ok);
+  assert.match(report.cpu.reason, /SIMD/);
+  assert.match(recommendModel(report).why, /SIMD/);
+  assert.doesNotMatch(report.standard.reason, /Lite runs/);
+  assert.ok(classifyDevice({ webgpu: true, simd: false }).standard.ok);
+  setBrowserApi(t, 'Worker', class { constructor() { assert.fail('should not start a worker'); } });
+  setBrowserApi(t, 'WebAssembly', { validate: () => false });
+  for (const model of ['cpu', 'lite']) {
+    await assert.rejects(createTurboLite({ model }).load(), /SIMD/);
+  }
 });
