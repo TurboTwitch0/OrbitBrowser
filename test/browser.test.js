@@ -3679,3 +3679,31 @@ test('both chat surfaces chain offline calculations and keep hosted chat context
   await answer.getByText(/Answer: 17\/12/).waitFor();
   assert.deepEqual(requests, []);
 });
+
+test('developer tools keep pasted content on device and direct model requests never invoke a provider', async t => {
+  const { page, enter } = await launch(t, '/#turbo-ai', { init: mockTurboCloud });
+  const requests = [];
+  page.on('request', r => {
+    if (r.method() === 'POST' || /huggingface|mlc-ai|onnxruntime/.test(r.url())) requests.push(r.url());
+  });
+  await enter('#turbo-input', 'Explain this code: const squares = [1,2,3].map(n => n * n)');
+  const reply = page.locator('.turbo-message[data-role="assistant"]').last();
+  await reply.getByText(/\[1, 4, 9\]/).first().waitFor();
+  const direct = '/model What is 2 + 2?';
+  await enter('#turbo-input', direct);
+  await page.getByText(/Load the local model first/).first().waitFor();
+  assert.equal(await page.locator('#turbo-input').inputValue(), direct);
+  assert.equal(await page.locator('.turbo-message[data-role="assistant"]').count(), 1);
+  await page.locator('#turbo-provider-select').selectOption('groq');
+  await enter('#turbo-input', direct);
+  await page.getByText(/Use \/model in an on-device/).first().waitFor();
+  assert.equal(await page.locator('#turbo-input').inputValue(), direct);
+  await page.goto(origin + '/#orbit-dashboard');
+  await enter('#orbit-dashboard-query', 'Format JSON: {"big":9007199254740993123456789,"label":"<img src=x onerror=alert(1)>"}');
+  const turn = page.locator('.orbit-agent-turn[data-turn]').last();
+  await turn.getByText(/"big": 9007199254740993123456789/).first().waitFor();
+  assert.equal(await turn.locator('img').count(), 0);
+  await enter('#orbit-dashboard-query', 'Explain the difference between a list and a tuple in Python.');
+  await turn.getByText(/immutable/).first().waitFor();
+  assert.deepEqual(requests, []);
+});

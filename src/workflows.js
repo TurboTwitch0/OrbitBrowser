@@ -1,3 +1,4 @@
+import { isPrivatePrompt, modelRequest } from './private-input.js';
 import { getReaderPage, streamSources } from './online.js';
 import { referenceIssue } from './reference-issue.js';
 import { addressIntent, publicAddress } from './state.js';
@@ -18,7 +19,7 @@ import { normalizeQuestion, smallTalkAnswer } from './language.js';
 import { clarificationFor } from './clarify.js';
 import { currentInfo, freshnessAnswer, applyFreshness } from './freshness.js';
 import { mathReply } from './math-reason.js';
-import { codeHelpAnswer } from './code-help.js';
+import { codeHelpAnswer, containsCode } from './code-help.js';
 import { applyAnswerStyle, applyMemoryStyle, resolveFollowupQuestion, contextualFollowUp, styleRequest } from './answer-style.js';
 import { rememberedName, memoryAnswerStyle } from './memory.js';
 import { explainConfidence } from './confidence.js';
@@ -251,7 +252,7 @@ function documentationTopic(question) {
 }
 
 async function codeAnswer(question, { signal, onStep, onSources, onIssue, answerLocal, browse, localReady }) {
-  const useLocal = browse === 'off' || privateMaterial.test(question) || localReady;
+  const useLocal = browse === 'off' || privateMaterial.test(question) || containsCode(question) || localReady;
   if (useLocal) {
     if (!answerLocal) return failure('A local model is needed for this code question. Load Lite or ask about a specific error.', 'Code');
     onStep('Working through the code on this device');
@@ -565,6 +566,18 @@ export async function runWorkflow(question, options = {}) {
     onStep = () => {}, onPartial = () => {} } = options;
   if (typeof signal?.throwIfAborted === 'function') signal.throwIfAborted();
   const rawQuestion = typeof question === 'string' ? question : '';
+  const direct = modelRequest(rawQuestion);
+  if (direct !== null) {
+    if (!direct || isPrivatePrompt(rawQuestion) || pageScope || source) {
+      return { ...failure('Use /model with a plain prompt. Detach any sources and leave out private commands or credentials.', 'On-device model'), private: true };
+    }
+    if (!answerLocal) return { ...failure('Load a local model to use /model.', 'On-device model'), private: true };
+    onStep('Asking the on-device model');
+    const reply = await answerLocal(direct, { signal, agent: 'general' });
+    signal.throwIfAborted();
+    return reply?.trim() ? { ...localResult(reply, 'On-device model'), label: 'On-device model', private: true, onDevice: true } :
+      { ...failure('The local model returned no text. Try a shorter question.', 'On-device model'), private: true };
+  }
   const text = normalizeQuestion(rawQuestion);
   const last = previous?.result;
   const label = agentById(workflow)?.name || 'Turbo AI';
@@ -600,7 +613,7 @@ export async function runWorkflow(question, options = {}) {
     if (social) return finish(social, null);
     const clarify = clarificationFor(text, { previous, pageScope: pageScope || context?.page, source });
     if (clarify) return finish(clarify, null);
-    const offlineCode = codeHelpAnswer(text);
+    const offlineCode = codeHelpAnswer(rawQuestion, { offline: browse === 'off' });
     if (offlineCode) return finish(offlineCode, null);
     if (['auto', 'ask', 'math', 'general'].includes(workflow)) {
       const math = mathReply(text, last, workflow === 'math');
@@ -669,7 +682,7 @@ export async function runWorkflow(question, options = {}) {
     if (follow) return finish(follow, null);
   }
 
-  let resolved = text;
+  let resolved = workflow === 'code' && containsCode(rawQuestion) ? rawQuestion : text;
   const legacyFollowup = /^(?:and\s+)?(?:how|what)\s+(?:tall|high|wide|long|old|deep|big|large|far|fast|heavy)\s+(?:is|was|are|were)\s+(?:it|that|this)\b/i.test(text)
     || /^(?:and\s+)?(?:when|what year)\s+(?:was|were|is|did|has)\s+(?:it|that|this)\b/i.test(text);
   const comparisonContext = Array.isArray(last?.pointTitles) && last.pointTitles.length >= 2;
@@ -682,7 +695,7 @@ export async function runWorkflow(question, options = {}) {
     || last?.references?.length && /\b(?:it|its|they|their|them)\b/i.test(text)
       && /^(?:does|do|is|are|was|were|can|could|did|will|would|has|have)\b/i.test(text)
     || comparisonContext && /^what about\b/i.test(text);
-  if (!source && !pageScope && last && (!last.private || last.publicEvidence) && hasEvidence && !workspaceFollow && !keepForCore) {
+  if (!source && !pageScope && workflow !== 'code' && last && (!last.private || last.publicEvidence) && hasEvidence && !workspaceFollow && !keepForCore) {
     const rewritten = resolveFollowupQuestion(text, previous);
     if (rewritten) {
       resolved = normalizeQuestion(rewritten);

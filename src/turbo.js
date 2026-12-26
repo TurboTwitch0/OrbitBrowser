@@ -18,7 +18,7 @@ import { copyAnswer } from './copy-answer.js';
 import { localPrompt } from './local-prompt.js';
 import { searchFollowupQuery } from './turbo-context.js';
 import { memoryCommandAnswer, assistantMemoryPrompt, rememberedName } from './memory.js';
-import { hasCredentials, isPrivatePrompt, privacyNotice, retainedMessages } from './private-input.js';
+import { modelRequest, hasCredentials, isPrivatePrompt, privacyNotice, retainedMessages } from './private-input.js';
 import { recallAnswer } from './recall.js';
 import { studyCoachAnswer } from './study-coach.js';
 import { helpAnswer } from './help.js';
@@ -80,7 +80,7 @@ const MAX_MESSAGES = 40;
 const HOSTED_CONTEXT_MESSAGES = 5;
 
 function hostedContext(messages, currentText) {
-  const recent = messages.filter(message => !message.local && !message.onDevice).slice(-(HOSTED_CONTEXT_MESSAGES - 1))
+  const recent = messages.filter(message => !message.local && !message.onDevice && !message.directModel).slice(-(HOSTED_CONTEXT_MESSAGES - 1))
     .map(message => ({ role: message.role, content: message.text.slice(0, 1600) }));
   while (recent[0]?.role === 'assistant') recent.shift();
   return [...recent, { role: 'user', content: currentText }];
@@ -206,6 +206,7 @@ function normalizeChats(value) {
       messages: retainedMessages(thread.messages).slice(-MAX_MESSAGES).map(message => ({
         role: message.role, text: message.text.slice(0, 7000), directory: message.directory === true,
         ...(message.role === 'assistant' && isFormula(message.calculation) ? { calculation: message.calculation } : {}),
+        ...(message.directModel === true ? { directModel: true } : {}),
         ...(message.onDevice === true ? { onDevice: true } : {}),
         ...(Number.isFinite(message.when) ? { when: message.when } : {}),
         apps: Array.isArray(message.apps) ? message.apps.filter(id => catalogById.has(id)).slice(0, 8) : [],
@@ -348,6 +349,7 @@ export function mountTurbo(root, {
               <label>Creativity<select id="turbo-reply-creativity">${creativityOptions.map(item => `<option value="${item.id}">${item.label}</option>`).join('')}</select></label>
             </div>
             <p class="turbo-model-speed"></p>
+            <p id="turbo-model-hint" class="turbo-model-subtitle">Start with <code>/model</code> to ask the on-device model directly.</p>
           </div>
         </div>
         <div class="turbo-private-chat" hidden>
@@ -1220,8 +1222,19 @@ export function mountTurbo(root, {
     query('#turbo-answer-announcement').textContent = '';
     query('#turbo-search-announcement').textContent = '';
     if (hasCredentials(text)) { notify(privacyNotice, 'error'); return; }
+    const direct = modelRequest(text);
     const privatePrompt = isPrivatePrompt(text);
-    const route = privatePrompt ? null : mentions.agent || (workspaceRequest(text) ? 'tabs' : null);
+    if (direct !== null) {
+      if (!direct || privatePrompt) {
+        notify(!direct ? 'Add a prompt after /model.' : 'Remove /model for memory or private commands.', 'error');
+        return;
+      }
+      if (agent() !== 'general' || provider() !== LOCAL || thread()?.private) {
+        notify('Use /model in an on-device Turbo AI chat. Your draft is still here.', 'error');
+        return;
+      }
+    }
+    const route = privatePrompt || direct !== null ? null : mentions.agent || (workspaceRequest(text) ? 'tabs' : null);
     if (route && canMention() && navigation.ask) {
       rememberDraft('');
       input.value = '';
@@ -1262,15 +1275,16 @@ export function mountTurbo(root, {
     const mode = needsModel(currentAgent) ? provider() : LOCAL;
     const normalized = normalizeQuestion(text);
     // Deterministic answers stay on this device, even when the chat's reply mode is online.
-    const general = currentAgent === 'general' && !activeThread?.private;
+    const general = direct === null && currentAgent === 'general' && !activeThread?.private;
     const command = !activeThread?.private && privatePrompt ? memoryCommandAnswer(text) ?? recallAnswer(text) : null;
     if (privatePrompt && !command && !activeThread?.private) { notify('Add a word or phrase to your memory command.', 'error'); return; }
     const math = !command && general ? mathReply(normalized, activeThread?.messages.at(-1)) : null;
     const calculation = !command && general && (!math || math.plain) ? answerTurboCalculation(text) : null;
     const instant = !command && !calculation && general && (!math || math.plain) ? instantText(instantPreview(text).answer) : '';
-    const localAssistant = command ?? (!calculation && !instant ? math : null) ?? (general && calculation === null
+    const coding = !command && !activeThread?.private && (general || currentAgent === 'build') ? codeHelpAnswer(text, { offline: true }) : null;
+    const localAssistant = command ?? coding ?? (!calculation && !instant ? math : null) ?? (general && calculation === null
       ? helpAnswer(text, { standalone: true }) ?? highlightRecallAnswer(text) ?? noteQuizChatAnswer(text) ?? highlightQuizChatAnswer(text) ??
-        smallTalkAnswer(normalized, { name: rememberedName() }) ?? codeHelpAnswer(normalized) ?? freshnessChatAnswer(normalized) ??
+        smallTalkAnswer(normalized, { name: rememberedName() }) ?? freshnessChatAnswer(normalized) ??
         memoryCommandAnswer(text) ?? reviewChatAnswer(text) ?? explainMistakeChatAnswer(text) ??
         noteSearchAnswer(text) ?? studyReportAnswer(text) ?? studyCoachAnswer(text) : null);
     if (currentAgent === SEARCH && !navigator.onLine && !localAssistant) {
@@ -1402,6 +1416,13 @@ export function mountTurbo(root, {
 
   async function streamReply(item, text, previousDraftKey, { appendUser = true, fallbackAssistant = null } = {}) {
     const mode = item.provider;
+    const direct = modelRequest(text);
+    if (direct !== null && (mode !== LOCAL || !direct || isPrivatePrompt(text))) {
+      if (fallbackAssistant) saveMessage(item, fallbackAssistant);
+      notify('Use /model with a plain prompt in an on-device chat.', 'error');
+      render();
+      return;
+    }
     const directed = parseAnswerStyle(text).prompt;
     const history = (appendUser ? item.messages : item.messages.slice(0, -1)).filter(message => !message.local);
     const request = { id: item.id, mode, prompt: appendUser ? text : '', text: '', controller: new AbortController() };
@@ -1427,8 +1448,8 @@ export function mountTurbo(root, {
     try {
       if (mode === LOCAL) {
         const context = localPrompt({
-          kind: localModel.snapshot().kind, history, question: text, agent: item.agent,
-          memory: item.private ? '' : assistantMemoryPrompt(text),
+          kind: localModel.snapshot().kind, history, question: direct ?? text, agent: item.agent,
+          memory: item.private ? '' : assistantMemoryPrompt(direct ?? text),
           reference: item.private ? item.source + ' text\n' + privateContextText(item.reference) : '',
         });
         reply = await localModel.stream(context, { signal, onChunk });
@@ -1471,8 +1492,9 @@ export function mountTurbo(root, {
     const finalReply = failure || signal.aborted ? '' : reply;
     if (finalReply.trim()) {
       rememberDraft('', previousDraftKey);
-      const answer = { role: 'assistant', text: finalReply.trim(), ...(onDevice && { onDevice }) };
-      if (appendUser) saveMessage(item, { role: 'user', text, ...(onDevice && { onDevice }) }, answer);
+      const flags = onDevice ? { onDevice } : direct !== null ? { directModel: true } : {};
+      const answer = { role: 'assistant', text: finalReply.trim(), ...flags };
+      if (appendUser) saveMessage(item, { role: 'user', text, ...flags }, answer);
       else saveMessage(item, answer);
     } else {
       if (fallbackAssistant) saveMessage(item, fallbackAssistant);

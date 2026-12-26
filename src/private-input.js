@@ -84,8 +84,15 @@ export function parseRecallCommand(text) {
   return null;
 }
 
+// /model is an explicit request for local generation. Privacy checks also
+// inspect the payload before it becomes a draft, history entry or context.
+export function modelRequest(value) {
+  return typeof value === 'string' ? /^\/model(?:\s+|$)([\s\S]*)$/i.exec(value.trim())?.[1]?.trim() ?? null : null;
+}
+
 export function isPrivatePrompt(value) {
-  return hasCredentials(value) || isMemoryInput(value) || Boolean(parseMemoryCommand(value) || parseRecallCommand(value));
+  const text = modelRequest(value) ?? value;
+  return hasCredentials(value) || isMemoryInput(text) || Boolean(parseMemoryCommand(text) || parseRecallCommand(text));
 }
 
 // Old versions of standalone chat saved some unmarked command/reply pairs.

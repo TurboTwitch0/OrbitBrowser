@@ -5,7 +5,7 @@ import { MeaningControl, useMeaning } from './MeaningControl.jsx';
 import { MemoryControl } from './MemoryControl.jsx';
 import { memoryCommandAnswer, assistantMemoryPrompt } from './memory.js';
 import { recallAnswer } from './recall.js';
-import { hasCredentials, isPrivatePrompt, privacyNotice, retainedTurn } from './private-input.js';
+import { modelRequest, hasCredentials, isPrivatePrompt, privacyNotice, retainedTurn } from './private-input.js';
 import { studyCoachAnswer } from './study-coach.js';
 import { learningCommand } from './learning-commands.js';
 import { explainMistake } from './mistake-explainer.js';
@@ -365,6 +365,15 @@ export function AgentDashboard({
     const question = typeof value === 'string' ? value.trim() : '';
     if (!question) return focus();
     setAnnounce('');
+    const direct = modelRequest(question);
+    if (direct !== null && (!direct || isPrivatePrompt(question))) {
+      setNotice(!direct ? 'Add a prompt after /model.' : 'Remove /model for memory or private commands.');
+      return;
+    }
+    if (direct !== null && (scope || fromComposer && pageScope || source)) {
+      setNotice('Detach the page before asking the on-device model directly.');
+      return;
+    }
     const complete = previous === undefined ? previousAnswer(turns) : previous;
     // "Double it" must not silently jump back over an invalid or interrupted
     // calculation. A follow-up button can still target a specific older turn.
@@ -383,7 +392,7 @@ export function AgentDashboard({
     if (isPrivatePrompt(question)) { setNotice('Add a word or phrase to your memory command.'); return; }
     // Learning commands read the saved quiz record on this device. Teach Me
     // without saved passages continues in the Teach workflow.
-    const learningAnswer = !scope && !pageScope
+    const learningAnswer = direct === null && !scope && !pageScope
       ? studyCoachAnswer(question) ?? learningCommand(question, { previousSources: prior?.result?.sources || [] }) : null;
     if (learningAnswer) {
       pending.current?.abort();
@@ -394,11 +403,11 @@ export function AgentDashboard({
     // Local answers from saved data: Canvas boards, chat recall and study
     // coaching. With search by meaning on, note topic questions use the
     // workspace ranker.
-    const boardContext = !scope && !pageScope ? snapshot() : null;
+    const boardContext = direct === null && !scope && !pageScope ? snapshot() : null;
     const boardAnswer = boardContext ? boardAiAnswer(question, {
       spaces: Array.isArray(boardContext.spaces) ? boardContext.spaces : [], previousTurn: prior,
     }) : null;
-    const localAssistant = !scope && !pageScope ? boardAnswer ?? helpAnswer(question) ?? noteAiAnswer(question) ?? highlightRecallAnswer(question) ?? noteQuiz(question) ?? highlightQuiz(question) ?? reviewSession(question) ?? explainMistake(question) ?? noteSearchAnswer(question, { semantic: meaning.enabled }) ?? studyReportAnswer(question) : null;
+    const localAssistant = direct === null && !scope && !pageScope ? boardAnswer ?? helpAnswer(question) ?? noteAiAnswer(question) ?? highlightRecallAnswer(question) ?? noteQuiz(question) ?? highlightQuiz(question) ?? reviewSession(question) ?? explainMistake(question) ?? noteSearchAnswer(question, { semantic: meaning.enabled }) ?? studyReportAnswer(question) : null;
     if (localAssistant) {
       pending.current?.abort();
       const recallContext = boardContext || snapshot();
@@ -432,15 +441,15 @@ export function AgentDashboard({
       return;
     }
     const target = scope || (fromComposer ? pageScope : null);
-    const coordinatorSteps = !target && !source ? planCoordinator(question) : null;
+    const coordinatorSteps = direct === null && !target && !source ? planCoordinator(question) : null;
     pending.current?.abort();
     const job = new AbortController();
     pending.current = job;
     const { signal } = job;
     let context = snapshot();
     if (!target && !previous && pageScope) detachPage();
-    const next = source ? 'summarize' : chooseWorkflow(question, requested, context);
-    const label = coordinatorSteps ? 'Coordinator' : agentById(next)?.name || 'Turbo AI';
+    const next = direct !== null ? 'ask' : source ? 'summarize' : chooseWorkflow(question, requested, context);
+    const label = direct !== null ? 'On-device model' : coordinatorSteps ? 'Coordinator' : agentById(next)?.name || 'Turbo AI';
     const id = crypto.randomUUID();
     anchor.current = null;
     setRequest({ id, question, label, agents: agentSystemById(next)?.name || label,

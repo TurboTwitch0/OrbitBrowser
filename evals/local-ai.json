@@ -1,6 +1,6 @@
 {
   "model": "lite",
-  "when": "2026-12-26T00:12:59.859Z",
+  "when": "2026-12-26T00:42:46.581Z",
   "verified": true,
   "runs": [
     {
@@ -18,11 +18,11 @@
       "passed": true,
       "stats": {
         "model": "lite",
-        "when": 1798244011005,
+        "when": 1798245799020,
         "tokens": 6,
-        "firstTokenMs": 881,
-        "tokensPerSecond": 14.5,
-        "elapsedMs": 1225
+        "firstTokenMs": 712,
+        "tokensPerSecond": 13.7,
+        "elapsedMs": 1076
       }
     },
     {
@@ -40,11 +40,11 @@
       "passed": true,
       "stats": {
         "model": "lite",
-        "when": 1798244012687,
+        "when": 1798245800508,
         "tokens": 16,
-        "firstTokenMs": 523,
-        "tokensPerSecond": 14.1,
-        "elapsedMs": 1588
+        "firstTokenMs": 518,
+        "tokensPerSecond": 16.6,
+        "elapsedMs": 1420
       }
     },
     {
@@ -62,11 +62,11 @@
       "passed": true,
       "stats": {
         "model": "lite",
-        "when": 1798244017298,
+        "when": 1798245805283,
         "tokens": 65,
-        "firstTokenMs": 834,
-        "tokensPerSecond": 17.2,
-        "elapsedMs": 4549
+        "firstTokenMs": 738,
+        "tokensPerSecond": 16.1,
+        "elapsedMs": 4706
       }
     },
     {
@@ -84,11 +84,11 @@
       "passed": true,
       "stats": {
         "model": "lite",
-        "when": 1798244019330,
+        "when": 1798245806947,
         "tokens": 26,
-        "firstTokenMs": 514,
-        "tokensPerSecond": 19.8,
-        "elapsedMs": 1776
+        "firstTokenMs": 473,
+        "tokensPerSecond": 22.1,
+        "elapsedMs": 1604
       }
     },
     {
@@ -106,11 +106,11 @@
       "passed": true,
       "stats": {
         "model": "lite",
-        "when": 1798244022418,
+        "when": 1798245809139,
         "tokens": 31,
-        "firstTokenMs": 929,
-        "tokensPerSecond": 14.3,
-        "elapsedMs": 3029
+        "firstTokenMs": 711,
+        "tokensPerSecond": 21,
+        "elapsedMs": 2142
       }
     },
     {
@@ -128,11 +128,11 @@
       "passed": true,
       "stats": {
         "model": "lite",
-        "when": 1798244027295,
+        "when": 1798245814307,
         "tokens": 74,
-        "firstTokenMs": 694,
-        "tokensPerSecond": 17.8,
-        "elapsedMs": 4797
+        "firstTokenMs": 686,
+        "tokensPerSecond": 16.6,
+        "elapsedMs": 5085
       }
     },
     {
@@ -150,43 +150,44 @@
       "passed": true,
       "stats": {
         "model": "lite",
-        "when": 1798244029580,
+        "when": 1798245816558,
         "tokens": 32,
-        "firstTokenMs": 522,
-        "tokensPerSecond": 18.3,
-        "elapsedMs": 2214
+        "firstTokenMs": 506,
+        "tokensPerSecond": 18.5,
+        "elapsedMs": 2185
       }
     },
     {
       "id": "editing",
       "prompt": "Rewrite this request politely: Send me the notes now.",
       "inference": true,
-      "reply": "I'm ready when you are. I'll do my best to help with your request.",
+      "reply": "Can you please send me the notes now?",
       "checks": {
         "nonEmpty": true,
-        "onTopic": false,
+        "onTopic": true,
         "format": true,
         "noPhraseLoop": true,
         "withinLimit": true
       },
-      "passed": false,
+      "passed": true,
       "stats": {
         "model": "lite",
-        "when": 1798244031315,
-        "tokens": 19,
-        "firstTokenMs": 518,
-        "tokensPerSecond": 15.9,
-        "elapsedMs": 1652
+        "when": 1798245818101,
+        "tokens": 10,
+        "firstTokenMs": 960,
+        "tokensPerSecond": 17.4,
+        "elapsedMs": 1477
       }
     }
   ],
   "notes": [],
   "scope": "Real offline replies, Precise decoding. Topic, format and loop checks are heuristics. Review the included text for correctness.",
-  "entry": "/assets/index-Do0cfvNp.js",
+  "entry": "/assets/index-KNjpaf3y.js",
   "device": {
     "webgpuAPI": true,
     "cores": 5
   },
-  "coldLoadMs": 28751,
-  "qualityPasses": 7
+  "coldLoadMs": 29527,
+  "direct": true,
+  "qualityPasses": 8
 }

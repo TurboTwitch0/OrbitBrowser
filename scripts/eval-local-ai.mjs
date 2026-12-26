@@ -91,10 +91,15 @@ try {
     return { reply: messages.at(-1)?.text || '', question: messages.at(-2)?.text, stats: stats ?? null };
   }, choice);
 
+  // Direct mode tests actual model output, even for questions that Orbit
+  // can answer with an offline tool. Older builds lack this command.
+  const prefix = await page.locator('#turbo-model-hint').count() ? '/model ' : '';
+  report.direct = Boolean(prefix);
   for (const prompt of prompts) {
     const previous = await result();
     const input = page.locator('#turbo-input');
-    await input.fill(prompt.text);
+    const query = prefix + prompt.text;
+    await input.fill(query);
     await input.press('Enter');
     await page.waitForFunction(question => {
       const state = JSON.parse(localStorage.getItem('orbit.turbo.conversations.v1') || 'null');
@@ -102,9 +107,9 @@ try {
       return messages?.at(-2)?.text === question || document.querySelector('.turbo-model')?.dataset.status === 'error' ||
         (document.querySelector('#turbo-input')?.value === question && !document.querySelector('#turbo-stream')
           && document.querySelector('#toast:not([hidden]) .toast-message')?.innerText);
-    }, prompt.text, { timeout: 300000 });
+    }, query, { timeout: 300000 });
     const { reply, question, stats } = await result();
-    const inference = Boolean(question === prompt.text && stats?.when > (previous.stats?.when ?? 0) && stats.tokens > 0);
+    const inference = Boolean(question === query && stats?.when > (previous.stats?.when ?? 0) && stats.tokens > 0);
     const checks = score(inference ? reply : '', prompt);
     const passed = inference && Object.values(checks).every(Boolean);
     report.runs.push({ id: prompt.id, prompt: prompt.text, inference, reply: inference ? reply : '', checks, passed,

@@ -41,7 +41,7 @@ export function LocalModelControl({ busy, cancel }) {
       <header><h2 id="orbit-model-title">On-device AI</h2>
         <button type="button" aria-label="Close model settings" onClick={() => dialog.current?.close()}>×</button>
       </header>
-      <p>Both chats share this model and its reply settings. Your prompts stay on this device in local mode.</p>
+      <p>Both chats share this model and its reply settings. Use <code>/model</code> before a prompt to ask the model directly without a public search or quick answer.</p>
       <label>Model<select id="orbit-model-select" value={state.kind} disabled={state.removing}
         onChange={event => select(event.target.value)}>
         {Object.entries(modelLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}

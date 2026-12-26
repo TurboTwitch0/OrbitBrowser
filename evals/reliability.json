@@ -1,6 +1,6 @@
 {
   "scope": "Offline rule and workflow checks using synthetic passages. No model or live network. Not a general accuracy estimate.",
-  "passed": 77,
+  "passed": 83,
   "total": 94,
   "networkCalls": 0,
   "groups": {
@@ -29,7 +29,7 @@
       "total": 4
     },
     "coding": {
-      "passed": 4,
+      "passed": 10,
       "total": 10
     },
     "learning": {
@@ -720,38 +720,50 @@
     {
       "category": "coding",
       "question": "Explain the difference between a list and a tuple in Python.",
-      "pass": false,
-      "error": "Request needs an installed model"
+      "pass": true,
+      "matched": 4,
+      "required": 4,
+      "answer": "Both are ordered sequences. A list is mutable, so you can change its elements or length. A tuple is immutable, so its elements cannot be reassigned.\n\n```python\nscores = [2, 4]\nscores.append(6)  # [2, 4, 6]\npoint = (2, 4)\nx, y = point      # x = 2, y = 4\n```\n\nUse a list for a changing collection and a tuple for a fixed group of values. A mutable object inside a tuple can still change."
     },
     {
       "category": "coding",
       "question": "Explain map vs filter in JavaScript with an example.",
-      "pass": false,
-      "error": "Request needs an installed model"
+      "pass": true,
+      "matched": 3,
+      "required": 3,
+      "answer": "`map` transforms each element into one new value. `filter` keeps only the elements that pass a test.\n\n```javascript\nconst values = [2, 3, 4];\nvalues.map(n => n * 2);      // [4, 6, 8]\nvalues.filter(n => n > 2);   // [3, 4]\n```\n\nUse filter before map to avoid transforming entries you intend to discard. Neither example changes values."
     },
     {
       "category": "coding",
       "question": "Write a JavaScript function to remove duplicates from an array.",
-      "pass": false,
-      "error": "Request needs an installed model"
+      "pass": true,
+      "matched": 2,
+      "required": 2,
+      "answer": "A Set keeps each distinct value once, in the order it first appeared. Spread it into a new array.\n\n```javascript\nfunction unique(items) {\n  return [...new Set(items)];\n}\n\nunique([4, 9, 4, 2]); // [4, 9, 2]\n```\n\nThe original array is unchanged. Objects are compared by identity. For separate objects with matching fields, deduplicate by a key."
     },
     {
       "category": "coding",
       "question": "Write a Python function to remove duplicates from a list while keeping order.",
-      "pass": false,
-      "error": "Request needs an installed model"
+      "pass": true,
+      "matched": 2,
+      "required": 2,
+      "answer": "Dictionary keys are unique. Python 3.7 and newer preserve their insertion order.\n\n```python\ndef unique(items):\n    return list(dict.fromkeys(items))\n\nunique([\"pear\", \"apple\", \"pear\"])  # [\"pear\", \"apple\"]\n```\n\nThis takes linear time on average and needs hashable items. For dictionaries, compare a key such as an ID."
     },
     {
       "category": "coding",
       "question": "Why do I get KeyError in Python and how can I fix it?",
-      "pass": false,
-      "error": "Request needs an installed model"
+      "pass": true,
+      "matched": 2,
+      "required": 2,
+      "answer": "A dictionary lookup with `data[key]` raises KeyError when that key is absent. Check spelling, case and the type of the key first.\n\n```python\ndata = {\"name\": \"Ada\"}\ncity = data.get(\"city\", \"Unknown\")\nif \"city\" in data:\n    print(data[\"city\"])\n```\n\nUse `.get()` when a missing key is allowed. For a required key, validate the input so the problem stays visible."
     },
     {
       "category": "coding",
       "question": "How do I use an SQL LEFT JOIN?",
-      "pass": false,
-      "error": "Request needs an installed model"
+      "pass": true,
+      "matched": 3,
+      "required": 3,
+      "answer": "LEFT JOIN keeps every row from the left table. The ON condition pairs it with matching rows on the right. If none match, right-side columns are NULL.\n\n```sql\nSELECT c.name, o.id AS order_id\nFROM customers AS c\nLEFT JOIN orders AS o\n  ON o.customer_id = c.id;\n```\n\nA customer with two orders appears twice. To keep customers with no matching orders, put conditions on orders in ON. A WHERE condition such as o.status = 'paid' would discard the NULL rows."
     },
     {
       "category": "coding",
@@ -759,7 +771,7 @@
       "pass": true,
       "matched": 1,
       "required": 1,
-      "answer": "This code creates a new array by multiplying each number by 2.\n\nThe method `.map()` calls the arrow function once for every item. It does not change the original array.\n\nInput: [2, 4, 6]\nOutput: [4, 8, 12]\n\nSo a is [4, 8, 12]."
+      "answer": "Input: [2, 4, 6]\n\n1. `map` transforms each item with `n * 2` → [4, 8, 12].\n\n`a` = [4, 8, 12]\n\nThe original array stays unchanged. This is a static trace of the expressions shown."
     },
     {
       "category": "coding",
@@ -775,7 +787,7 @@
       "pass": true,
       "matched": 2,
       "required": 2,
-      "answer": "```json\n{\n  \"port\": 443,\n  \"secure\": true\n}\n```\n\nFormatted on this device. Indentation is 2 spaces."
+      "answer": "```json\n{\n  \"port\": 443,\n  \"secure\": true\n}\n```\n\nIndentation uses two spaces. The original numbers and key order are preserved."
     },
     {
       "category": "coding",
@@ -783,7 +795,7 @@
       "pass": true,
       "matched": 1,
       "required": 1,
-      "answer": "This is not valid JSON. Error: Expected double-quoted property name in JSON at position 7 (line 1 column 8)\n\nCommon fixes: use double quotes for keys and strings, remove trailing commas, and close every bracket."
+      "answer": "This is not valid JSON near line 1, column 8. Use double quotes around keys and strings. Check brackets and remove trailing commas."
     },
     {
       "category": "learning",
