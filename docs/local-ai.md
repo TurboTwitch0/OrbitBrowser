@@ -26,6 +26,12 @@ Sizes are decimal MB, rounded up and including the chat worker or runtime. The d
 
 Lite, Standard on CPU and semantic search share the WebAssembly runtime. CPU Standard has its own five pinned files, including a 512,096,557-byte weight. The CPU and GPU weights cannot be interchanged. Switching frees the active worker and preserves typed text. Removing one download leaves the other downloads and the shared runtime intact.
 
+### Model checks during navigation
+
+WebKit can report “Context is stopped” if the browser tears down the page during a Cache API read. A rapid sequence of 32 disconnected reloads reproduced ten page errors on an intermediate build. The automatic model check now waits for the page to be shown and a frame to be painted. Navigating away or closing the chat cancels a queued check. Selecting a model or starting a download takes priority over background work. The new runtime also waits for an in-flight status check before deciding whether to check an updated worker.
+
+The same 32 reloads on WebKit 27.2 passed both with and without instrumentation. Both partial downloads remained removable. The full offline checks passed twice. Run `npm run build` and then `ORBIT_TEST_BROWSER=webkit node scripts/verify-model-reloads.mjs` to repeat this with an isolated profile and synthetic partial downloads.
+
 ### Updates to installed models
 
 After a shell update, Orbit checks that the installed manifest contains the current page's JavaScript entry. When only the CPU worker changes and the previous runtime and an ONNX weight are present, Orbit requests just the updated worker script from the same site. The service worker checks its release digest before caching it. A first visit, an empty cache, offline mode or the browser's Data Saver flag skips this background request. No model weights are fetched. If this step cannot finish, use **Load saved model** while online to refresh the runtime.
@@ -78,7 +84,16 @@ On 26 December 2026, Chromium 159 on a shared Linux host reported no WebGPU adap
 
 On the same day, isolated Firefox 159 and WebKit 27.2 profiles completed a fresh Standard CPU installation, reloaded disconnected, generated real responses in both chats and removed the saved model. The initial runs took 3.93 s and 3.34 s to the first token and restored the prompt in 241 ms and 266 ms after stopping. These checks used the CPU implementation before the final picker optimization. A separate Chromium run after the optimization reached the saved model picker in 896 ms without reading the weight on the main thread. These timings include other activity on the host.
 
-To repeat the cross-browser checks with Standard, append `cpu» to each `verify-model.mjs» command below. The first installation costs about 542 MB per profile. A successful CPU run gives no evidence about WebGPU.
+We repeated the checks with fresh profiles after the picker change. Neither engine requested the weight from the page while displaying the picker. The worker still checked the entire file when the model loaded. Both completed a second reply on the dashboard and removed the model successfully.
+
+| Engine | Offline reload to picker | Cancellation to restored draft | First token of next standalone reply |
+| --- | ---: | ---: | ---: |
+| Firefox 159 | 1.36 s | 159 ms | 3.84 s |
+| WebKit 27.2 | 13.28 s | 498 ms | 5.16 s |
+
+These are single observations on a busy host, including scheduling and other work during page reload. WebKit startup with a saved CPU model can still be slow. These offline timings are separate from the cold home page measurements.
+
+To repeat the cross-browser checks with Standard, append `cpu` to each `verify-model.mjs` command below. The first installation costs about 542 MB per profile. A successful CPU run gives no evidence about WebGPU.
 
 ### Offline Lite checks on other engines
 
@@ -131,7 +146,7 @@ These misses are important even though the original eight checks passed. The sma
 
 On 26 December 2026 we repeated the original eight prompts and added the six earlier production questions and six variations. The exact [prompts and scoring rules](../evals/local-accuracy.mjs) cover science, instructions, editing, list length, event details and repetition. These development questions informed changes to the model prompts. Their scores measure regressions on this set. They cannot estimate accuracy on unrelated questions.
 
-Each row used a separate Chromium 159 profile. After installation the browser disconnected. All 60 requests used `/model» with Precise decoding. Each reply required matching saved text and fresh generation statistics. Orbit sent zero POST requests. The first eight prompts shared a conversation and the remaining twelve each used a new one.
+Each row used a separate Chromium 159 profile. After installation the browser disconnected. All 60 requests used `/model` with Precise decoding. Each reply required matching saved text and fresh generation statistics. Orbit sent zero POST requests. The first eight prompts shared a conversation and the remaining twelve each used a new one.
 
 | Configuration and complete replies | Checks passed | Install, including transfer | Median time to first token | Median tokens/s |
 | --- | ---: | ---: | ---: | ---: |
@@ -139,15 +154,17 @@ Each row used a separate Chromium 159 profile. After installation the browser di
 | [Updated Lite](../evals/local-ai-extended.json) | 20/20 | 43.6 s | 1.67 s | 9.7 |
 | [Standard on CPU](../evals/local-ai-extended-cpu.json) | 20/20 | 89.0 s | 5.48 s | 3.4 |
 
+The table records first installations on the builds in the linked JSON files. After the WebKit lifecycle fix in `1abdffc`, Chromium repeated all 40 updated requests from saved installations with the model host blocked. Both models returned exactly the same text as in their fresh profiles. Loading from the cache on this busy host took 3.76 s for Lite and 17.29 s for Standard on CPU. No requests were sent to a hosted model.
+
 The measurements include concurrent browser testing on a shared Linux host. They describe these runs only. We rescored the unchanged replies from the earlier version under the same rules. Review found that the previous scorer rejected a valid insulation explanation about trapped air maintaining body temperature. Crediting it changed the earlier score from 10 to 11. The corrected rule still requires an explanation of how the coat works.
 
-The earlier Lite model confused evaporation and condensation and omitted Saturday from a book club invitation. Both new models kept the dates and venues and explained the direction of heat transfer in the spoon questions. Some passing answers still need care. Lite describes evaporation as occurring “primarily due to its high heat energy.” Molecules can leave the surface of a liquid well below its boiling point. Its thermometer answer repeats “temperature” without explaining the sensor. Standard on CPU says a coat traps heat, giving little detail about how trapped air slows heat loss. Normal offline study questions can use the more precise built-in lessons below.
+The earlier Lite model confused evaporation and condensation and omitted Saturday from a book club invitation. Both new models kept the dates and venues and explained the direction of heat transfer in the spoon questions. Some passing answers still need care. Lite describes evaporation as occurring “primarily due to its high heat energy.” Molecules can leave the surface of a liquid well below its boiling point. Its thermometer answer repeats “temperature” without explaining the sensor. Standard on CPU says a coat traps heat, giving little detail about how trapped air slows heat loss. The built-in evaporation lesson covers the surface process and explains that boiling is unnecessary.
 
 ### What people see in ordinary offline chats
 
-We reopened an isolated Lite profile from `626e0e6» on the new build with the model host blocked. Orbit fetched one updated JavaScript worker and kept all five model files. A disconnected reload restored the unsent draft and the model generated a new reply.
+We reopened an isolated Lite profile from `626e0e6` on the new build with the model host blocked. Orbit fetched one updated JavaScript worker and kept all five model files. A disconnected reload restored the unsent draft and the model generated a new reply.
 
-We then tried the six earlier production questions without `/model» on copies of the upgraded installation. Each started a new chat. Balanced and Precise produced the same results. Three requests used a labeled built-in lesson and the polite rewrite used the private writing tool. Only the list and invitation used Lite. The test observed worker text chunks and completion for those two. The rewrite appeared on screen and stayed out of ordinary history.
+We then tried the six earlier production questions without `/model` on copies of the upgraded installation. Each started a new chat. Balanced and Precise produced the same results. Three requests used a labeled built-in lesson and the polite rewrite used the private writing tool. Only the list and invitation used Lite. The test observed worker text chunks and completion for those two. The rewrite appeared on screen and stayed out of ordinary history.
 
 | Request | Result |
 | --- | --- |
