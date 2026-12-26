@@ -4284,3 +4284,94 @@ test('landscape Canvas leaves cards, zoom and the last menu item reachable above
   assert.ok(await zoom.evaluate(visible));
   assert.ok(await button('Snap to grid').evaluate(visible));
 });
+
+test('private, reload and offline notices paint above the full-screen background', async t => {
+  const { page, button } = await launch(t, '/', {
+    viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true,
+    init: () => sessionStorage.setItem('orbit.private-session.v1', '1'),
+  });
+  await button('End private session').waitFor();
+  await page.context().setOffline(true);
+  await button('Hide offline message').waitFor();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('orbit:workspace-changed')));
+  await button('Reload Orbit').waitFor();
+  const covered = await page.evaluate(() => {
+    // The background ignores clicks. Include it for one hit test to check
+    // paint order, since a hidden button can still receive pointer events.
+    const scene = document.querySelector('.orbit-ambient');
+    const saved = scene.style.pointerEvents;
+    scene.style.pointerEvents = 'auto';
+    try {
+      return ['#orbit-private-badge', '.orbit-reload-data', '.orbit-offline-banner'].filter(selector => {
+        const notice = document.querySelector(selector);
+        const box = notice.getBoundingClientRect();
+        return !notice.contains(document.elementFromPoint(box.left + 20, box.top + box.height / 2));
+      });
+    } finally { scene.style.pointerEvents = saved; }
+  });
+  assert.deepEqual(covered, []);
+  await button('Hide offline message').click();
+  await button('Hide offline message').waitFor({ state: 'hidden' });
+  assert.ok(await button('End private session').isVisible());
+  assert.ok(await button('Reload Orbit').isVisible());
+});
+
+test('a saved reading can resume beside phone navigation without masking a tap target', async t => {
+  const { page, button, enter } = await launch(t, '/', {
+    viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true,
+  });
+  await page.evaluate(() => localStorage.setItem('orbit.saved-readings.v1', JSON.stringify([{
+    url: 'https://example.org/guide', title: 'Garden guide', paragraphs: ['Sapphire telescope by the apple trees.'],
+  }])));
+  await page.locator('#command-input').fill('sapphire telescope');
+  await page.getByRole('option', { name: /Garden guide.*Saved reading/ }).click();
+  await page.locator('.orbit-remote-reader').waitFor();
+  await button('Close browser').click();
+  await page.goto(origin + '/#turbo-ai');
+  await enter('#turbo-input', 'What is 21 × 2?');
+  await page.locator('.turbo-message[data-role=assistant] p').filter({ hasText: '42' }).first().waitFor();
+  await page.locator('#turbo-input').fill('Keep the typed question');
+  const resume = button('Resume browser');
+  await resume.waitFor();
+  for (const [width, height] of [[320,568], [390,780], [568,320], [768,1024], [844,390]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const targets = await page.locator('.orbit-bottom-nav button').evaluateAll(buttons => {
+      const r = document.querySelector('.orbit-return-source').getBoundingClientRect();
+      return buttons.filter(el => {
+        const b = el.getBoundingClientRect();
+        return !b.width || !b.height || (b.right > r.left && b.left < r.right && b.bottom > r.top && b.top < r.bottom);
+      }).map(el => el.dataset.mobile);
+    });
+    assert.deepEqual(targets, [], 'Navigation covered at ' + width + 'px by Resume browser');
+    assert.ok((await resume.boundingBox()).height >= 36);
+  }
+  await resume.click();
+  await page.locator('.orbit-remote-reader').waitFor();
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('orbit.turbo.drafts.v1')?.includes('Keep the typed question')), true);
+});
+
+test('standalone chat follows the answer after expanding and then shrinking the viewport', async t => {
+  const { page, enter } = await launch(t, '/#turbo-ai', {
+    viewport: { width: 568, height: 320 }, hasTouch: true, isMobile: true,
+  });
+  await enter('#turbo-input', 'What is 21 × 2?');
+  const pane = page.locator('.turbo-scroll');
+  await page.locator('.turbo-message[data-role=assistant] p').filter({ hasText: '42' }).first().waitFor();
+  await page.waitForFunction(() => document.querySelector('.turbo-scroll').scrollTop > 1);
+  await page.setViewportSize({width: 1024, height: 1024});
+  await page.waitForFunction(() => document.querySelector('.turbo-scroll').scrollTop === 0);
+  await page.setViewportSize({width: 390, height: 370});
+  await page.waitForFunction(() => {
+    const bounds = document.querySelector('.turbo-scroll').getBoundingClientRect();
+    const text = document.querySelector('.turbo-message[data-role=assistant] p').getBoundingClientRect();
+    return bounds.height < 200 && text.top >= bounds.top && text.bottom <= bounds.bottom + 1;
+  });
+  await pane.evaluate(element => {
+    element.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+    element.scrollTop = 0;
+  });
+  await page.setViewportSize({width: 375, height: 360});
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await pane.evaluate(element => element.scrollTop), 0);
+});

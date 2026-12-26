@@ -5,6 +5,10 @@
   z-index: 1;
 }
 
+/* These status bars share the body with the fixed scene. Without a stacking
+   level, the scene paints over their text while clicks still go through. */
+body > :is(.orbit-offline-banner, #orbit-private-badge, .orbit-reload-data) { z-index: 1; }
+
 .orbit-ambient {
   --primary-rgb: 87 50 140;
   --secondary-rgb: 183 70 58;

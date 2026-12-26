@@ -588,7 +588,10 @@ export function mountTurbo(root, {
     alignedAt = scroll.scrollTop;
   }
   const resizeChat = new ResizeObserver(() => {
-    if (Math.abs(scroll.scrollTop - alignedAt) < 2) showLatestAnswer();
+    // A taller viewport can clamp the scroll position below our last target.
+    // Remember that adjustment before the keyboard shrinks the pane again.
+    const clamped = scroll.scrollTop < alignedAt && scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 2;
+    if (clamped || Math.abs(scroll.scrollTop - alignedAt) < 2) showLatestAnswer();
   });
   resizeChat.observe(scroll);
 

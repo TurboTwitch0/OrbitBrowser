@@ -181,7 +181,6 @@ html.kb-open .orbit-offline-banner { display: none; }
   .quick-card { grid-template-columns: 68px minmax(0, 1fr); }
   .today-plan-time { flex-basis: auto; white-space: normal; min-width: 56px; }
   .today-upcoming-date { flex-basis: 46px; }
-  .orbit-return-source { bottom: calc(var(--orbit-nav-height) + 8px + var(--orbit-safe-bottom)); }
 }
 
 /* Text at 200% must wrap instead of leaving the screen. */
@@ -213,7 +212,6 @@ html.kb-open .orbit-offline-banner { display: none; }
   .hero-purpose { margin-block: -4px 10px; }
   .quick-access { margin-top: 14px; }
   .quick-card .mini-art { height: 58px; }
-  .orbit-return-source { bottom: calc(var(--orbit-nav-height) + 6px); }
   .orbit-agent-welcome { padding-top: 0; }
   .orbit-agent-welcome h1 { font-size: 30px; margin-bottom: 10px; }
 }
@@ -229,6 +227,45 @@ html.kb-open .orbit-offline-banner { display: none; }
   .hero-purpose { display: none; }
   .orbit-bottom-nav span { position: absolute; clip-path: inset(50%); }
   .orbit-bottom-nav button { min-height: 38px; }
+}
+
+/* The resume action lives outside the navigation element. Reserve a slot
+   beside the five controls even when the chat uses a single pane. */
+@media (max-width: 900px) {
+  .orbit-split-primary:has(.orbit-return-source) { --resume-width: clamp(58px, 16vw, 112px); }
+  .orbit-split-primary:has(.orbit-return-source) .orbit-bottom-nav {
+    padding-right: calc(var(--resume-width) + 8px);
+  }
+  html:not(.kb-open) .orbit-split-primary:has(.shell.has-bottom-nav) .orbit-return-source {
+    inset: auto calc(6px + var(--orbit-safe-right)) calc(6px + var(--orbit-safe-bottom)) auto;
+    transform: none;
+    width: var(--resume-width);
+    height: 44px;
+    padding: 0 4px;
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: normal;
+    background: #312333;
+    color: #ffba99;
+    border-color: #ffb08a52;
+    border-radius: 11px;
+  }
+  html:is(.kb-open, [data-bottom-nav="off"]) .orbit-split-primary:has(.orbit-return-source) .orbit-legacy {
+    padding-bottom: calc(32px + var(--orbit-safe-bottom));
+  }
+  html:is(.kb-open, [data-bottom-nav="off"]) .orbit-split-primary .orbit-return-source {
+    inset: auto auto calc(2px + var(--orbit-safe-bottom)) 50%;
+    transform: translateX(-50%);
+    height: 28px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 900px) {
+  html:not(.kb-open) .orbit-split-primary:has(.shell.has-bottom-nav) .orbit-return-source {
+    height: 38px;
+    bottom: calc(4px + var(--orbit-safe-bottom));
+  }
 }
 
 /* ---------- long-press menu ---------- */
