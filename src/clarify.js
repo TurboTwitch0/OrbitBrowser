@@ -36,6 +36,10 @@ export function clarificationFor(question, { previous, pageScope, source } = {})
     return make('I didn’t understand that. Try a full question, such as “What is photosynthesis?” or “Explain gravity simply”.');
   }
   const hasPrevious = Boolean(previous?.result);
+  if (!pageScope && !source && (!hasPrevious || previous.result.calculation) &&
+      /^(?:and )?(?:how (?:big|small|deep|wide|heavy|old|large|far|tall|fast|long) (?:is|was|are|were)|where (?:is|was|are|were)|when (?:was|is|were)) (?:it|that|this|they|he|she)(?: (?:built|made|born|created|located|discovered))?[?.!]*$/i.test(text)) {
+    return make('Which subject do you mean? Name the person, place or object so I can check the right one.');
+  }
   if (!hasPrevious && /^convert(?:\s+(?:it|that|this))?[?.!]*$/i.test(text)) {
     return make('What value and unit should I convert? For example “Convert 5 km to miles”.');
   }
@@ -58,7 +62,9 @@ export function clarificationFor(question, { previous, pageScope, source } = {})
     if (pageScope || source) {
       if (!/summari[sz]e/.test(pattern.source)) continue;
     }
-    if (hasPrevious && /^(?:more|tell me more|go on|continue)/i.test(answer)) continue;
+    if (hasPrevious && /^(?:compare|contrast) (?:them|those|these|both)[?.!]*$/i.test(text) &&
+        (previous.result.sources?.length >= 2 || previous.result.references?.length >= 2)) continue;
+    if (hasPrevious && /^(?:explain|summari[sz]e) (?:it|that|this)[?.!]*$/i.test(text)) continue;
     if (pattern.test(text)) return make(answer);
   }
   if (!hasPrevious && /^(?:more|tell me more|go on|continue|expand (?:on )?(?:that|it))[?.!]*$/i.test(text)) {

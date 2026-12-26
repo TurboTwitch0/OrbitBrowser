@@ -1,3 +1,5 @@
+import { splitCents } from './bill.js';
+
 // Additional fast, on-device answers for the search dropdown and Ask Turbo AI.
 // All calculations are deterministic and never send the query anywhere.
 
@@ -38,10 +40,9 @@ function split(text) {
   const total = amountValue(match[2]);
   const people = Number(match[3] || match[4] || match[5]);
   if (total === null || !Number.isInteger(people) || people < 1 || people > 1000) return null;
-  const each = total / people;
-  const rounded = Math.round(each * 100) / 100;
-  const note = Math.abs(each - rounded) < 1e-9 ? '' : ' · round to ' + money(symbol, rounded);
-  return { kind: 'split', label: 'Split bill', value: money(symbol, each) + ' each' + note,
+  const cents = Math.round(total * 100);
+  if (Math.abs(total * 100 - cents) > 1e-5) return null;
+  return { kind: 'split', label: 'Split bill', value: splitCents(cents, people, n => money(symbol, n / 100)),
     detail: money(symbol, total) + ' split ' + people + (people === 1 ? ' way' : ' ways') };
 }
 

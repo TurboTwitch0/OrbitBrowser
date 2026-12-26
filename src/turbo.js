@@ -38,6 +38,8 @@ import { replyAnnouncement, replyState } from './reply-state.js';
 import { referenceIssue } from './reference-issue.js';
 import { instantPreview } from './instant.js';
 import { normalizeQuestion, smallTalkAnswer } from './language.js';
+import { mathReply } from './math-reason.js';
+import { isFormula } from './arithmetic.js';
 import { codeHelpAnswer } from './code-help.js';
 import { freshnessChatAnswer } from './freshness.js';
 
@@ -203,6 +205,7 @@ function normalizeChats(value) {
       updated: Number.isFinite(thread.updated) ? thread.updated : Date.now(),
       messages: retainedMessages(thread.messages).slice(-MAX_MESSAGES).map(message => ({
         role: message.role, text: message.text.slice(0, 7000), directory: message.directory === true,
+        ...(message.role === 'assistant' && isFormula(message.calculation) ? { calculation: message.calculation } : {}),
         ...(message.onDevice === true ? { onDevice: true } : {}),
         ...(Number.isFinite(message.when) ? { when: message.when } : {}),
         apps: Array.isArray(message.apps) ? message.apps.filter(id => catalogById.has(id)).slice(0, 8) : [],
@@ -1262,9 +1265,10 @@ export function mountTurbo(root, {
     const general = currentAgent === 'general' && !activeThread?.private;
     const command = !activeThread?.private && privatePrompt ? memoryCommandAnswer(text) ?? recallAnswer(text) : null;
     if (privatePrompt && !command && !activeThread?.private) { notify('Add a word or phrase to your memory command.', 'error'); return; }
-    const calculation = !command && general ? answerTurboCalculation(text) : null;
-    const instant = !command && !calculation && general ? instantText(instantPreview(text).answer) : '';
-    const localAssistant = command ?? (general && calculation === null
+    const math = !command && general ? mathReply(normalized, activeThread?.messages.at(-1)) : null;
+    const calculation = !command && general && (!math || math.plain) ? answerTurboCalculation(text) : null;
+    const instant = !command && !calculation && general && (!math || math.plain) ? instantText(instantPreview(text).answer) : '';
+    const localAssistant = command ?? (!calculation && !instant ? math : null) ?? (general && calculation === null
       ? helpAnswer(text, { standalone: true }) ?? highlightRecallAnswer(text) ?? noteQuizChatAnswer(text) ?? highlightQuizChatAnswer(text) ??
         smallTalkAnswer(normalized, { name: rememberedName() }) ?? codeHelpAnswer(normalized) ?? freshnessChatAnswer(normalized) ??
         memoryCommandAnswer(text) ?? reviewChatAnswer(text) ?? explainMistakeChatAnswer(text) ??
@@ -1297,7 +1301,7 @@ export function mountTurbo(root, {
     // Never retain private replies or send them as context for a later question.
     const localPair = answer => {
       const user = { role: 'user', text };
-      const assistant = { role: 'assistant', text: answer };
+      const assistant = { role: 'assistant', text: answer, ...(math?.calculation ? { calculation: math.calculation } : {}) };
       return mode === LOCAL && !localAssistant?.private && (!localAssistant || replyState(localAssistant) === 'complete')
         ? [user, assistant] : [{ ...user, local: true }, { ...assistant, local: true }];
     };

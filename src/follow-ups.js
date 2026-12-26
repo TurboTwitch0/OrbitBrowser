@@ -4,6 +4,12 @@ import { agentFollowUps } from './agent-system.js';
 const TOOLED = new Set(['factcheck', 'presentation', 'organizer', 'dataanalyst', 'critic', 'translator', 'brainstorm', 'teacher']);
 
 export function followUps(result) {
+  if (result.calculation && !result.partial && !result.limitation) {
+    const options = [];
+    if (result.instant) options.push({ question: 'Show your working', workflow: 'math' });
+    options.push({ question: 'Double it', workflow: 'math' }, { question: 'What is 10% of that?', workflow: 'math' });
+    return options;
+  }
   // A coordinated plan keeps the useful next moves from its last real step.
   if (result.coordinator?.steps?.length) {
     const topic = result.coordinator.topic || '';
@@ -81,7 +87,7 @@ export function followUps(result) {
     return choices.slice(0, 4);
   }
   if (result.comparison?.entries?.length >= 2) return [
-    { question: 'How many more?', workflow: 'research' },
+    { question: result.comparison.entries[0].unit ? 'By how much?' : 'How many more?', workflow: 'research' },
     { question: 'Put them in a comparison table', workflow: 'research' },
     { question: 'Show your sources', workflow: 'research' },
   ];

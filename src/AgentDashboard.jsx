@@ -365,7 +365,11 @@ export function AgentDashboard({
     const question = typeof value === 'string' ? value.trim() : '';
     if (!question) return focus();
     setAnnounce('');
-    const prior = previous === undefined ? previousAnswer(turns) : previous;
+    const complete = previous === undefined ? previousAnswer(turns) : previous;
+    // "Double it" must not silently jump back over an invalid or interrupted
+    // calculation. A follow-up button can still target a specific older turn.
+    const prior = previous === undefined && complete?.result?.calculation && complete !== turns.at(-1)
+      ? undefined : complete;
     if (hasCredentials(question)) { setNotice(privacyNotice); return; }
     if (question.length > MAX_PROMPT) { setNotice('Keep your question under 1,201 characters.'); return; }
     // Local memory commands never reach a model or network provider.

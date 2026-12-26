@@ -43,7 +43,7 @@ function inputText(input, limit, emptyMessage) {
   return input.trim();
 }
 
-export function calculate(input) {
+export function calculate(input, onOperation) {
   const expression = inputText(input, 512, 'Enter an expression, such as (18 + 6) / 3.').replace(/\s+/g, ' ');
   const tokens = [];
   let position = 0;
@@ -70,9 +70,10 @@ export function calculate(input) {
     if (Math.abs(value) > 1e100) throw new Error('This result is too large. Keep numbers within 10^100.');
     return value;
   };
-  const useOperation = () => {
+  const useOperation = (left, operator, right, result) => {
     operations += 1;
     if (operations > 100) throw new Error('Use 100 operations or fewer in one calculation.');
+    if (operator && onOperation) onOperation(left, operator, right, result);
   };
   const consume = type => tokens[cursor]?.type === type ? tokens[cursor++] : null;
 
@@ -81,8 +82,9 @@ export function calculate(input) {
     while (['+', '-'].includes(tokens[cursor]?.type)) {
       const operator = tokens[cursor++].type;
       const right = product(depth);
-      useOperation();
-      result = bounded(operator === '+' ? result + right : result - right);
+      const next = bounded(operator === '+' ? result + right : result - right);
+      useOperation(result, operator, right, next);
+      result = next;
     }
     return result;
   }
@@ -92,10 +94,10 @@ export function calculate(input) {
     while (['*', '/', '%'].includes(tokens[cursor]?.type)) {
       const operator = tokens[cursor++].type;
       const right = unary(depth);
-      useOperation();
       if (right === 0 && operator !== '*') throw new Error(operator === '/' ? 'Cannot divide by zero.' : 'A remainder needs a nonzero divisor.');
       const next = operator === '*' ? result * right : operator === '/' ? result / right : result % right;
       if (next === 0 && result !== 0 && right !== 0 && operator !== '%') throw new Error('This result is too close to zero for this calculator.');
+      useOperation(result, operator, right, next);
       result = bounded(next);
     }
     return result;
@@ -112,10 +114,10 @@ export function calculate(input) {
     const left = primary(depth);
     if (!consume('^')) return left;
     const right = unary(depth + 1);
-    useOperation();
     if (Math.abs(right) > 100) throw new Error('Keep each exponent between -100 and 100.');
     if (left === 0 && right <= 0) throw new Error('Use a positive exponent when the base is zero.');
     const result = Math.pow(left, right);
+    useOperation(left, '^', right, result);
     if (result === 0 && left !== 0) throw new Error('This result is too close to zero for this calculator.');
     return bounded(result);
   }

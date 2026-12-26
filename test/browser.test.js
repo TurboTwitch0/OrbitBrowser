@@ -3646,3 +3646,36 @@ test('studio refuses an unsafe destructive replacement when history storage fail
   assert.equal(await studio.locator('textarea').inputValue(), original);
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.answer-notes.v1'))[0].text), original);
 });
+
+test('both chat surfaces chain offline calculations and keep hosted chat context clean', async t => {
+  const { page, enter } = await launch(t, '/#turbo-ai', { init: mockTurboCloud });
+  const assistant = page.locator('.turbo-message[data-role="assistant"]');
+  const requests = [];
+  await page.route('**/api/orbit-sources', route => { requests.push(route.request().url()); return route.abort(); });
+  await enter('#turbo-input', 'What is 12 times 8?');
+  await assistant.last().getByText(/Result: 96/).waitFor();
+  await enter('#turbo-input', 'Now divide it by four.');
+  await assistant.last().getByText(/Result: 24/).waitFor();
+  await enter('#turbo-input', 'Calculate 8 divided by zero.');
+  await assistant.last().getByText(/Cannot divide by zero/).waitFor();
+  assert.match(await page.locator('#turbo-answer-announcement').textContent(), /^Answer limited/);
+  await enter('#turbo-input', 'Double that.');
+  await assistant.last().getByText(/Which number/).waitFor();
+  await enter('#turbo-input', 'Solve for y: -2(y + 1) = 10');
+  await assistant.last().getByText(/Solution: y = -6/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.__turboCalls.filter(call => call.method === 'POST')), []);
+  await page.goto(origin + '/#orbit-dashboard');
+  const answer = page.locator('.orbit-agent-turn[data-turn]').last();
+  await enter('#orbit-dashboard-query', 'What is 15% of 80?');
+  await answer.getByRole('button', { name: 'Show your working', exact: true }).click();
+  await answer.getByText(/Result: 12/).waitFor();
+  await enter('#orbit-dashboard-query', 'Double it, then add 3.');
+  await answer.getByText(/Result: 27/).waitFor();
+  await enter('#orbit-dashboard-query', 'Divide it by zero.');
+  await answer.getByText(/Cannot divide by zero/).waitFor();
+  await enter('#orbit-dashboard-query', 'Double it.');
+  await answer.getByText(/Which number/).waitFor();
+  await enter('#orbit-dashboard-query', 'What is 3/4 + 2/3 as a fraction?');
+  await answer.getByText(/Answer: 17\/12/).waitFor();
+  assert.deepEqual(requests, []);
+});

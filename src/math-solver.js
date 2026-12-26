@@ -5,15 +5,14 @@ import { calculate } from './turbo-tools.js';
 
 const format = value => {
   if (!Number.isFinite(value)) return String(value);
-  const rounded = Math.abs(value) < 1e-12 ? 0 : Number(value.toPrecision(12));
+  const rounded = Number(value.toPrecision(12));
   return Object.is(rounded, -0) ? '0' : String(rounded);
 };
-const signed = value => (value < 0 ? '− ' + format(Math.abs(value)) : '+ ' + format(value));
-const term = (a, b) => {
+const term = (a, b, variable) => {
   const parts = [];
-  if (a) parts.push((a === 1 ? '' : a === -1 ? '−' : format(a)) + 'x');
-  if (b || !parts.length) parts.push((parts.length && b > 0 ? '+ ' : '') + format(b));
-  else if (parts.length && b < 0) parts.push('− ' + format(Math.abs(b)));
+  if (a) parts.push((a === 1 ? '' : a === -1 ? '−' : format(a)) + variable);
+  if (parts.length && b < 0) parts.push('− ' + format(Math.abs(b)));
+  else if (b || !parts.length) parts.push((parts.length ? '+ ' : '') + format(b));
   return parts.join(' ');
 };
 
@@ -58,7 +57,10 @@ function parseExpression(text, variable) {
   };
   function unary() {
     if (consume('+')) return unary();
-    if (consume('-')) return { a: -unary().a, b: -unary().b };
+    if (consume('-')) {
+      const next = unary();
+      return { a: -next.a, b: -next.b };
+    }
     return primary();
   }
   function product() {
@@ -66,7 +68,7 @@ function parseExpression(text, variable) {
     while (true) {
       if (consume('*')) result = multiply(result, unary());
       else if (consume('/')) result = divide(result, unary());
-      else if (peek() && ['number', 'variable', '('].includes(peek().type)) result = multiply(result, unary());
+      else if (peek() && ['variable', '('].includes(peek().type)) result = multiply(result, unary());
       else break;
     }
     return result;
@@ -97,13 +99,12 @@ function parseExpression(text, variable) {
 
 export function solveMath(input) {
   if (typeof input !== 'string' || input.length > 600) return null;
-  const prompt = input.trim();
+  const prompt = input.trim().replaceAll('−', '-').replace(/\s*(?:,|and)?\s+(?:show|explain) (?:me )?(?:the |all |your )?(?:steps|work|working|solution)[?.!]*$/i, '');
   const text = prompt.replace(/^@?math\b\s*[:\-]?\s*/i, '').replace(/^please\s+/i, '')
     .replace(/^solve\s+(?:for\s+([a-z])\s*[:=]?\s*)?/i, '')
     .replace(/^(?:find|calculate)\s+([a-z])\s*[:=]\s*/i, '').trim();
-  const variableMatch = /\bsolve(?:\s+for)?\s+([a-z])\b/i.exec(prompt);
   const explicitVariable = prompt.match(/solve\s+for\s+([a-z])\b/i)?.[1]?.toLowerCase();
-  const equationMatch = /([0-9a-z()+\-*/.×÷\s]+=[0-9a-z()+\-*/.×÷\s]+)[?.!]*$/i.exec(text);
+  const equationMatch = /^([0-9a-z()+\-*/.×÷\s]+=[0-9a-z()+\-*/.×÷\s]+)[?.!]*$/i.exec(text.replace(/[?.!]+$/, ''));
   const rawEquation = equationMatch?.[1]?.trim();
   const looksLikeEquation = rawEquation && rawEquation.includes('=') && /[a-z]/i.test(rawEquation) && !/[a-z]{2,}/i.test(rawEquation.replace(/^solve\b/i, ''));
   if (!looksLikeEquation) {
@@ -130,8 +131,10 @@ export function solveMath(input) {
     const coefficient = left.a - right.a;
     const rhs = right.b - left.b;
     const original = rawEquation.replace(/\s+/g, ' ').trim();
-    if (Math.abs(coefficient) < 1e-12) {
-      const textOut = Math.abs(rhs) < 1e-12
+    if (![coefficient, rhs].every(Number.isFinite)) throw new Error('Use smaller numbers to avoid overflow.');
+    const close = (a, b) => Math.abs(a - b) <= 8 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b));
+    if (close(left.a, right.a)) {
+      const textOut = close(left.b, right.b)
         ? `Every value of ${variable} works.\n\n${original}\nBoth sides are equal for all ${variable}. This is an identity.`
         : `There is no solution.\n\n${original}\nSimplifying gives 0 = ${format(rhs)}, which is never true.`;
       return { value: null, text: textOut };
@@ -139,9 +142,13 @@ export function solveMath(input) {
     const answer = rhs / coefficient;
     const checkLeft = left.a * answer + left.b;
     const checkRight = right.a * answer + right.b;
+    if (![answer, checkLeft, checkRight].every(Number.isFinite) || Math.abs(checkLeft - checkRight) >
+        16 * Number.EPSILON * Math.max(Math.abs(left.a * answer), Math.abs(right.a * answer), Math.abs(left.b), Math.abs(right.b))) {
+      throw new Error('Rounding prevented a reliable check. Try smaller numbers.');
+    }
     const steps = [
       `Equation: ${original}`,
-      `Simplify each side: ${term(left.a, left.b)} = ${term(right.a, right.b)}`,
+      `Simplify each side: ${term(left.a, left.b, variable)} = ${term(right.a, right.b, variable)}`,
       `Move the ${variable} terms to one side and numbers to the other: ${format(coefficient)}${variable} = ${format(rhs)}`,
       `Divide both sides by ${format(coefficient)}: ${variable} = ${format(rhs)} ÷ ${format(coefficient)} = ${format(answer)}`,
       `Check: left side = ${format(checkLeft)}, right side = ${format(checkRight)}. Both match.`,

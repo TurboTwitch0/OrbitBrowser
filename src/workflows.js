@@ -17,7 +17,7 @@ import { writeAnswer } from './writer.js';
 import { normalizeQuestion, smallTalkAnswer } from './language.js';
 import { clarificationFor } from './clarify.js';
 import { currentInfo, freshnessAnswer, applyFreshness } from './freshness.js';
-import { solveAdvancedMath, looksLikeMath } from './math-reason.js';
+import { mathReply } from './math-reason.js';
 import { codeHelpAnswer } from './code-help.js';
 import { applyAnswerStyle, applyMemoryStyle, resolveFollowupQuestion, contextualFollowUp, styleRequest } from './answer-style.js';
 import { rememberedName, memoryAnswerStyle } from './memory.js';
@@ -602,6 +602,17 @@ export async function runWorkflow(question, options = {}) {
     if (clarify) return finish(clarify, null);
     const offlineCode = codeHelpAnswer(text);
     if (offlineCode) return finish(offlineCode, null);
+    if (['auto', 'ask', 'math', 'general'].includes(workflow)) {
+      const math = mathReply(text, last, workflow === 'math');
+      if (math) {
+        onStep('Working through the math steps');
+        if (math.plain) {
+          const card = instantPreview(text).answer;
+          if (card?.kind === 'math') return finish({ ...instantResult(card), calculation: math.calculation, private: browse === 'off' }, null);
+        }
+        return finish(math, null);
+      }
+    }
   }
 
   // A repeated question gets a short reminder instead of the same long answer.
@@ -677,16 +688,6 @@ export async function runWorkflow(question, options = {}) {
       resolved = normalizeQuestion(rewritten);
       freshInfo = currentInfo(resolved) || freshInfo;
     }
-  }
-
-  // Advanced and word-problem math is solved locally with visible steps.
-  if (!source && !pageScope && resolved && !TOOL_WORKFLOWS.has(workflow) && (workflow === 'math' || looksLikeMath(resolved))) {
-    const mathText = resolved
-      .replace(/^(?:(?:please|pls)\s+)?(?:(?:can|could)\s+you\s+)?(?:help\s+me\s+)?/i, '')
-      .replace(/^(?:i\s+(?:don'?t|do\s+not)\s+know\s+)?(?:how\s+(?:do\s+i|to|can\s+i)\s+)?(?=(?:solve|calculate|compute)\b)/i, '');
-    onStep('Working through the math steps');
-    const solved = solveAdvancedMath(mathText) || solveAdvancedMath(resolved) || solveMath(mathText) || solveMath(resolved);
-    if (solved) return finish({ ...localResult(solved.text, 'Math'), label: 'Math', private: true }, null);
   }
 
   // A tool agent reads the text the user gave it. A word such as “rain” in a
