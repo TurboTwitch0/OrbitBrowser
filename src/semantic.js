@@ -5,9 +5,18 @@ export const meaningKey = 'orbit.search-by-meaning.v1';
 // higher. This keeps semantic search fast and available offline.
 
 const GROUPS = [
-  ['rate', 'rates', 'speed', 'pace', 'velocity', 'frequency', 'fast', 'quick', 'quickly', 'rapid', 'slow', 'slowly'],
-  ['photosynthesis', 'chlorophyll', 'chloroplast', 'leaf', 'leaves', 'plant', 'plants'],
-  ['reaction', 'reactions', 'catalyst', 'enzyme', 'activation', 'collision'],
+  ['rate', 'rates', 'speed', 'pace', 'velocity'],
+  ['fast', 'quick', 'quickly', 'rapid', 'rapidly', 'swift'],
+  ['slow', 'slowly', 'sluggish', 'gradual', 'gradually'],
+  ['leaf', 'leaves', 'foliage'],
+  ['plants', 'plant', 'vegetation'],
+  ['meeting', 'meetings', 'appointment', 'appointments'],
+  ['trip', 'trips', 'journey', 'travel', 'itinerary'],
+  ['train', 'trains', 'rail', 'railway'],
+  ['flight', 'flights', 'airfare'],
+  ['due', 'deadline', 'deadlines'],
+  ['bug', 'bugs', 'defect', 'defects'],
+  ['save', 'saved', 'bookmark', 'bookmarked'],
   ['exam', 'exams', 'test', 'tests', 'quiz', 'quizzes', 'assessment'],
   ['holiday', 'holidays', 'vacation', 'vacations', 'break'],
   ['medicine', 'medicines', 'drug', 'drugs', 'medication'],
@@ -32,7 +41,6 @@ const GROUPS = [
   ['movie', 'movies', 'film', 'films', 'cinema'],
   ['job', 'jobs', 'career', 'careers', 'employment'],
   ['money', 'cash', 'funds', 'budget', 'budgets'],
-  ['energy', 'power', 'fuel', 'electricity'],
   ['important', 'importance', 'key', 'main', 'essential'],
   ['example', 'examples', 'instance', 'sample', 'samples'],
   ['summary', 'summaries', 'recap', 'overview', 'gist'],
@@ -50,6 +58,21 @@ export function relatedTerms(word) {
   const key = String(word || '').toLowerCase();
   return key ? [...(index.get(key) || [])] : [];
 }
+
+// Concepts are weaker than synonyms. Require an independent match in the
+// same document before using a concept to complete a multi-word search.
+const concepts = new Map([
+  ['leaf', ['photosynthesis', 'chlorophyll', 'chloroplast']],
+  ['leaves', ['photosynthesis', 'chlorophyll', 'chloroplast']],
+  ['photosynthesis', ['chlorophyll', 'chloroplast']],
+  ['quickly', ['rate', 'rates', 'speed']],
+  ['fast', ['rate', 'rates', 'speed']],
+  ['slowly', ['rate', 'rates', 'speed']],
+  ['slow', ['rate', 'rates', 'speed']],
+  ['activation', ['catalyst', 'enzyme']],
+  ['catalyst', ['activation', 'enzyme']],
+]);
+export const relatedConcepts = word => concepts.get(word);
 
 const cache = new Map();
 /** Return related words for the query tokens, with a small fixed limit. */

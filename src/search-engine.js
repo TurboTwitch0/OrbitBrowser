@@ -1,12 +1,13 @@
+import { matchNormalizedText } from './passages.js';
 import { fold, matchScore, near, stem, tokens as words } from './match.js';
-import { hasCredentials, isPrivatePrompt } from './private-input.js';
+import { hasCredentials, isPrivateSearch } from './private-input.js';
 import { read, save, objectFromStorage } from './state.js';
 import { fixSpelling, workspaceCorrection } from './query-fix.js';
 import { loadReadings } from './readings.js';
 import { pastExchanges } from './recall.js';
 import { loadAnswerNotes } from './notes.js';
 import { loadHighlights } from './highlights.js';
-import { relatedTerms } from './semantic.js';
+import { relatedConcepts, relatedTerms } from './semantic.js';
 
 export const SAVED_SEARCHES_KEY = 'orbit.saved-searches.v1';
 export const HISTORY_KEY = 'orbit.recent-searches.v1';
@@ -20,25 +21,35 @@ const STOP = new Set('a an the and or of to in on at for from with about into ov
 
 const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
 
-function hash(value) {
-  let result = 5381;
-  for (let i = 0; i < value.length; i += 1) result = ((result << 5) + result + value.charCodeAt(i)) | 0;
-  return result;
-}
-
-// Token sets are reused across keystrokes for large notes and saved pages.
+// The full text is the key. Prefix/suffix fingerprints collide for
+// equal-length edits in the middle of a document. Bound both the number of
+// records and their combined text/vocabulary so giant notes do not linger.
 const tokenCache = new Map();
+let indexedSize = 0;
+const INDEX_BUDGET = 5_000_000;
 function documentTokens(text) {
   const value = String(text || '');
-  const key = value.length + ':' + hash(value.slice(0, 180)) + ':' + hash(value.slice(-120));
-  let cached = tokenCache.get(key);
-  if (!cached) {
-    const list = words(value.slice(0, 80000));
-    const short = list.slice(0, 4000);
-    cached = { set: new Set(list), list: short, roots: new Set(list.map(stem)),
-      seeds: new Set(short.map(word => word.slice(0, 2)).filter(part => part.length === 2)) };
-    if (tokenCache.size >= 1800) tokenCache.clear();
-    tokenCache.set(key, cached);
+  const seen = tokenCache.get(value);
+  if (seen) return seen;
+  const normalized = fold(value);
+  const set = new Set(normalized.match(/[\p{L}\p{N}]+/gu) || []);
+  const list = [...set];
+  const roots = new Set();
+  const seeds = new Set();
+  for (const word of list) {
+    roots.add(stem(word));
+    if (word.length >= 3) seeds.add(word.slice(0, 2));
+  }
+  const size = value.length * (normalized === value ? 1 : 2) + list.length * 32;
+  const cached = { set, list, roots, seeds, size, normalized };
+  if (size <= INDEX_BUDGET / 2) {
+    while (tokenCache.size >= 1800 || indexedSize + size > INDEX_BUDGET) {
+      const oldest = tokenCache.keys().next().value;
+      indexedSize -= tokenCache.get(oldest).size;
+      tokenCache.delete(oldest);
+    }
+    tokenCache.set(value, cached);
+    indexedSize += size;
   }
   return cached;
 }
@@ -47,12 +58,14 @@ function normalizeKind(value) {
   const raw = fold(value);
   const aliases = {
     notes: 'note', note: 'note', notebook: 'note', bookmarks: 'bookmark', bookmark: 'bookmark',
+    link: 'bookmark', links: 'bookmark', file: 'document', files: 'document',
+    'canvas cards': 'canvas', 'canvas items': 'canvas', 'web pages': 'web', 'web page': 'web',
     tabs: 'tab', tab: 'tab', web: 'web', page: 'web', pages: 'web', canvas: 'canvas',
     readings: 'reading', reading: 'reading', article: 'reading', articles: 'reading',
     chats: 'chat', chat: 'chat', conversations: 'chat', conversation: 'chat',
     documents: 'document', document: 'document', highlights: 'highlight', highlight: 'highlight', quote: 'highlight', quotes: 'highlight', all: 'all',
   };
-  return aliases[raw] || (KINDS.includes(raw) ? raw : '');
+  return Object.hasOwn(aliases, raw) ? aliases[raw] : KINDS.includes(raw) ? raw : '';
 }
 
 function dateStart(value, now, endOfPeriod = false) {
@@ -63,8 +76,11 @@ function dateStart(value, now, endOfPeriod = false) {
     const unit = relative[2].startsWith('day') ? DAY : relative[2].startsWith('week') ? 7 * DAY : relative[2].startsWith('month') ? 30 * DAY : 365 * DAY;
     return now - Number(relative[1]) * unit;
   }
-  if (text === 'today') { const d = new Date(now); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); }
-  if (text === 'yesterday') { const d = new Date(now); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - DAY; }
+  if (text === 'today' || text === 'yesterday') {
+    const date = new Date(now);
+    return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+      + (endOfPeriod ? DAY : 0) - (text === 'yesterday' ? DAY : 0);
+  }
   if (text === 'last week') return now - 7 * DAY;
   if (text === 'last month') return now - 30 * DAY;
   if (text === 'last year') return now - 365 * DAY;
@@ -74,10 +90,13 @@ function dateStart(value, now, endOfPeriod = false) {
   const iso = /^(\d{4})(?:-(\d\d))?(?:-(\d\d))?$/.exec(text);
   if (iso) {
     const year = Number(iso[1]);
-    const month = iso[2] ? Number(iso[2]) - 1 : endOfPeriod ? 11 : 0;
-    const day = iso[3] ? Number(iso[3]) : endOfPeriod && !iso[2] ? 31 : 1;
+    const month = iso[2] ? Number(iso[2]) - 1 : 0;
+    const day = iso[3] ? Number(iso[3]) : 1;
+    if (year < 1000 || month < 0 || month > 11 || day < 1 || day > 31) return null;
     const time = Date.UTC(year, month, day);
-    return endOfPeriod ? time + DAY : time;
+    if (new Date(time).getUTCMonth() !== month) return null;
+    if (!endOfPeriod) return time;
+    return iso[3] ? time + DAY : iso[2] ? Date.UTC(year, month + 1, 1) : Date.UTC(year + 1, 0, 1);
   }
   return null;
 }
@@ -86,54 +105,43 @@ function parseTagList(value) {
   return clean(value).replace(/^#/, '').split(/[,\s]+/).map(fold).filter(Boolean);
 }
 
+// A day, month or year includes the full last day of the period.
+function setPeriod(filters, value, now) {
+  const start = dateStart(value, now);
+  if (start === null) { filters.invalidDate = true; return; }
+  filters.after = start;
+  filters.dateLabel = value;
+  if (/^(?:today|yesterday|\d{4}(?:-\d{2}){0,2})$/i.test(value)) filters.before = dateStart(value, now, true);
+}
+
 function parseNatural(raw, filters, now) {
-  let text = raw.trim();
-  let changed = false;
-  const take = (pattern, handler) => {
-    const match = pattern.exec(text);
-    if (!match) return;
-    handler(match);
-    text = text.replace(match[0], ' ').replace(/\s+/g, ' ').trim();
-    changed = true;
-  };
-  // Command forms stay conservative so normal questions keep their AI route.
-  take(/^(?:search|find|look for|show)\s+(?:all\s+)?(?:my\s+|the\s+|saved\s+)?(notes?|bookmarks?|tabs?|web\s+pages?|canvas(?:\s+(?:cards?|items?))?|documents?|files?|saved\s+(?:articles?|readings?)|articles?|readings?|chats?|conversations?|highlights?|quotes?|history)\s+(?:in\s+(?:my\s+)?([\p{L}\p{N} _-]+?)\s+)?(?:for|about|on|with|tagged|from)\s+(.+)$/iu, match => {
-    const kind = /chat|conversation|history/i.test(match[1]) ? 'chat' : /highlight|quote/i.test(match[1]) ? 'highlight' : /article|reading/i.test(match[1]) ? 'reading' : /document|file/i.test(match[1]) ? 'document' : normalizeKind(match[1]);
-    if (kind) filters.kind = kind;
-    if (match[2]) filters.spaceText = match[2].trim();
-    let tail = match[3].trim();
-    if (/\btagged\s+/i.test(match[0])) { filters.tags.push(...parseTagList(tail)); return; }
-    const from = /\s+from\s+(today|yesterday|last\s+(?:week|month|year)|this\s+(?:week|month|year)|\d{4}(?:-\d{2}(?:-\d{2})?)?)$/i.exec(tail);
-    if (from) {
-      filters.after = dateStart(from[1], now);
-      tail = tail.slice(0, from.index);
+  let text = raw.trim().replace(/^(?:please |(?:can|could|would) you )(?=search|find|look for|show)/i, '');
+  const action = /^(?:search|find|look for|show)(?: me)?\s+(?:all\s+)?(?:my\s+|the\s+)?(?:saved\s+)?(notes?|bookmarks?|links?|tabs?|web\s+pages?|canvas(?:\s+(?:cards?|items?))?|documents?|files?|articles?|readings?|chats?|conversations?|highlights?|quotes?|history)\b/i.exec(text);
+  if (action) {
+    filters.kind = action[1].toLowerCase() === 'history' ? 'chat' : normalizeKind(action[1]);
+    text = text.slice(action[0].length).trim().replace(/[?!.]$/, '');
+    const section = /^in (?:my )?(.+?)(?: space)?(?=\s+(?:for|about|on|with|tagged|from)\s+|$)/i.exec(text);
+    if (section && !/^(?:today|yesterday|(?:this|last) (?:week|month|year)|\d{4})$/i.test(section[1])) {
+      filters.spaceText = section[1];
+      text = text.slice(section[0].length).trim();
     }
-    text = tail;
-  });
-  take(/^(?:search|find|look for|show)\s+(.+?)\s+(?:tagged|with\s+tags?)\s+(.+)$/i, match => {
-    filters.tags.push(...parseTagList(match[2]));
-    text = match[1];
-  });
-  take(/^(.+?)\s+tagged\s+([\p{L}\p{N}_-]+)$/iu, match => {
-    filters.tags.push(fold(match[2]));
-    text = match[1];
-  });
-  take(/\b(?:from|in)\s+(today|yesterday|last\s+(?:week|month|year)|this\s+(?:week|month|year))\b/i, match => {
-    filters.after = dateStart(match[1], now);
-  });
-  take(/^(today|yesterday|last\s+(?:week|month|year)|this\s+(?:week|month|year))(?:\s+(?:about|on|for))?\s*/i, match => {
-    filters.after = dateStart(match[1], now);
-  });
-  take(/^(.+?)\s+(today|yesterday|last\s+(?:week|month|year)|this\s+(?:week|month|year))$/i, match => {
-    filters.after = dateStart(match[2], now);
-    text = match[1];
-  });
-  take(/\b(?:from|in)\s+((?:19|20)\d\d)\b/, match => {
-    filters.after = Date.UTC(Number(match[1]), 0, 1);
-    filters.before = Date.UTC(Number(match[1]) + 1, 0, 1);
-    filters.dateLabel = match[1];
-  });
-  return changed ? clean(text) : raw;
+    const host = /^(?:on|from)\s+(?:https?:\/\/)?(?:www\.)?([a-z0-9.-]+\.[a-z]{2,})\/?(?: (?:about|for|with) (.*))?$/i.exec(text);
+    if (host) { filters.site = host[1].toLowerCase(); text = host[2] || ''; }
+    text = text.replace(/^(?:for|about|on|with)\s+/i, '');
+  }
+  const date = /(?:^|\s+)(?:from |in |on )?(today|yesterday|(?:last|this) (?:week|month|year)|\d{4}(?:-\d{2}){0,2})$/i.exec(text);
+  if (date && (action || date[0] !== date[1] || !/^\d/.test(date[1]))) {
+    setPeriod(filters, date[1], now);
+    text = text.slice(0, date.index).trim();
+  }
+  const start = /^(today|yesterday|(?:last|this) (?:week|month|year))(?:\s+(?:about|on|for))?\s+/i.exec(text);
+  if (start) { setPeriod(filters, start[1], now); text = text.slice(start[0].length); }
+  const tagged = /(?:^|\s+)(?:tagged|with tags?)\s+(.+)$/i.exec(text);
+  if (tagged) {
+    filters.tags.push(...parseTagList(tagged[1]));
+    text = text.slice(0, tagged.index).trim().replace(/^(?:search|find|look for|show) /i, '');
+  }
+  return clean(text);
 }
 
 /**
@@ -144,26 +152,34 @@ export function parseSearchQuery(raw, { spaces = [], nl = false, now = Date.now(
   const original = clean(raw);
   const filters = { kind: '', space: '', spaceText: '', site: '', tags: [], after: null, before: null, dateLabel: '' };
   let terms = [];
-  const tokens = original.match(/"[^"]*"|\S+/g) || [];
+  const tokens = original.match(/(?:[\w-]+:)?(?:"[^"]*"|“[^”]*”)|\S+/g) || [];
   const free = [];
   let filterTokens = 0;
   for (let at = 0; at < tokens.length; at += 1) {
     const token = tokens[at];
-    const field = /^(in|space|is|type|kind|site|tag|tags|before|after|year):(.*)$/i.exec(token);
+    const field = /^(in|space|is|type|kind|folder|title|site|tag|tags|before|after|year):(.*)$/i.exec(token);
     if (!field) { free.push(token); continue; }
     filterTokens += 1;
     const [, key, rawValue] = field;
     const value = rawValue.replace(/^["“]|["”]$/g, '').replace(/,$/, '').trim();
     const name = key.toLowerCase();
-    if (name === 'in' || name === 'space') filters.spaceText = value;
+    if (!value) { filters.empty = name; continue; }
+    if (name === 'title' || name === 'folder') filters[name] = fold(value);
+    else if (name === 'in' || name === 'space') filters.spaceText = value;
     else if (name === 'is' || name === 'type' || name === 'kind') filters.kind = normalizeKind(value) || `invalid:${value}`;
     else if (name === 'site') filters.site = value.replace(/^www\./i, '').toLowerCase();
     else if (name === 'tag' || name === 'tags') filters.tags.push(...parseTagList(value));
-    else if (name === 'before') { filters.before = dateStart(value, now, true); filters.dateLabel = filters.dateLabel || value; }
-    else if (name === 'after') { filters.after = dateStart(value, now); filters.dateLabel = filters.dateLabel || value; }
-    else if (name === 'year') { const year = /^\d{4}$/.test(value) ? Number(value) : null; if (year) { filters.after = Date.UTC(year, 0, 1); filters.before = Date.UTC(year + 1, 0, 1); filters.dateLabel = value; } }
+    else if (name === 'before' || name === 'after') {
+      filters[name] = dateStart(value, now, name === 'before');
+      if (filters[name] === null) filters.invalidDate = true;
+      filters.dateLabel = filters.dateLabel || value;
+    } else if (name === 'year') {
+      if (/^\d{4}$/.test(value)) setPeriod(filters, value, now);
+      else filters.invalidDate = true;
+    }
   }
-  let rest = free.join(' ').trim().replace(/^["“]|["”]$/g, '');
+  let rest = free.join(' ').trim();
+  const phrases = [...rest.matchAll(/["“]([^"”]+)["”]/g)].map(match => fold(match[1])).filter(Boolean);
   // Bare #tag tokens inside the query act as a tag filter.
   if (!filters.tags.length) {
     const hashtags = [...rest.matchAll(/(?:^|\s)#([\p{L}][\p{L}\p{N}_-]{1,30})/gu)].map(match => fold(match[1]));
@@ -178,12 +194,14 @@ export function parseSearchQuery(raw, { spaces = [], nl = false, now = Date.now(
     const wanted = fold(filters.spaceText);
     const match = spaces.find(space => fold(space.id) === wanted || fold(space.label) === wanted);
     if (match) { filters.space = match.id; filters.spaceText = ''; }
-    else if (!nl) { filters.invalidSpace = filters.spaceText; filters.spaceText = ''; }
+    else { filters.invalidSpace = filters.spaceText; filters.spaceText = ''; }
   }
-  terms = rest.replace(/\b(?:in|is|tag|tags|before|after|year|site):\S+/gi, ' ').replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim();
-  const explicit = filterTokens > 0 || Boolean(filters.kind || filters.spaceText || filters.site || filters.tags.length || filters.after || filters.before);
+  terms = rest.replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim();
+  if (filters.before !== null && filters.after !== null && filters.after >= filters.before) filters.invalidDate = true;
+  const explicit = filterTokens > 0 || Boolean(filters.kind || filters.space || filters.invalidSpace || filters.site
+    || filters.tags.length || filters.after !== null || filters.before !== null || filters.invalidDate);
   return {
-    raw: original, terms, folded: fold(terms), filters, explicit,
+    raw: original, terms, folded: fold(terms), filters, phrases, explicit,
     hasFilters: explicit,
     query: terms || original,
   };
@@ -199,7 +217,7 @@ export function scopeFromParse(parsed) {
     tags: filters.tags,
     after: filters.after,
     before: filters.before,
-    dateLabel: filters.dateLabel,
+    dateLabel: filters.dateLabel, title: filters.title, folder: filters.folder,
     terms: parsed.terms,
   };
 }
@@ -227,7 +245,9 @@ function docTime(doc) {
 }
 
 function matchesFilters(doc, filters) {
-  if (!kindMatches(filters.kind, doc)) return false;
+  if (filters.invalidSpace || filters.empty || filters.invalidDate || !kindMatches(filters.kind, doc)) return false;
+  if (filters.folder && fold(doc.folder) !== filters.folder) return false;
+  if (filters.title && !fold(doc.title).includes(filters.title)) return false;
   if (filters.space && doc.spaceId !== filters.space) return false;
   if (filters.site) {
     let host = doc.hostname || '';
@@ -274,8 +294,8 @@ function highlightDocs() {
 }
 
 function chatDocs() {
-  return pastExchanges(80).map((exchange, index) => ({
-    kind: 'conversation', id: 'chat:' + index, type: 'conversation', title: exchange.question, text: exchange.answer,
+  return pastExchanges().map(exchange => ({
+    kind: 'conversation', id: 'chat:' + exchange.id, exchangeId: exchange.id, type: 'conversation', title: exchange.question, text: exchange.answer,
     question: exchange.question, source: exchange.source, when: exchange.when, workflow: 'ask', tags: [],
   }));
 }
@@ -304,9 +324,9 @@ export function collectWorkspace(spaces = [], { readings = true, chats = true, n
   }
   if (notes) {
     for (const note of loadAnswerNotes()) {
-      if (!note || !clean(note.text)) continue;
+      if (!note) continue;
       const key = (note.spaceId || 'home') + ':' + note.id;
-      if (seen.has(key)) continue;
+      if (seen.has(key) || !note.text?.trim()) continue;
       seen.add(key);
       docs.push({ kind: 'note', id: note.id, type: 'tab', tabId: note.id, spaceId: note.spaceId || 'home', spaceLabel: note.spaceId || 'home',
         title: note.title || 'Saved note', alias: note.folder || '', text: note.text, url: note.url || '', hostname: '',
@@ -322,21 +342,19 @@ export function collectWorkspace(spaces = [], { readings = true, chats = true, n
 
 function tokenMatches(token, docTokens, titleFold, tags, allowNear = true) {
   if (titleFold.includes(token)) return 2;
-  if (docTokens.set.has(token) || docTokens.roots.has(stem(token))) return 1;
+  if (docTokens.set.has(token)) return 1;
+  if (docTokens.roots.has(stem(token))) return .94;
   if (tags.some(tag => tag.includes(token))) return 2;
   const length = token.length;
   if (length < 3) return 0;
   const firstTwo = token.slice(0, 2);
-  if (length > 4 && docTokens.seeds.has(firstTwo) && docTokens.list.some(word => word.startsWith(token))) return 1;
-  if (length === 3 || length === 4) {
-    if (docTokens.seeds.has(firstTwo) && docTokens.list.some(word => word.startsWith(token))) return 1;
-  }
+  if (docTokens.seeds.has(firstTwo) && docTokens.list.some(word => word.startsWith(token))) return .74;
   if (allowNear && length >= 4) {
     // Compare only words near the same length so typo checks stay cheap. A
     // one-edit typo still shares the first or last character with the word.
     for (const word of docTokens.list) {
       if (word[0] !== token[0] && word[word.length - 1] !== token[token.length - 1]) continue;
-      if (Math.abs(word.length - length) <= (length >= 7 ? 2 : 1) && near(token, word)) return 1;
+      if (Math.abs(word.length - length) <= (length >= 7 ? 2 : 1) && near(token, word)) return .45;
     }
   }
   return 0;
@@ -345,48 +363,64 @@ function tokenMatches(token, docTokens, titleFold, tags, allowNear = true) {
 /** Return the best original sentence and the exact matching word for highlighting. */
 export function findPassage(text, query, { limit = 220, requireAll = false } = {}) {
   if (!text || !query) return null;
-  const raw = String(text).replace(/\s+/g, ' ').trim();
+  const raw = clean(text);
   if (!raw) return null;
-  const all = words(query).filter(token => token.length > 1);
+  const all = [...new Set(words(query).filter(token => token.length > 1 || /\d/.test(token)))];
   const meaningful = all.filter(token => !STOP.has(token));
   const terms = meaningful.length ? meaningful : all;
-  if (!terms.length) return null;
-  const sentences = raw.match(/[^.!?\n]{6,600}(?:[.!?]+|$)/g) || [raw];
+  if (!terms.length || terms.length > 40) return null;
+  const required = requireAll || terms.length <= 2 ? terms.length : Math.max(2, Math.ceil(terms.length * 0.6));
+  // Only use exact text from the winning passage for the Reader jump. A
+  // normalized search term may differ in case, accents or number of glyphs.
+  const phrase = fold(query);
+  const exact = phrase.length >= 3 && phrase.length <= 120 && matchNormalizedText(raw, fold(raw), phrase);
+  if (exact?.exact && exact.match) {
+    const at = raw.indexOf(exact.match);
+    const left = 1 + Math.max(raw.lastIndexOf('.', at - 1), raw.lastIndexOf('!', at - 1), raw.lastIndexOf('?', at - 1));
+    const right = raw.slice(at + exact.match.length).search(/[.!?]/);
+    const end = right >= 0 ? at + exact.match.length + right + 1 : raw.length;
+    const full = raw.slice(Math.max(0, left), end).trim();
+    if (full.length <= limit && full.includes(exact.match)) return { snippet: full, quote: exact.match, folded: fold(full) };
+    return { snippet: exact.snippet, quote: exact.match, folded: fold(exact.snippet) };
+  }
+  const sentences = raw.match(/[^.!?]{1,600}[.!?]*/g) || [raw];
   let best = null;
   for (const sentence of sentences) {
-    const folded = fold(sentence);
-    const parts = words(sentence);
-    const partSet = new Set(parts);
-    const roots = new Set(parts.map(stem));
+    const originals = sentence.match(/[\p{L}\p{M}\p{N}]+/gu);
+    if (!originals) continue;
+    const parts = originals.map(fold);
     let hits = 0;
+    let strength = 0;
     let firstWord = '';
     for (const term of terms) {
-      const found = parts.find(part => part === term || stem(part) === stem(term) || part.startsWith(term) ||
-        (term.length >= 4 && Math.abs(part.length - term.length) <= (term.length >= 7 ? 2 : 1) && near(term, part)));
-      if (partSet.has(term) || roots.has(stem(term)) || folded.includes(term) || found) {
-        hits += 1;
-        if (!firstWord && found) firstWord = found;
+      let index = parts.indexOf(term);
+      let weight = 4;
+      if (index < 0) {
+        const root = stem(term);
+        index = parts.findIndex(part => stem(part) === root || part.startsWith(term));
+        weight = 3;
       }
+      if (index < 0 && term.length >= 4) {
+        index = parts.findIndex(part => near(term, part));
+        weight = 2;
+      }
+      if (index < 0) {
+        const related = relatedTerms(term);
+        if (related.length) index = parts.findIndex(part => related.includes(part));
+        weight = 1;
+      }
+      if (index < 0) continue;
+      hits++;
+      strength += weight;
+      if (!firstWord) firstWord = originals[index];
     }
-    if (!hits) continue;
-    const score = hits * 10 + (best && hits < terms.length ? 0 : 0) - Math.min(sentence.length, 400) / 2000;
-    if (!best || score > best.score) best = { sentence, score, hits, firstWord };
+    if (hits < required) continue;
+    const score = hits * 8 + strength - Math.min(sentence.length, 400) / 2000;
+    if (!best || score > best.score) best = { sentence, score, firstWord };
   }
   if (!best) return null;
-  const required = requireAll ? terms.length : terms.length <= 2 ? terms.length : Math.max(2, Math.ceil(terms.length * 0.6));
-  if (best.hits < required) return null;
   let sentence = best.sentence.trim();
-  let quote = best.firstWord;
-  const phraseMatch = terms.length > 1 ? new RegExp(terms.map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'), 'i').exec(sentence) : null;
-  if (phraseMatch) quote = phraseMatch[0];
-  else if (!quote) {
-    const match = new RegExp('(?:' + terms.map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'i').exec(sentence);
-    quote = match?.[0] || '';
-  }
-  if (!quote) {
-    const wordMatch = words(sentence).find(part => terms.some(term => part.toLowerCase().startsWith(term)));
-    quote = wordMatch || '';
-  }
+  const quote = best.firstWord;
   if (sentence.length > limit) {
     const at = quote ? Math.max(0, sentence.toLowerCase().indexOf(quote.toLowerCase())) : 0;
     const start = Math.max(0, Math.min(at - 70, sentence.length - limit));
@@ -408,7 +442,7 @@ function itemFor(doc, { match = 0, quote = '', description = '', semantic = fals
     let host = doc.hostname || '';
     if (!host) { try { host = new URL(doc.url).hostname.replace(/^www\./, ''); } catch { /* keep blank */ } }
     return { type: 'highlight', icon: 'note', title: doc.title, subtitle: 'Highlight · ' + host,
-      url: doc.url, description: description || doc.quote, quote: quote || doc.quote, match, semantic, spaceId: doc.spaceId };
+      url: doc.url, description: description || doc.quote, quote: doc.quote, match, semantic, spaceId: doc.spaceId };
   }
   if (doc.type === 'reading') {
     let host = doc.hostname || '';
@@ -417,7 +451,7 @@ function itemFor(doc, { match = 0, quote = '', description = '', semantic = fals
       url: doc.url, description: description || undefined, quote: quote || undefined, match, semantic };
   }
   if (doc.type === 'conversation') {
-    return { type: 'conversation', icon: 'clock', title: doc.question, subtitle: 'Saved chat · ' + (doc.source || 'Turbo AI'),
+    return { type: 'conversation', exchangeId: doc.exchangeId, icon: 'clock', title: doc.question, subtitle: 'Saved chat · ' + (doc.source || 'Turbo AI'),
       description: description || undefined, quote: quote || undefined, question: doc.question, workflow: doc.workflow || 'ask', when: doc.when, match, semantic };
   }
   const kind = tabKind(doc.raw || doc);
@@ -428,60 +462,71 @@ function itemFor(doc, { match = 0, quote = '', description = '', semantic = fals
     description: description || undefined, quote: quote || undefined, url: doc.url };
 }
 
-const frequencyCache = new Map();
-let frequencyLoaded = false;
+let frequencyCache = new Map();
+let frequencyRaw;
 
-/** Load device-only result frequency for ranking. Values contain counts, not queries. */
+/** Only index stable workspace IDs and clean public paths. Older versions
+ * used the full question as a key for chats. Discard those on the next save. */
+function validFrequencyKey(key) {
+  return key && key.length <= 500 && !/^chat:/i.test(key) && !/[?#]/.test(key) && !hasCredentials(key);
+}
+
 export function loadSearchFrequency() {
-  if (frequencyLoaded) return frequencyCache;
-  const stored = read(SEARCH_FREQUENCY_KEY, {});
+  let raw;
+  try { raw = localStorage.getItem(SEARCH_FREQUENCY_KEY); } catch { raw = null; }
+  if (raw === frequencyRaw) return frequencyCache;
+  frequencyRaw = raw;
+  frequencyCache = new Map();
+  let stored;
+  try { stored = JSON.parse(raw); } catch { return frequencyCache; }
   if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
-    for (const [key, value] of Object.entries(stored).slice(0, 300)) {
+    for (const [key, value] of Object.entries(stored).slice(-300)) {
       const count = Number(value?.count);
       const at = Number(value?.at);
-      if (typeof key === 'string' && Number.isFinite(count) && count > 0) frequencyCache.set(key, { count: Math.min(999, count), at: Number.isFinite(at) ? at : 0 });
+      if (validFrequencyKey(key) && Number.isSafeInteger(count) && count > 0) {
+        frequencyCache.set(key, { count: Math.min(999, count), at: Number.isFinite(at) ? at : 0 });
+      }
     }
   }
-  frequencyLoaded = true;
   return frequencyCache;
 }
 
 function frequencyKeyFor(value) {
-  if (!value) return '';
-  if (value.type === 'reading' || value.type === 'highlight') return value.type + ':' + value.url;
-  if (value.type === 'conversation') return 'chat:' + (value.question || value.title || '');
+  if (!value || value.type === 'conversation') return '';
+  if (value.type === 'reading' || value.type === 'highlight') return value.url ? value.type + ':' + value.url : '';
   if (value.tabId) return (value.spaceId || '') + ':' + value.tabId;
   return '';
 }
 
-/** Remember that the user opened an item from search. This improves later ranking. */
 export function recordSearchHit(value) {
   const key = frequencyKeyFor(value);
-  if (!key || key.length > 500) return false;
-  const frequency = loadSearchFrequency();
-  const previous = frequency.get(key) || { count: 0, at: 0 };
-  frequency.set(key, { count: Math.min(999, previous.count + 1), at: Date.now() });
+  if (!validFrequencyKey(key)) return false;
+  const frequency = new Map(loadSearchFrequency());
+  const count = frequency.get(key)?.count || 0;
+  frequency.delete(key);
+  frequency.set(key, { count: Math.min(999, count + 1), at: Date.now() });
   if (frequency.size > 300) frequency.delete(frequency.keys().next().value);
   return save(SEARCH_FREQUENCY_KEY, Object.fromEntries(frequency));
 }
 
 export function clearSearchFrequency() {
-  frequencyCache.clear();
-  frequencyLoaded = true;
   return save(SEARCH_FREQUENCY_KEY, {});
 }
 
 function frequencyFor(doc, context) {
-  const key = doc.type === 'highlight' ? 'highlight:' + doc.url : doc.type === 'reading' ? 'reading:' + doc.url
-    : doc.type === 'conversation' ? 'chat:' + (doc.question || '') : doc.spaceId + ':' + doc.tabId;
-  return context.frequency?.get(key)?.count || 0;
+  return context.frequency?.get(frequencyKeyFor(doc))?.count || 0;
 }
 
 function scoreDoc(doc, parsed, context) {
   const query = parsed.folded;
   const tokens = parsed.tokenList;
+  if (parsed.phrases?.length) {
+    const title = fold(doc.title);
+    let body;
+    if (!parsed.phrases.every(phrase => title.includes(phrase) || (body ??= fold(doc.text)).includes(phrase))) return null;
+  }
   if (!tokens.length) {
-    const recency = docTime(doc) ? Math.max(0, 12 - (Date.now() - docTime(doc)) / (30 * DAY)) : 0;
+    const recency = docTime(doc) ? Math.max(0, 12 - Math.abs(context.day - docTime(doc)) / (30 * DAY)) : 0;
     return { doc, score: 20 + recency, titleScore: 0, quote: '', snippet: '' };
   }
   const titleFold = fold([doc.title, doc.alias].filter(Boolean).join(' '));
@@ -493,27 +538,29 @@ function scoreDoc(doc, parsed, context) {
   let hits = 0;
   let exactCoverage = 0;
   let semanticHits = 0;
-  const bodyTokens = documentTokens(doc.text);
+  let concepts = 0;
+  let bodyTokens;
   for (const token of tokens) {
-    const hit = tokenMatches(token, bodyTokens, titleFold, tags);
-    if (hit) { exactCoverage += hit === 2 ? 1.15 : 1; hits += 1; continue; }
+    const hit = titleFold.includes(token) ? 2 : tokenMatches(token, bodyTokens ??= documentTokens(doc.text), titleFold, tags);
+    if (hit) { exactCoverage += hit === 2 ? 1.15 : hit; hits += 1; continue; }
     // A query word with no exact match can still find one close synonym that
     // is really present in this item. Exact words keep the higher rank.
-    for (const word of relatedTerms(token)) {
-      if (tokenMatches(word, bodyTokens, titleFold, tags, false)) { semanticHits += 1; break; }
-    }
+    const present = word => tokenMatches(word, bodyTokens, titleFold, tags, false) >= .94;
+    if (relatedTerms(token).some(present)) semanticHits += 1;
+    else if (tokens.length > 1 && relatedConcepts(token)?.some(present)) concepts += 1;
   }
-  if (titleScore >= 70 && hits === 0 && tokens.every(token => titleFold.includes(token))) exactCoverage = tokens.length;
   if (!hits && !semanticHits && !titleScore) return null;
+  if (!hits) concepts = 0;
   const needed = tokens.length <= 2 ? tokens.length : Math.max(2, Math.ceil(tokens.length * 0.6));
-  if (exactCoverage + semanticHits < needed) return null;
-  let score = titleScore * 1.35 + exactCoverage * 28 + semanticHits * 16;
+  if (hits + semanticHits + concepts < needed) return null;
+  let score = titleScore * 1.35 + exactCoverage * 32 + semanticHits * 16 + concepts * 8;
+  if (tokens.length >= 2 && bodyTokens?.normalized.includes(query)) score += 42;
   if (titleScore >= 90) score += 24;
   const folder = fold(doc.folder || '');
   if (folder && tokens.some(token => folder.includes(token))) score += 8;
   if (doc.url && doc.hostname && query.includes(doc.hostname)) score += 22;
   const time = docTime(doc);
-  if (time) score += Math.max(0, 8 - Math.abs(Date.now() - time) / (45 * DAY));
+  if (time) score += Math.max(0, 8 - Math.abs(context.day - time) / (45 * DAY));
   if (context.recentBySpace && doc.spaceId) {
     const history = Array.isArray(context.recentBySpace[doc.spaceId]) ? context.recentBySpace[doc.spaceId] : [];
     const place = history.indexOf(doc.tabId);
@@ -523,8 +570,24 @@ function scoreDoc(doc, parsed, context) {
   // Repeated opens are a stronger signal than one recent visit.
   const opened = frequencyFor(doc, context);
   if (opened) score += Math.min(14, Math.log2(opened + 1) * 3.5);
-  if (context.day === undefined) context.day = Date.now();
-  return { doc, score, titleScore, semantic: semanticHits > 0 && hits < tokens.length, tabs: 0 };
+  return { doc, score, titleScore, semantic: semanticHits + concepts > 0 && hits < tokens.length };
+}
+
+function filteredDocuments(spaces, filters) {
+  const kind = normalizeKind(filters.kind);
+  const all = !filters.kind || kind === 'all';
+  if (filters.invalidDate || filters.invalidSpace || filters.empty) return [];
+  return collectWorkspace(spaces, {
+    readings: all || kind === 'reading', chats: all || kind === 'chat',
+    highlights: all || kind === 'highlight', notes: all || ['note', 'document', 'tab'].includes(kind),
+  }).filter(doc => matchesFilters(doc, filters));
+}
+
+// Semantic suggestions and exact matches obey identical filters, even when
+// a request targets only saved chats or annotations outside the tab list.
+export function semanticDocuments(spaces, filters) {
+  return filteredDocuments(spaces, filters).filter(doc => doc.text)
+    .map(doc => ({ choice: itemFor(doc, { semantic: true }), text: doc.text }));
 }
 
 /**
@@ -537,12 +600,8 @@ export function searchWorkspace(query, spaces = [], {
   const parsed = given || parseSearchQuery(query, { spaces, nl: false, now });
   const context = { recentBySpace: recent, activeSpaceId, day: now, frequency: loadSearchFrequency() };
   const filters = parsed.filters;
-  const docs = collectWorkspace(spaces, {
-    readings: !filters.kind || normalizeKind(filters.kind) === 'reading' || normalizeKind(filters.kind) === 'all',
-    chats: !filters.kind || normalizeKind(filters.kind) === 'chat' || normalizeKind(filters.kind) === 'conversation' || normalizeKind(filters.kind) === 'all',
-    highlights: !filters.kind || normalizeKind(filters.kind) === 'highlight' || normalizeKind(filters.kind) === 'all',
-  }).filter(doc => matchesFilters(doc, filters));
-  const rawTokens = words(parsed.terms).filter(token => token.length > 1 || /\d/.test(token));
+  const docs = filteredDocuments(spaces, filters);
+  const rawTokens = [...new Set(words(parsed.terms).filter(token => token.length > 1 || /\d/.test(token)))].slice(0, 40);
   parsed.tokenList = rawTokens.filter(token => !STOP.has(token));
   if (!parsed.tokenList.length) parsed.tokenList = rawTokens;
   const rows = [];
@@ -553,16 +612,15 @@ export function searchWorkspace(query, spaces = [], {
   rows.sort((a, b) => b.score - a.score || docTime(b.doc) - docTime(a.doc));
   const result = rows.slice(0, limit).map(row => {
     const passage = row.doc.text && parsed.terms ? findPassage(row.doc.text, parsed.terms) : null;
-    const fallback = row.doc.text ? clean(row.doc.text).slice(0, 180) : '';
+    const fallback = !passage && row.doc.text ? clean(row.doc.text.slice(0, 320)).slice(0, 180) : '';
     const item = itemFor(row.doc, { match: row.score, quote: passage?.quote || '', description: passage?.snippet || fallback, semantic: row.semantic });
-    if (row.doc.type === 'conversation') { item.question = row.doc.question; item.workflow = row.doc.workflow; }
     return item;
   });
   let corrected = '';
-  if (!result.length && parsed.terms && !parsed.hasFilters) {
+  if (!result.length && parsed.terms && !parsed.hasFilters && !parsed.phrases?.length && !given?.corrected) {
     const fixed = correctionFor(parsed.terms, spaces);
     if (fixed) {
-      const retry = searchWorkspace(fixed, spaces, { limit, activeSpaceId, recent, now });
+      const retry = searchWorkspace(fixed, spaces, { limit, activeSpaceId, recent, now, parsed: { ...parseSearchQuery(fixed, { spaces, now }), corrected: true } });
       if (retry.results.length) return { parsed, results: retry.results, corrected: fixed };
     }
   }
@@ -576,7 +634,7 @@ export function searchConversations(query, { limit = 5, now = Date.now(), spaces
   if (parsed.filters.kind && normalizeKind(parsed.filters.kind) !== 'chat' && normalizeKind(parsed.filters.kind) !== 'conversation' && normalizeKind(parsed.filters.kind) !== 'all' && normalizeKind(parsed.filters.kind) !== 'tab') return [];
   const docs = chatDocs().filter(doc => matchesFilters(doc, filters));
   parsed.tokenList = words(parsed.terms);
-  const context = {};
+  const context = { day: now };
   const rows = docs.map(doc => scoreDoc(doc, parsed, context)).filter(Boolean).sort((a, b) => b.score - a.score).slice(0, limit);
   return rows.map(row => {
     const passage = findPassage(row.doc.text, parsed.terms || row.doc.title);
@@ -590,9 +648,9 @@ export function loadSavedSearches() {
   if (!Array.isArray(items)) return [];
   const seen = new Set();
   return items.flatMap(item => {
-    const query = typeof item?.query === 'string' ? clean(item.query).slice(0, 1200) : '';
+    const query = typeof item?.query === 'string' && item.query.length <= 1200 ? clean(item.query) : '';
     const key = fold(query);
-    if (!query || seen.has(key) || isPrivatePrompt(query) || !['auto', 'ask', 'web'].includes(item.workflow || 'auto')) return [];
+    if (!query || seen.has(key) || isPrivateSearch(item.query) || !['auto', 'ask', 'web'].includes(item.workflow || 'auto')) return [];
     seen.add(key);
     return [{ query, workflow: item.workflow || 'auto', savedAt: Number(item.savedAt) || 0 }];
   }).slice(0, MAX_SAVED);
@@ -601,7 +659,7 @@ export function loadSavedSearches() {
 export function saveSearch(query, workflow = 'auto') {
   const text = clean(query);
   if (!text || text.length > 1200) return { ok: false, error: 'Enter a search to save.' };
-  if (hasCredentials(text) || isPrivatePrompt(text)) return { ok: false, error: 'For privacy, remove private details before saving a search.' };
+  if (isPrivateSearch(query)) return { ok: false, error: 'For privacy, remove private details before saving a search.' };
   if (/\b(?:define|what is|who is|when is|where is)\b/i.test(text) && /password|secret|token/i.test(text)) return { ok: false, error: 'Private searches are not saved.' };
   const current = loadSavedSearches();
   const existing = current.find(item => fold(item.query) === fold(text));
@@ -631,11 +689,16 @@ export function autocomplete(query, spaces = [], history = [], saved = [], recen
   const term = fold(query);
   if (term.length < 2 || term.length > 80) return [];
   const candidates = [];
+  const added = new Set();
   const add = (text, label) => {
+    if (candidates.length >= limit) return;
     const value = clean(text);
-    if (!value || value.length > 120 || fold(value) === term) return;
-    if (!fold(value).startsWith(term) && !fold(value).split(' ').some(word => word.startsWith(term))) return;
-    if (candidates.some(item => fold(item.title) === fold(value))) return;
+    if (!value || value.length > 120) return;
+    const labelKey = fold(value);
+    if (labelKey === term || added.has(labelKey)) return;
+    if (!labelKey.startsWith(term) && !labelKey.includes(' ' + term)) return;
+    if (isPrivateSearch(value)) return;
+    added.add(labelKey);
     candidates.push({ type: 'complete', icon: 'search', title: value, subtitle: label, match: 40, description: 'Press Enter to complete' });
   };
   for (const item of saved) add(item.query, 'Saved search');
@@ -651,6 +714,7 @@ export function autocomplete(query, spaces = [], history = [], saved = [], recen
     }
   }
   for (const space of spaces) for (const tab of space.tabs || []) {
+    if (candidates.length >= limit) return candidates;
     if (typeof tab?.title === 'string' && tab.title.length <= 80) add(tab.title, 'In ' + (space.label || space.id));
   }
   return candidates.slice(0, limit);

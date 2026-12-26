@@ -243,10 +243,8 @@ export function bindSearchField(form, {
       input.setSelectionRange(input.value.length, input.value.length);
       return;
     }
-    if (choice.tabId || choice.type === 'reading' || choice.type === 'highlight' || choice.type === 'conversation') {
-      recordSearchHit(choice);
-    }
     if (choose?.(choice, input.value.trim()) === false) return;
+    if (choice.tabId || choice.type === 'reading' || choice.type === 'highlight') recordSearchHit(choice);
     setText('');
     selectAgent(undefined);
     input.blur();
@@ -332,7 +330,11 @@ export function bindSearchField(form, {
   pill.addEventListener('click', () => { selectAgent(undefined); focus(); }, options);
 
   function forget(value) {
-    if (!value) { clearSourceCache(); resetInstantWords(); clearSearchFrequency(); }
+    if (!value) {
+      clearSourceCache();
+      resetInstantWords();
+      if (!clearSearchFrequency()) notify('Unable to clear search ranking history in this browser.', 'error');
+    }
     if (!deleteSearch(value)) notify('Unable to update recent searches in this browser.', 'error');
     focus();
     render(value ? index : 0);
@@ -385,6 +387,15 @@ export function bindSearchField(form, {
   document.addEventListener('pointerdown', dismiss, options);
   document.addEventListener('focusin', dismiss, options);
   window.addEventListener('blur', close, options);
+  let refreshFrame = 0;
+  window.addEventListener('storage', event => {
+    if (popup.hidden || picking || refreshFrame || !spaces) return;
+    if (event.key && !/^orbit\.(?:recent-searches|saved-searches|search-frequency|recent-tabs|agent-workspace|turbo\.conversations|answer-notes|links|reader-highlights|saved-readings)\b/.test(event.key)) return;
+    refreshFrame = requestAnimationFrame(() => {
+      refreshFrame = 0;
+      if (!popup.hidden && !picking) render(index, false);
+    });
+  }, options);
   window.addEventListener('resize', schedulePosition, options);
   window.addEventListener('scroll', schedulePosition, { ...options, capture: true, passive: true });
   window.visualViewport?.addEventListener('resize', schedulePosition, options);
@@ -400,6 +411,7 @@ export function bindSearchField(form, {
       cancelLookup();
       observer.disconnect();
       cancelAnimationFrame(repositionFrame);
+      cancelAnimationFrame(refreshFrame);
       listeners.abort();
       popup.remove();
     },

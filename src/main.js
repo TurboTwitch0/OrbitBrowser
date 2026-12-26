@@ -16,6 +16,7 @@ import { clearStudyProgress } from './study-progress.js';
 import { mountOrbitApp } from './workspace-shell.js';
 import { bindSearchField, searchBox } from './search-field.js';
 import { rememberSearch } from './intent.js';
+import { openSavedAnswer } from './saved-answer.js';
 import { isAnswer, loadAnswerNotes, noteEditor, notesForBackup, planTasks, saveAnswerNotes } from './notes.js';
 import { todayOverview } from './today.js';
 import { nextStudyStep } from './study-next.js';
@@ -1103,8 +1104,7 @@ function chooseIntent(choice, query) {
     return false;
   }
   if (choice.type === 'conversation') {
-    orbitWorkspace.ask({ question: choice.question || choice.title, workflow: choice.workflow || 'ask' });
-    return;
+    return openSavedAnswer(app, choice, showToast);
   }
   if (choice.type === 'highlight') {
     if (orbitWorkspace.open({ url: choice.url, title: choice.title, quote: choice.quote, view: { mode: 'reader', scrollTop: 0 } })) return;

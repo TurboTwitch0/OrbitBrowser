@@ -3763,3 +3763,54 @@ test('both chats can list local lessons and transform a pasted request without o
   }
   assert.deepEqual(requests, []);
 });
+
+test('opening a saved chat from either field reads the stored pair locally without repeating a prompt', async t => {
+  const { page, calls, enter } = await launch(t, '/', { init: () => {
+    localStorage.setItem('orbit.agent-workspace.v1', JSON.stringify({ turns: [{
+      id: 'test-dash', question: 'What is photosynthesis?', when: 9, result: {
+        text: 'An old saved reply about chlorophyll. <img src=x onerror="alert(1)">', kind: 'local', sources: [],
+      },
+    }] }));
+    localStorage.setItem('orbit.turbo.conversations.v1', JSON.stringify({ threads: [{
+      id: 'test-thread', messages: [
+        { role: 'user', text: 'How are bridges built?' }, { role: 'assistant', text: 'A saved answer on bridge girders.', when: 11 },
+      ],
+    }] }));
+  } });
+  const saved = () => page.evaluate(() => ['orbit.agent-workspace.v1', 'orbit.turbo.conversations.v1',
+    'orbit.search-frequency.v1', 'orbit.recent-searches.v1'].map(key => localStorage.getItem(key)));
+  const before = await saved();
+  for (const [input, word, question, answer] of [
+    ['#hero-search-input', 'chlorophyll', 'What is photosynthesis?', 'An old saved reply about chlorophyll. <img src=x onerror="alert(1)">'],
+    ['#command-input', 'girders', 'How are bridges built?', 'A saved answer on bridge girders.'],
+  ]) {
+    await enter(input, 'is:chat ' + word);
+    const dialog = page.getByRole('dialog', { name: 'Saved answer' });
+    await dialog.waitFor({ timeout: 2000 });
+    assert.equal(await dialog.getByRole('heading', { name: question }).count(), 1);
+    assert.equal(await dialog.locator('[data-saved-answer]').textContent(), answer);
+    assert.equal(await dialog.locator('mark').textContent(), word);
+    assert.equal(await dialog.locator('img').count(), 0);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    assert.ok(await page.locator(input).evaluate(el => document.activeElement === el));
+    assert.deepEqual(await saved(), before);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test('open search menus discard deleted history from another window without sending a new lookup', async t => {
+  const { page, calls } = await launch(t, '/', { init: () => {
+    localStorage.setItem('orbit.recent-searches.v1', JSON.stringify([{ query: 'My alpine trains', workflow: 'ask' }]));
+  } });
+  const other = await page.context().newPage();
+  await other.goto(origin);
+  await page.bringToFront();
+  await page.locator('#hero-search-input').focus();
+  const menu = page.locator('#hero-search-input-suggestions');
+  await menu.getByText('My alpine trains').waitFor();
+  await other.evaluate(() => localStorage.removeItem('orbit.recent-searches.v1'));
+  await menu.getByText('My alpine trains').waitFor({ state: 'detached', timeout: 2000 });
+  assert.ok(await menu.isVisible());
+  assert.deepEqual(calls, []);
+});

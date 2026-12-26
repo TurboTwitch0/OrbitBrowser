@@ -1,5 +1,9 @@
-export const fold = text => String(text ?? '').normalize('NFKD').replace(/\p{M}/gu, '')
-  .toLowerCase().trim().replace(/\s+/g, ' ');
+export function fold(value) {
+  const text = String(value ?? '');
+  const simple = /[^\x00-\x7f]/.test(text) ? text.normalize('NFKD').replace(/\p{M}/gu, '') : text;
+  const lower = simple.toLowerCase().trim();
+  return /[^\S ]|  /.test(lower) ? lower.replace(/\s+/g, ' ') : lower;
+}
 
 function words(value) {
   return value.match(/[\p{L}\p{N}]+/gu) || [];
@@ -46,11 +50,26 @@ export function near(term, candidate) {
 
 // A compact token root helps match saved notes and plans with plural or past
 // tense wording without pulling in unrelated words.
+const roots = new Map();
+
 export function stem(token) {
-  if (token.length <= 3 || /^\d+$/.test(token)) return token;
-  if (/ies$/.test(token) && token.length > 4) return token.slice(0, -3) + 'y';
-  return token.replace(/(ss|ch|sh|x|z)es$/, '$1').replace(/([^siu])s$/, '$1')
-    .replace(/^(.{4,})ing$/, '$1').replace(/^(.{4,})ed$/, '$1');
+  if (token.length <= 3) return token;
+  const known = roots.get(token);
+  if (known !== undefined) return known;
+  let root = token;
+  if (root.endsWith('ies') && root.length > 4) root = root.slice(0, -3) + 'y';
+  else {
+    if (root.endsWith('s')) {
+      root = root.replace(/(ss|ch|sh|x|z)es$/, '$1').replace(/([^siu])s$/, '$1');
+    }
+    if (root.length >= 7 && root.endsWith('ing')) root = root.slice(0, -3);
+    if (root.length >= 6 && root.endsWith('ed')) root = root.slice(0, -2);
+  }
+  if (token.length < 80) {
+    if (roots.size >= 4096) roots.clear();
+    roots.set(token, root);
+  }
+  return root;
 }
 
 function acronym(value) {
@@ -73,36 +92,75 @@ function subsequence(needle, haystack) {
   return gaps <= 2 && haystack.length <= needle.length * 3;
 }
 
+// Cache only short labels, never whole documents. Both search bars score
+// the same titles, folders and domains against every successive prefix.
+const labels = new Map();
+let lastFilter;
+let compiled;
+
+function prepare(query) {
+  if (lastFilter !== query) {
+    const terms = words(query);
+    compiled = { terms, stems: terms.map(stem), joined: query.replace(/\s+/g, ''), initials: query.length >= 2 && !/\d/.test(query) };
+    lastFilter = query;
+  }
+  return compiled;
+}
+
 export function matchScore(value, filter) {
   if (!filter) return 1;
-  const title = fold(value);
+  const raw = String(value ?? '');
+  if (!raw) return 0;
+  let row = labels.get(raw);
+  if (!row) {
+    row = { title: fold(raw) };
+    if (raw.length <= 240) {
+      if (labels.size >= 4096) labels.clear();
+      labels.set(raw, row);
+    }
+  }
+  const title = row.title;
   if (!title) return 0;
   if (title === filter) return 100;
   if (title.startsWith(filter)) return 90;
   if (title.includes(filter)) return 80;
-  if (filter.length > 96) return 0;
-  const target = words(filter);
+  if (filter.length < 2 || filter.length > 96) return 0;
+  const { terms: target, stems, joined, initials } = prepare(filter);
   if (!target.length || target.length > 8) return 0;
-  const parts = words(title.slice(0, 240)).slice(0, 24);
-  if (!parts.length) return 0;
-  const initials = acronym(title.slice(0, 120));
-  if (filter.length >= 2 && initials && !/\d/.test(filter) && initials.startsWith(filter.replace(/\s+/g, ''))) return 69;
-  if (target.every(token => parts.some(part => part.startsWith(token)))) return 74;
-  const roots = parts.map(stem);
-  if (target.every(token => roots.includes(stem(token)))) return 71;
-  if (filter.length < 4) return 0;
-  const remaining = [...parts];
-  for (const token of target) {
-    let index = remaining.findIndex(part => part.startsWith(token));
-    if (index === -1) index = remaining.findIndex(part => stem(part) === stem(token));
-    if (index === -1) index = remaining.findIndex(part => near(token, part));
-    if (index === -1) return 0;
-    remaining.splice(index, 1);
+  if (!row.parts) {
+    row.parts = words(title.slice(0, 240)).slice(0, 24);
+    row.stems = row.parts.map(stem);
+    row.acronym = acronym(title.slice(0, 120));
+    row.joined = title.replace(/\s+/g, '');
   }
-  if (!remaining.length) return 65;
-  // Allow a short partial query such as "obs" to reach "observations" when
-  // other words already matched, while keeping very loose sequences out.
-  if (subsequence(filter.replace(/\s+/g, ''), title.replace(/\s+/g, ''))) return 51;
+  const parts = row.parts;
+  if (!parts.length) return 0;
+  if (initials && row.acronym && row.acronym.startsWith(joined)) return 69;
+  if (target.every(token => parts.some(part => part.startsWith(token)))) return 74;
+  if (stems.every(token => row.stems.includes(token))) return 71;
+  if (filter.length < 4 || target.length > parts.length) return 0;
+  let used = 0;
+  for (let i = 0; i < target.length; i++) {
+    const token = target[i];
+    let exact = -1;
+    let root = -1;
+    for (let j = 0; j < parts.length; j++) {
+      if (used & (1 << j)) continue;
+      if (parts[j].startsWith(token)) { exact = j; break; }
+      if (root < 0 && row.stems[j] === stems[i]) root = j;
+    }
+    if (exact < 0) exact = root;
+    if (exact < 0) {
+      for (let j = 0; j < parts.length; j++) {
+        if (used & (1 << j)) continue;
+        if (near(token, parts[j])) { exact = j; break; }
+      }
+    }
+    if (exact < 0) return 0;
+    used |= 1 << exact;
+  }
+  if (parts.length === target.length) return 65;
+  if (subsequence(joined, row.joined)) return 51;
   return 56;
 }
 

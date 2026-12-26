@@ -1,0 +1,151 @@
+{
+  "baseline": "259ea13",
+  "scenario": "scripts/benchmark-search.mjs • alternate first build each pair • milliseconds",
+  "node": "24.22.3",
+  "queries": 36,
+  "unexpectedMisses": 0,
+  "before": {
+    "coldFirstQueryMs": {
+      "runs": [
+        263.51,
+        251.75,
+        263.86,
+        271.95,
+        454
+      ],
+      "median": 263.86
+    },
+    "averageMs": {
+      "runs": [
+        33.28,
+        32.43,
+        30.99,
+        34.86,
+        31.82
+      ],
+      "median": 32.43
+    },
+    "p95Ms": {
+      "runs": [
+        90.14,
+        68.01,
+        66.98,
+        85.17,
+        79.09
+      ],
+      "median": 79.09
+    },
+    "suggestionAverageMs": {
+      "runs": [
+        26.68,
+        29.59,
+        34.91,
+        32.38,
+        29.64
+      ],
+      "median": 29.64
+    },
+    "typingAverageMs": {
+      "runs": [
+        13.82,
+        14.71,
+        14.55,
+        15.69,
+        16.26
+      ],
+      "median": 14.71
+    },
+    "typingP95Ms": {
+      "runs": [
+        28.51,
+        24.79,
+        28.35,
+        33.99,
+        30.19
+      ],
+      "median": 28.51
+    },
+    "autocompleteMs": {
+      "runs": [
+        2.74,
+        2.81,
+        2.93,
+        4.27,
+        2.98
+      ],
+      "median": 2.93
+    }
+  },
+  "after": {
+    "coldFirstQueryMs": {
+      "runs": [
+        98.23,
+        100.04,
+        98.51,
+        322.09,
+        102.35
+      ],
+      "median": 100.04
+    },
+    "averageMs": {
+      "runs": [
+        10.75,
+        11.17,
+        15.86,
+        15.79,
+        11.75
+      ],
+      "median": 11.75
+    },
+    "p95Ms": {
+      "runs": [
+        29.52,
+        32.94,
+        44.21,
+        47.89,
+        24.62
+      ],
+      "median": 32.94
+    },
+    "suggestionAverageMs": {
+      "runs": [
+        12.85,
+        16.02,
+        18.05,
+        20.26,
+        14.19
+      ],
+      "median": 16.02
+    },
+    "typingAverageMs": {
+      "runs": [
+        5.32,
+        6.41,
+        7.28,
+        8.43,
+        5.31
+      ],
+      "median": 6.41
+    },
+    "typingP95Ms": {
+      "runs": [
+        10.2,
+        15.09,
+        17.55,
+        25.26,
+        9.75
+      ],
+      "median": 15.09
+    },
+    "autocompleteMs": {
+      "runs": [
+        0.53,
+        0.28,
+        0.3,
+        0.71,
+        0.33
+      ],
+      "median": 0.33
+    }
+  }
+}

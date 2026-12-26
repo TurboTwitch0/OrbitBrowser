@@ -53,7 +53,7 @@ export function pastExchanges() {
   for (const turn of [...turns].reverse()) {
     if (!retainedTurn(turn) || turn.result.kind === 'unavailable' || !turn.result.text.trim()) continue;
     rows.push({ id: 'turn-' + (turn.id || rows.length), question: tidy(turn.question, 300),
-      answer: turn.result.text, source: 'Ask Turbo AI', when: Number(turn.when) || 0 });
+      fullQuestion: turn.question, answer: turn.result.text, source: 'Ask Turbo AI', when: Number(turn.when) || 0 });
   }
   const chat = parseStored(chatRaw);
   const threads = Array.isArray(chat?.threads) ? [...chat.threads] : [];
@@ -65,7 +65,7 @@ export function pastExchanges() {
       const question = messages[i], answer = messages[i + 1];
       if (question?.role !== 'user' || answer?.role !== 'assistant') continue;
       if (typeof question.text !== 'string' || typeof answer.text !== 'string' || !answer.text.trim()) continue;
-      rows.push({ id: thread.id + '-' + i, question: tidy(question.text, 300), answer: answer.text,
+      rows.push({ id: thread.id + '-' + i, question: tidy(question.text, 300), fullQuestion: question.text, answer: answer.text,
         source: 'Turbo AI chat', when: Number(answer.when || question.when) || 0 });
     }
   }

@@ -1,6 +1,6 @@
 import { isCodeQuestion, looksLikeMath, writingIntent } from './intent-rules.js';
 import { instantPreview } from './instant.js';
-import { hasCredentials, isPrivatePrompt, modelRequest, privacyNotice } from './private-input.js';
+import { hasCredentials, isPrivateSearch, modelRequest, privacyNotice } from './private-input.js';
 import { objectFromStorage } from './state.js';
 import { fold, matchScore } from './match.js';
 import { workspaceRequest } from './workspace-request.js';
@@ -9,7 +9,7 @@ import { fixSpelling, relatedSearches, workspaceCorrection } from './query-fix.j
 import { loadReadings } from './readings.js';
 import { addressIntent, read, save } from './state.js';
 import { normalizeQuestion } from './language.js';
-import { autocomplete, findPassage, loadSavedSearches, loadSearchFrequency, parseSearchQuery, savedSearchMatches, searchWorkspace } from './search-engine.js';
+import { autocomplete, findPassage, loadSavedSearches, loadSearchFrequency, parseSearchQuery, savedSearchMatches, searchWorkspace, semanticDocuments } from './search-engine.js';
 import { loadHighlights } from './highlights.js';
 import { AGENT_MENU } from './agent-menu.js';
 
@@ -39,13 +39,13 @@ export function takeMention(text) {
 export function recentSearches() {
   const items = read(HISTORY_KEY, []);
   if (!Array.isArray(items)) return [];
-  return items.filter(item => typeof item?.query === 'string' && item.query.trim() && item.query.length <= 1200 && !isPrivatePrompt(item.query) && modelRequest(item.query) === null
+  return items.filter(item => typeof item?.query === 'string' && item.query.trim() && item.query.length <= 1200 && !isPrivateSearch(item.query)
     && (['auto', 'ask', 'web'].includes(item.workflow) || agentById(item.workflow))).slice(0, 20);
 }
 
 export function rememberSearch(text, workflow = 'auto') {
   const query = text.trim();
-  if (!query || query.length > 1200 || /[\r\n]/.test(query) || ['tabs', 'summarize'].includes(workflow) || isPrivatePrompt(query) || modelRequest(query) !== null) return;
+  if (!query || query.length > 1200 || /[\r\n]/.test(query) || ['tabs', 'summarize'].includes(workflow) || isPrivateSearch(query)) return;
   const { url, invalid } = addressIntent(query);
   if (url || invalid) return;
   const items = recentSearches().filter(item => normalize(item.query) !== normalize(query));
@@ -148,9 +148,12 @@ function scopedTabs(term, spaces, parsed) {
   const scope = {
     space: parsed?.filters.space || '', kind: parsed?.filters.kind || '', site: parsed?.filters.site || '',
     tags: parsed?.filters.tags || [], after: parsed?.filters.after, before: parsed?.filters.before,
+    folder: parsed?.filters.folder, title: parsed?.filters.title,
   };
   if (!parsed?.hasFilters) return;
-  if (parsed.filters.invalidSpace || scope.space === '' && parsed?.filters.spaceText) return { groups: [], error: 'Try in:home, in:study or in:workshop.' };
+  if (parsed.filters.invalidDate) return { groups: [], error: 'Check the date range. Use YYYY, YYYY-MM or YYYY-MM-DD.' };
+  if (parsed.filters.empty && !['in', 'space', 'site'].includes(parsed.filters.empty)) return { groups: [], error: 'Add a value after ' + parsed.filters.empty + ': to search.' };
+  if (['in', 'space'].includes(parsed.filters.empty) || parsed.filters.invalidSpace || scope.space === '' && parsed?.filters.spaceText) return { groups: [], error: 'Try in:home, in:study or in:workshop.' };
   if (scope.kind && (scope.kind.startsWith('invalid:') || !['note', 'bookmark', 'web', 'canvas', 'tab', 'all', 'document', 'reading', 'chat', 'conversation', 'highlight'].includes(scope.kind))) {
     return { groups: [], error: 'Try is:note, is:bookmark, is:web, is:canvas, is:reading, is:highlight or is:chat.' };
   }
@@ -158,7 +161,7 @@ function scopedTabs(term, spaces, parsed) {
   const search = searchWorkspace(parsed.raw || term, spaces, { parsed, limit: 20, activeSpaceId: spaces[0]?.id || '' });
   const items = search.results;
   if (items.length) return { groups: [{ title: 'In your workspace', items }] };
-  const cleanFilter = filter || parsed.query;
+  const cleanFilter = filter;
   const quoted = /["“”]/.test(term);
   const request = !quoted && cleanFilter.length >= 4 && cleanFilter.length <= 160 && !/["“”]/.test(cleanFilter)
     ? { kind: 'meaning', scope, filter: cleanFilter } : undefined;
@@ -168,12 +171,8 @@ function scopedTabs(term, spaces, parsed) {
 // Reuse the same space, site and item-type restrictions as lexical matching.
 // Only run this after an explicit local filter returned no ordinary matches.
 export async function relatedTabs({ scope, filter }, spaces, rank, signal) {
-  const records = new Map(spaces.map(space => [space.id, new Map(space.tabs.map(tab => [tab.id, tab]))]));
-  const docs = matchingTabs(spaces, '', scope).flatMap(choice => {
-    const tab = records.get(choice.spaceId).get(choice.tabId);
-    const text = bodyText(tab);
-    return text ? [{ choice, text }] : [];
-  });
+  signal.throwIfAborted();
+  const docs = semanticDocuments(spaces, scope);
   if (!docs.length) return [];
   const rows = await rank(docs, filter, signal);
   signal.throwIfAborted();
@@ -181,7 +180,7 @@ export async function relatedTabs({ scope, filter }, spaces, rank, signal) {
   return (rows || []).flatMap(({ doc, quote }) => {
     if (used.has(doc)) return [];
     used.add(doc);
-    return [{ ...doc.choice, description: quote, quote }];
+    return [{ ...doc.choice, description: quote, quote: doc.choice.type === 'highlight' ? doc.choice.quote : quote }];
   });
 }
 
@@ -213,7 +212,7 @@ function highlightMatches(filter) {
     if (!titleScore && !hit) return [];
     const host = String(highlight.hostname || '').replace(/^www\./, '');
     return [{ type: 'highlight', icon: 'note', title: highlight.title, subtitle: 'Highlight · ' + host,
-      url: highlight.url, description: hit?.snippet || highlight.quote, quote: hit?.match || highlight.quote, match: titleScore || 48 }];
+      url: highlight.url, description: hit?.snippet || highlight.quote, quote: highlight.quote, match: titleScore || 48 }];
   }).sort(ranked).slice(0, 2);
 }
 
@@ -229,7 +228,7 @@ function readingMatches(filter) {
   }).sort(ranked).slice(0, 3);
 }
 
-const filterQuery = query => /(?:^|\s)(?:in|space|is|type|kind|tag|tags|before|after|year|site):/i.test(String(query || ''));
+const filterQuery = query => /(?:^|\s)(?:in|space|is|type|kind|tag|tags|before|after|year|site|title|folder):/i.test(String(query || ''));
 const savedChoice = (item, match) => ({ type: 'saved', workflow: item.workflow || 'auto', icon: 'bookmark',
   title: item.query, subtitle: filterQuery(item.query) ? 'Saved filter' : 'Saved search', match: match || item.match || 50 });
 const cleanCommand = value => String(value || '').replace(/^[“"']|[”"']$/g, '').replace(/[?.!]+$/, '').trim();
@@ -244,7 +243,7 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
     add('On this device', [{ type: 'ask', workflow: 'ask', icon: 'bolt', title: query, subtitle: 'Ask the on-device model directly' }]);
     return { groups };
   }
-  if (isPrivatePrompt(query)) {
+  if (isPrivateSearch(query)) {
     add('On this device', [{ type: 'ask', workflow: 'ask', icon: 'bolt', title: query, subtitle: 'Ask Turbo AI privately' }]);
     return { groups };
   }
@@ -258,7 +257,7 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
   if (saveCommand) {
     const wantsFilter = /filter/i.test(saveCommand[1]);
     const target = cleanCommand(saveCommand[2]) || cleanCommand(history[0]?.query);
-    if (target && !isPrivatePrompt(target)) {
+    if (target && !isPrivateSearch(target)) {
       const label = wantsFilter ? 'Save filter' : 'Save search';
       add(label, [{ type: 'save-search', icon: 'bookmark', title: 'Save ' + (wantsFilter ? 'filter ' : '') + '“' + target + '”', subtitle: 'Saved searches', description: 'Keep this ' + (wantsFilter ? 'filter' : 'search') + ' on this device', query: target, workflow: history[0]?.query === target ? history[0].workflow || 'auto' : 'auto' }]);
     } else {
@@ -277,7 +276,7 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
     else add(filtersOnly ? 'Saved filters' : 'Saved searches', []);
     return { groups, error: rows.length ? '' : wanted ? 'No saved ' + (filtersOnly ? 'filter' : 'search') + ' matches “' + wanted + '”.' : 'No saved ' + (filtersOnly ? 'filters' : 'searches') + ' yet. Type a search, then choose “Save this search”.' };
   }
-  const parsed = parseSearchQuery(term, { spaces, nl: /^search\b/i.test(term) });
+  const parsed = parseSearchQuery(term, { spaces, nl: /^(?:(?:please|(?:can|could|would) you) )?(?:search|find|look for|show)\b/i.test(term) });
   const scoped = parsed.hasFilters ? scopedTabs(term, spaces, parsed) : null;
   if (scoped) return scoped;
   const internal = /^orbit:\/\//.test(term);

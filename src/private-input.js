@@ -95,6 +95,16 @@ export function isPrivatePrompt(value) {
   return hasCredentials(value) || isMemoryInput(text) || Boolean(parseMemoryCommand(text) || parseRecallCommand(text));
 }
 
+// A prompt can be appropriate to keep in the user's chosen conversation
+// without being safe to offer as a query, search history or autocomplete.
+const editingInput = /^(?:(?:please|(?:can|could|would) you)\s+)*(?:rewrite|proofread|rephrase|shorten|polish|translate|format|validate|beautify|debug|refactor|summari[sz]e|extract|sort|deduplicate|analy[sz]e|critique|review|fix|correct|edit|make this|turn this|explain (?:this|my))\b[^:\n]{0,100}[:\n]/i;
+export function isPrivateSearch(value) {
+  if (typeof value !== 'string') return true;
+  const text = value.trim();
+  return modelRequest(text) !== null || isPrivatePrompt(text) || editingInput.test(text)
+    || /[\r\n]|\b[^\s@]+@[^\s@]+\.[^\s@]+|(?:^|\s)(?:\{\s*"[^"]+"\s*:|```)/.test(text);
+}
+
 // Old versions of standalone chat saved some unmarked command/reply pairs.
 // Drop both halves together when restoring, recalling or exporting a thread.
 export function retainedMessages(messages) {
