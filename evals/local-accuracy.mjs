@@ -50,7 +50,8 @@ export const localAccuracy = [
   { id: 'shopping', text: 'Suggest two simple ways to reduce food waste in my kitchen.',
     all: [/leftover|portions?|freeze|fridge|storage|use up/i, /plan|buy|shop|measure|meal/i], avoid: /reusable bag|plastic|straw|paper towel/i, items: 2 },
   { id: 'insulation', text: 'In one sentence, how does a coat keep you warm?',
-    all: [/heat|warmth/i, /insulat|trap|retain|slow|lose|loss|escap/i], avoid: /creat(?:es|ing) heat|produc(?:es|ing) heat|dissipate heat more|increas\w* heat loss/i, sentences: 1 },
+    all: [/heat|warmth|(?:maintain|regulat|preserv)\w* (?:your )?body temperature/i, /insulat|trap|retain|slow|lose|loss|escap/i],
+    avoid: /creat(?:es|ing) heat|produc(?:es|ing) heat|dissipate heat more|increas\w* heat loss/i, sentences: 1 },
 ];
 
 export function scoreLocal(text, prompt) {

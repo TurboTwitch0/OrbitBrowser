@@ -99,6 +99,8 @@ test('local checks reject reversed processes even when the expected keywords occ
   assert.equal(checks('coffee', 'The spoon absorbs heat from the coffee by conduction.'), true);
   assert.equal(checks('conduction', 'A spoon gets warm because of the heat of the tea itself.'), false);
   assert.equal(checks('insulation', 'A coat traps air to dissipate heat more efficiently.'), false);
+  assert.equal(checks('insulation', 'A coat helps maintain body temperature.'), false);
+  assert.equal(checks('insulation', 'A coat keeps you warm by trapping air inside it, which helps maintain body temperature.'), true);
 });
 
 test('guided science prompts do not expand unrelated questions or absorb previous topics', () => {
