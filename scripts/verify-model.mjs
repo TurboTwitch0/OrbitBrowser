@@ -5,14 +5,17 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { preview } from 'vite';
-import { chromium } from 'playwright';
-import { waitForBrowserCheck, waitForOfflineShell } from './browser-checks.mjs';
+import { checkBrowserConfig, waitForBrowserCheck, waitForOfflineShell } from './browser-checks.mjs';
 import { TURBO_AI_MODEL_CACHES } from '../src/turbo-ai-model.js';
 import { TURBO_LITE_MODEL_CACHE, expectedLiteFiles } from '../src/lite-files.js';
 
 const choice = process.argv[2] || 'lite';
 assert.ok(['lite', 'standard'].includes(choice), 'Choose lite or standard.');
 const standard = choice === 'standard';
+const { driver, executablePath } = checkBrowserConfig();
+// Interception and per-request accounting inside dedicated workers are
+// browser-specific. Keep all transfer and repair checks on the default run.
+const checkTransfer = !standard && driver.name() === 'chromium';
 const liteFiles = expectedLiteFiles();
 const weights = liteFiles.find(file => file.url.endsWith('.onnx'));
 const config = liteFiles.find(file => file.url.endsWith('/config.json'));
@@ -29,9 +32,9 @@ let context;
 try {
   server = await preview({ preview: { host: '127.0.0.1', port: 0, strictPort: false }, logLevel: 'error' });
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
-  context = await chromium.launchPersistentContext(profile, {
-    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, proxy, reducedMotion: 'reduce',
-  });
+  context = await driver.launchPersistentContext(profile, { executablePath, proxy, reducedMotion: 'reduce' });
+  console.log('Browser', driver.name(), context.browser().version());
+  if (!standard && !checkTransfer) console.log('Testing normal setup and offline inference. Run Chromium separately for transfer faults and selective repair.');
   const page = context.pages()[0] || await context.newPage();
   const errors = [];
   const hostedPosts = [];
@@ -61,7 +64,7 @@ try {
   // Interrupt one request before any large bytes are sent. All other files
   // and all inference are real. A retry must fetch only the missing file.
   let setupRequests = [];
-  if (!standard) {
+  if (checkTransfer) {
     context.on('request', request => {
       if (liteFiles.some(file => file.url === request.url())) setupRequests.push(request.url());
     });
@@ -75,7 +78,7 @@ try {
     setupRequests = [];
   }
   await loadModel();
-  if (!standard) {
+  if (checkTransfer) {
     assert.deepEqual(setupRequests, [weights.url], 'Only the interrupted file should be fetched');
     await load.click();
     await load.filter({ hasText: 'Load offline model' }).waitFor();
@@ -114,6 +117,7 @@ try {
   console.log(choice, 'downloaded and cached in an isolated profile');
   await context.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded' });
+  assert.equal(await page.evaluate(() => !navigator.onLine && !!navigator.serviceWorker.controller), true);
   await page.getByRole('button', { name: 'Load offline model' }).waitFor();
   await loadModel();
   console.log('Reloaded the app and model offline');
@@ -147,7 +151,9 @@ try {
   assert.match(answer.text, /\S/);
   assert.equal(await page.locator('.turbo-message[aria-busy=true]').count(), 0);
   if (!standard) {
-    const when = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.local-ai.stats.v1')).at(-1).when);
+    const stats = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.local-ai.stats.v1')).at(-1));
+    assert.ok(stats.model === 'lite' && stats.tokens > 0, 'The standalone reply needs a real generation record.');
+    const when = stats.when;
     await page.locator('#turbo-reply-length').selectOption('short');
     await page.locator('#turbo-reply-creativity').selectOption('precise');
     await page.goto(origin + '/orbitbrowser/#orbit-dashboard');
@@ -161,8 +167,11 @@ try {
     const field = page.locator('#orbit-dashboard-query');
     await field.fill('Write one short friendly sentence to a new teammate.');
     await field.press('Enter');
-    await page.waitForFunction(previous => JSON.parse(localStorage.getItem('orbit.local-ai.stats.v1')).at(-1).when > previous &&
-      Boolean(document.querySelector('.orbit-agent-turn[data-turn]')), when, { timeout: 180000 });
+    await page.waitForFunction(previous => {
+      const latest = JSON.parse(localStorage.getItem('orbit.local-ai.stats.v1')).at(-1);
+      return latest.when > previous && latest.model === 'lite' && latest.tokens > 0 &&
+        Boolean(document.querySelector('.orbit-agent-turn[data-turn][data-outcome="complete"]'));
+    }, when, { timeout: 180000 });
     assert.equal(await page.evaluate(() => localStorage.getItem('orbit.recent-searches.v1')?.includes('teammate') || false), false);
     console.log('Verified shared settings and offline dashboard inference.');
     await page.goto(origin + '/#turbo-ai');

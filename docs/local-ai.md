@@ -58,6 +58,30 @@ The model choice uses `orbit.turbo.model.v1`. Length and creativity use `orbit.l
 - `npm run test:model` uses a disposable profile. It interrupts one Lite request, verifies selective resume, introduces a one-byte corruption in the config, checks selective repair, disconnects, reloads, cancels live generation and verifies real replies in both chats. It then removes the model. `npm run test:model -- standard` verifies download, offline reload, inference and removal on a suitable GPU.
 - `npm run test:local-ai` measures eight real offline replies via `/model` in a new profile with Precise decoding. It checks for fresh model statistics and the corresponding saved assistant text. `npm run test:local-ai -- gpu` writes a separate Standard report. The heuristic checks assess topic, format, size and looping. Read the answers before drawing conclusions about factual accuracy.
 
+### Offline Lite checks on other engines
+
+After [installing the browser engines](mobile/README.md#cross-browser-checks), build once. Each command uses a fresh profile and downloads about 140 MB of pinned model files. Run the commands separately so that generation and cancellation timings are easier to interpret.
+
+```sh
+npm run build
+ORBIT_TEST_BROWSER=firefox node scripts/verify-model.mjs
+ORBIT_TEST_BROWSER=webkit node scripts/verify-model.mjs
+```
+
+The test disconnects the browser, confirms a service worker controls the reloaded page and stops an active reply. It checks prompt restoration and requires fresh token counts for both the standalone chat and the dashboard. After removing the model it checks that the offline shell is still present and that neither chat posted to the hosted API. The default Chromium run also intercepts dedicated worker requests to test selective repair and resume.
+
+On WebKit 27.2 a status check could read the entire 137,147,981-byte Lite weight file. Disconnecting started overlapping checks and leaving the page with a pending cache read reported “Context is stopped”. Terminating the worker alone reproduced the same failure. Both chats now share one pending inspection. Connectivity changes update the interface without reading weights again. Loading still checks the files and the worker verifies their hashes. Transfers, repairs and changes from another Orbit window request updated file information.
+
+On 26 December 2026 the production build of `e051005` passed fresh Lite installations with Playwright 1.65.2 on Linux. The cancellation column measures the time from requesting a stop during a real reply until the composer held the original prompt with no busy reply. Each number is one observation under concurrent load.
+
+| Engine | Standalone and dashboard offline | Cancellation | Model removal |
+| --- | --- | ---: | --- |
+| Chromium 159.0.8154.6 | Passed | 278 ms | Passed |
+| Firefox 159.0 | Passed | 144 ms | Passed |
+| WebKit 27.2 | Passed | 584 ms | Passed |
+
+A second WebKit run opened a copy of a profile from the earlier build. After updating the app it loaded the existing five model files, generated in both chats and removed the model with zero external transfers. Separate Standard checks found no adapter in Chromium and no WebGPU API in either of the other engines. All three retained the typed prompt when selecting Lite. None requested Standard weights.
+
 ## Measured offline replies
 
 On December 26, 2026 the same eight prompts were run in isolated Chromium 159 profiles. The [recovered build](../evals/local-ai-before.json) at `259ea13` returned the instruction “1–3 short sentences” repeatedly at Precise decoding and scored 0/8. Removing unrelated history, simplifying instructions and fixing list handling raised this to 7/8. A polite rewrite still came back as a general offer to help. With two small editing examples the [updated run](../evals/local-ai.json) scored 8/8. Each reply has a generation record. On the release build, the cold download and initialization took 31.385 seconds. First tokens took 448–1,264 ms with post-first-token throughput of 10.8–19.3 tokens per second. In a separate run, stopping a live Lite response restored the draft in 211 ms. Timing depends on the device and network.

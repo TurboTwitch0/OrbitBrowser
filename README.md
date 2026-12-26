@@ -182,7 +182,9 @@ The browser suite starts an isolated local Vite server and uses deterministic we
 
 **npm run test:updates** runs a local server that changes releases during an isolated browser session. It checks interrupted installs, damaged responses, metadata recovery, rolling updates, offline startup, cache migration, unchanged runtime reuse and stalled navigation. No weights are downloaded.
 
-**npm run test:model** is optional. It downloads Lite into a temporary profile and verifies interrupted download recovery, selective repair, runtime repair, offline generation, cleanup and model removal. Use **npm run test:model -- standard** on a machine with working WebGPU to check Standard. The test verifies that a reply finishes. It does not grade the quality of the text.
+**npm run test:model** is optional. In a temporary Chromium profile it verifies interrupted download recovery, selective repair, runtime repair, offline generation, cancellation and removal. For Lite it requires fresh generation records from both chats. Use **npm run test:model -- standard** on a machine with working WebGPU to check Standard. This checks whether generation completes. Review the answer separately for quality.
+
+For layout, offline, update and model checks, set `ORBIT_TEST_BROWSER=firefox` or `ORBIT_TEST_BROWSER=webkit` after installing the matching Playwright browser. See [cross-browser checks](docs/mobile/README.md#cross-browser-checks) for setup. Each optional model run downloads a new copy. The Firefox and WebKit model checks cover regular setup and the offline flow. Chromium also intercepts individual requests from the download worker to test transfer failures and repairs.
 
 **npm run test:local-ai** is optional. It runs eight fixed prompts in disconnected Chromium, checks each saved reply against fresh model statistics, scores topic, length, format and repetition, and writes `evals/local-ai.json`. Use **npm run test:local-ai -- gpu** for Standard on a machine with hardware WebGPU. A model is not reported as working until this check produces real replies.
 

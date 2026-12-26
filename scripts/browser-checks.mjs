@@ -1,14 +1,19 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, firefox, webkit } from 'playwright';
 
-// The offline, update and layout suites can also run on Gecko and WebKit.
+// The offline, update, layout and model suites can also run on Gecko and WebKit.
 // CDP-specific quota and profiling tests continue to require Chromium.
-export async function launchCheckBrowser() {
+export function checkBrowserConfig() {
   const name = process.env.ORBIT_TEST_BROWSER || 'chromium';
   const driver = [chromium, firefox, webkit].find(engine => engine.name() === name);
   if (!driver) throw new Error('Choose chromium, firefox or webkit for ORBIT_TEST_BROWSER.');
-  const browser = await driver.launch({ executablePath: process.env[name.toUpperCase() + '_EXECUTABLE_PATH'] || undefined });
-  console.log('Browser', name, browser.version());
+  return { driver, executablePath: process.env[name.toUpperCase() + '_EXECUTABLE_PATH'] || undefined };
+}
+
+export async function launchCheckBrowser() {
+  const { driver, executablePath } = checkBrowserConfig();
+  const browser = await driver.launch({ executablePath });
+  console.log('Browser', driver.name(), browser.version());
   return browser;
 }
 
