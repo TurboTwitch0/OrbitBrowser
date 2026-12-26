@@ -6,6 +6,7 @@ import {
   storagePlan, storageMessage, standardBlockReason, recommendModel,
 } from './local-ai.js';
 import { detectDevice } from './graphics.js';
+import { SHELL_UPDATED } from './offline-shell.js';
 import { createTurboLite, getTurboLiteOfflineStatus, removeTurboLiteModel, repairTurboLiteModel } from './turbo-lite.js';
 import { createTurboAI, getTurboOfflineStatus, removeTurboAiModel, repairTurboAiModel, TurboAIError } from './turbo-ai.js';
 
@@ -365,6 +366,9 @@ export function createLocalModel({ models = engines, detect = detectDevice, esti
     const connectivityChanged = () => update({ online: isOnline() });
     events?.addEventListener('online', connectivityChanged, options);
     events?.addEventListener('offline', connectivityChanged, options);
+    events?.addEventListener(SHELL_UPDATED, () => {
+      if (!state.offline || (state.offline.modelCached && !state.offline.ready)) void refresh({ changed: true });
+    }, options);
     globalThis.document?.addEventListener('visibilitychange', scheduleUnload, options);
     if (events?.BroadcastChannel) {
       channel = new events.BroadcastChannel('orbit.model.state');

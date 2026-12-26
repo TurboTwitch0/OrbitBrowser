@@ -1,4 +1,4 @@
-import { offlineRequest, offlineSupported } from './offline-shell.js';
+import { matchesPage, offlineRequest, offlineSupported } from './offline-shell.js';
 import { runtimeStatus } from './runtime-cache.js';
 export { registerTurboOffline } from './offline-shell.js';
 import { hasAnyTurboModelFiles, inspectTurboModelCache, repairTurboModelCache, TURBO_AI_MODEL_CACHES } from './turbo-ai-model.js';
@@ -44,7 +44,7 @@ export async function getTurboOfflineStatus(device) {
   try {
     await preparingOfflineWorker;
     const metadata = await (await caches.match('/.orbit-shell-current', { cacheName: SHELL_META }))?.json();
-    if (!metadata?.version || !Array.isArray(metadata.assets)) return status;
+    if (!matchesPage(metadata)) return status;
     const cacheName = SHELL_FILES + metadata.version;
     const [registration, shellExists, runtime] = await Promise.all([
       navigator.serviceWorker.getRegistration('/'),

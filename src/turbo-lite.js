@@ -1,5 +1,6 @@
 import { requestPersistence, removeModelCaches, TurboAIError } from './turbo-ai.js';
 import { runtimeStatus } from './runtime-cache.js';
+import { matchesPage } from './offline-shell.js';
 import { LOCAL_MODELS, createMeter, downloadState, generationOptions, normalizeProgress, supportsCpuRuntime } from './local-ai.js';
 
 import { inspectCpuDownload, inspectModelFiles, repairModelFiles } from './model-cache.js';
@@ -58,7 +59,7 @@ export async function getTurboLiteOfflineStatus(kind = 'lite') {
   if (!status.supported) return status;
   try {
     const metadata = await (await caches.match('/.orbit-shell-current', { cacheName: shellMeta }))?.json();
-    if (!metadata?.version || !Array.isArray(metadata.assets)) return status;
+    if (!matchesPage(metadata)) return status;
     const names = await caches.keys();
     const registration = await navigator.serviceWorker.getRegistration('/');
     const hasAllFiles = async (name, paths) => {
