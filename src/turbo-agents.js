@@ -89,3 +89,11 @@ export function agentSystemPrompt(agent) {
   if (!instruction) return null;
   return `${responseGuidance} ${instruction}`;
 }
+
+// The runtime already supplies the on-device safety and honesty instructions.
+// Keep each specialization before the model's small input cut-off.
+export function localAgentInstruction(id) {
+  if (!id || id === 'general' || id === 'browser') return '';
+  const agent = id === 'stocks' ? 'business' : id;
+  return (Object.hasOwn(AGENTS, agent) && AGENTS[agent].instruction) || agentSystemById(agent)?.instruction || '';
+}

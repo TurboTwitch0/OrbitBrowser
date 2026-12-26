@@ -509,7 +509,7 @@ async function runWorkflowCore(question, {
   if (browse === 'off' || !route.address && (workflow === 'ask' && localReady || privateMaterial.test(question))) {
     onStep('Answering on this device');
     const answer = await answerLocal(question, { signal, agent: route.agent });
-    return { ...localResult(answer), label: name, private: true };
+    return { ...localResult(answer), label: name, private: true, onDevice: true };
   }
   const fact = workflow !== 'study' && !route.address && !route.addressBlocked && factTopic(question);
   if (fact) {

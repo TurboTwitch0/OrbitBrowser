@@ -1,179 +1,56 @@
 # On-device AI in Orbit
 
-Orbit can answer questions without a network. This page explains what each
-model needs, what Orbit checks before it downloads, and what was measured.
+Orbit uses one local model session for the dashboard and standalone Turbo AI chat. Open **Model settings** in the dashboard with **Browse Web** set to **Off**, or use the on-device controls in the standalone chat.
 
-## Models
-
-| Choice | Model | Size | Runtime | Licence |
-| --- | --- | --- | --- | --- |
-| Lite | SmolLM2 135M Instruct | 162 MB | WebAssembly, CPU | Apache-2.0 |
-| Standard | Qwen2.5 0.5B Instruct | 280 MB | WebGPU, graphics card | Apache-2.0 |
-| Search by meaning | all-MiniLM-L6-v2 | 25 MB | WebAssembly, CPU | Apache-2.0 |
-
-Orbit downloads a model only when the user asks for it. It asks the browser to
-keep the files with `navigator.storage.persist()`, so a full disk cannot quietly
-remove them.
-
-## Device check
-
-`classifyDevice()` in `src/local-ai.js` turns browser facts into one report:
-
-- WebGPU is present or absent.
-- The adapter is hardware or software (fallback).
-- The adapter supports `shader-f16`, which picks the 16-bit model files.
-- Device memory (`navigator.deviceMemory`) and processor cores.
-- Data saver (`navigator.connection.saveData`).
-
-Rules:
-
-- No WebGPU: Standard is refused. Lite stays available.
-- Software WebGPU: Standard is refused. The reason is shown. Lite stays available.
-- Less than 4 GB of reported memory: Standard is refused.
-- Hardware WebGPU without `shader-f16`: Standard runs with the 32-bit files and
-  a warning that it is slower.
-- Lite needs a browser with WebAssembly and background workers. Two or more
-  cores are recommended.
-
-The model menu disables Standard when the device cannot run it. The model row
-always says why, and names Lite.
-
-## Storage
-
-Each choice needs its download size plus working room:
-
-- Lite: 162 MB + 120 MB.
-- Standard: 280 MB + 320 MB.
-
-`storagePlan()` compares that total with `navigator.storage.estimate()`. When the
-browser reports a quota and the free space is too small, the download button is
-disabled and the row says how much is free. When the quota is hidden (some
-private windows), Orbit does not block the download.
-
-## Downloads
-
-- Progress is one fraction from 0 to 1 for every runtime. The bar never moves
-  backwards.
-- Lite counts all five model files, not just the weights, so a resumed download
-  that only needs a tokenizer still moves the bar.
-- A cancelled or failed download leaves complete files in the browser cache.
-  The next load reuses them. The button says **Resume download**.
-- The model row counts present files and reads each JSON file. A file with zero
-  bytes or broken JSON is reported as damage, and the button says
-  **Repair download**. Repair deletes only the damaged files, then the normal
-  loader fetches them again.
-- **Remove download** deletes every file for the selected model and leaves chats,
-  notes and the shared app files alone.
-
-## Speed and streaming
-
-Every reply is measured in the worker:
-
-- time to the first word,
-- generated tokens,
-- tokens each second.
-
-The last record for each model is kept in `orbit.local-ai.stats.v1` (no prompt
-text) and shown under the model menu. A saved answer is never claimed as faster
-than the measurement.
-
-Streaming sends each chunk to the page as it arrives. The page appends text and
-scrolls only when the reader is already at the end.
-
-## Cancellation
-
-- Standard: the main thread asks the worker to interrupt. If no word has
-  arrived yet, the worker is stopped at once. If words are flowing, it gets
-  three seconds, then the worker is terminated.
-- Lite: the ONNX runtime keeps its worker busy between tokens, so a cancel
-  message can wait for the whole reply. Orbit stops the worker at once instead.
-  Memory is freed and the saved files stay, so the next load takes about two
-  seconds from the cache.
-- A cancelled reply is not saved and the prompt goes back into the composer.
-- Measured here: cancel returned in about 1.2 s on a Lite reply in progress,
-  with the prompt restored and no partial answer in the chat.
-
-## Memory
-
-- A local model lives in its own worker. `unload()` terminates the worker and
-  releases graphics and processor memory.
-- The toolbar button **Unload model** does this at any time. The downloaded
-  files stay.
-- A loaded model is unloaded after ten minutes with the tab hidden, so the
-  browser gets its memory back.
-- Standard unloads any earlier engine before a new download, so two models
-  never share graphics memory.
-
-## Reply length and creativity
-
-Two simple choices: **Short / Balanced / Long** and **Precise / Balanced /
-Creative**. They map to exact `max_tokens`, `temperature` and `top_p` values in
-`generationOptions()`. Lite uses greedy decoding for **Precise** and adds
-sampling otherwise. The choice is stored in `orbit.local-ai.settings.v1` and
-applies to the next reply, not to saved text.
-
-## Switching models
-
-Changing the model keeps the prompt. When a local reply is running, the reply
-stops, the typed text goes back into the composer, and the new model is set up.
-A hosted reply is never stopped by a model change.
-
-## Offline conversation and workspace
-
-Chats, drafts, notes, highlights, study progress and memory are local. With the
-Lite or Standard model saved, these flows work with the network off:
-
-- chat with the current agent,
-- questions about saved notes, boards, highlights and study goals,
-- semantic search over saved notes (25 MB MiniLM model),
-- Memory commands and Recall answers, which never use a model at all.
-
-## Software WebGPU
-
-**Finding:** a software adapter passes the WebGPU check and WebLLM starts to
-load. It then spends minutes compiling shaders and generating the first token.
-The old client timeout was 120 seconds and ended the request with no words. It
-looked like a stall, and the files were already downloaded.
-
-**Fix:** Orbit now reads `adapter.info.isFallbackAdapter` in the page and in the
-worker. It refuses Standard before the download, says why, and offers Lite. If a
-software adapter somehow reaches generation, the first-token timeout is now 180
-seconds, the quiet-stream timeout is 90 seconds, and a long reply is not cut off
-by a fixed total limit.
-
-The same rule protects a real card that is very slow: after the first word,
-Orbit waits for the next word, not for the whole reply.
-
-## Models that were evaluated but not added
-
-| Model | Licence | Size | Why it is not in the picker |
+| Choice | Weights and supporting files | Runtime | Approximate free space for a new installation |
 | --- | --- | --- | --- |
-| SmolLM2-360M-Instruct | Apache-2.0 | about 390 MB | Slower than Lite for a small quality gain. It would add a third download with no clear user. |
-| Qwen2.5-1.5B-Instruct (WebLLM) | Apache-2.0 | about 1.1 GB | Needs a hardware adapter with `shader-f16` and about 2 GB free memory. Stalls on software WebGPU, like Standard. Worth adding only for strong desktops, after a real inference test. |
+| Lite | SmolLM2 135M Instruct, q8, Apache 2.0 | WebAssembly on the CPU | 162 MB download plus 120 MB headroom |
+| Standard | Qwen2.5 0.5B Instruct, q4, Apache 2.0 | WebLLM on hardware WebGPU | 297 MB download plus 320 MB headroom |
+| Semantic search | all-MiniLM-L6-v2, q8, Apache 2.0 | Separate WebAssembly encoder | About 25 MB plus the shared runtime |
 
-No model is reported as working until a real reply is generated on the target
-device. `npm run test:local-ai` runs a scored check in a real browser and writes
-`evals/local-ai.json`. A synthetic download or a seeded cache does not count.
+Sizes are decimal MB, rounded up and including the chat worker or runtime. The device's actual quota and eviction rules vary. Estimates subtract verified saved bytes on a partial installation. A complete saved model can reload without reserving another full copy. If the browser hides its storage estimate, Orbit handles a failed write when it happens.
 
-## WHAT WAS VERIFIED HERE
+## Loading and recovery
 
-- Unit tests: `npm test` covers the device matrix, storage plan, progress
-  shapes, resume fractions, cache damage, settings, the meter, failure advice,
-  idle unload and the Standard file list.
-- Real inference: Lite (SmolLM2 135M) loaded in a Chromium preview and answered
-  a chat prompt. Measured result: 49 tokens, first word in 1.57 s, 16.8 tokens
-  each second. The reply was short but off topic, which fits a 135M model.
-- Corruption: a zero-byte `config.json` in the Lite cache showed
-  "Saved model files are damaged" and a **Repair download** button. Repair
-  loaded the model again in about five seconds.
-- Cancel: a Lite reply in progress stopped in about 1.2 s. The prompt returned
-  and no partial answer was saved.
-- Settings and switching: Short/Precise was stored and survived a model switch.
-  A typed prompt stayed in the composer while the model changed.
-- Standard did **not** work in this preview browser, and this is a real limit:
-  the adapter reports Apple Metal 3 with `shader-f16`, yet the load failed. Two
-  separate causes were seen. First, `Cache.add()` failed on a 68 MB weight file
-  even though the same file downloaded with `fetch`. Second, with the IndexedDB
-  backend the weights loaded, then WebGPU rejected the compute pipeline
-  (`index_kernel`). Standard is therefore **not** verified. The app now names a
-  cache write failure and a shader failure, and points to Lite.
+- **Choose for me** checks hardware, local files and free space without fetching weights. Lite is the initial default. A usable saved model takes priority. Switching keeps the composer draft and releases the old worker.
+- Only a deliberate load, resume or repair may fetch weights. A new question can start an already installed offline model from verified local files. Unloading explicitly keeps it off until the next load.
+- **Cancel download** releases the worker. Completed files remain in the browser. **Resume download** reuses whole verified files. A partially received file starts again.
+- **Repair download** checks digests and replaces damaged files. **Remove download** requires confirmation and checks the result across all caches for the selected model. It preserves chats, notes, the offline app and the runtime shared with semantic search.
+- The offline label requires the installed service worker, current application assets, the selected runtime and model files. A browser can evict any of these. Reconnect to finish the installation when needed.
+- Model files stay in the current site and browser profile. Orbit cannot share browser storage across different hostnames. The public model hosts receive asset requests. Local prompts, downloaded page contents and generated tokens are never part of those requests.
+
+## Checks before Standard downloads
+
+The picker distinguishes missing WebGPU, an inaccessible adapter, a software adapter, insufficient reported system memory (below 4 GB) and insufficient adapter limits. Browser-reported memory is approximate. The browser may withhold it. A GPU without 16-bit shaders can use the 32-bit variant.
+
+The worker asks for the matching GPU variant again and compiles a small compute pipeline before fetching weights. It checks WebLLM 0.2.86's fallback limits of 256 MiB per buffer, 128 MiB per storage binding, 32 KiB workgroup storage, 10 storage buffers per stage and 256 invocations per workgroup. The probe device is destroyed. A real model can still fail during shader compilation, allocation or inference. Every such failure offers Lite. The current cloud Chromium has no usable hardware GPU adapter. **Standard inference is unverified here.**
+
+## Files and integrity
+
+The pinned revisions live in `src/lite-files.js` and `src/turbo-ai-model.js`. `src/model-pins.js` contains decoded byte lengths and SHA-256 values from the corresponding Hugging Face LFS objects and pinned JSON and WASM artifacts. A revision change requires refreshing both the URL and its manifest. The largest Standard shard is 68,067,328 bytes. A WebLLM Cache.add failure alone cannot distinguish interrupted transport from a failed cache write.
+
+`src/model-cache.js` fills WebLLM's exact revision URLs and cache names with a verified response before WebLLM starts. Lite uses a verified custom cache in local-only mode. Neither worker trusts the file name alone. The picker checks file sizes and small configuration digests. The inference worker checks every digest before use. Files with the wrong length, unexpected content, or HTTP partial responses are rejected. Web Locks coordinate cache changes across Orbit tabs where available.
+
+## Replies and privacy
+
+`src/local-model.js` owns model state, settings, errors, storage checks, progress, cancellation and speed records. `src/local-prompt.js` selects relevant, completed exchanges. An unrelated question does not receive an inventory of the workspace. File and workspace text is quoted as untrusted data. Preferences enter prompts only when memory is enabled. Local results from the dashboard remain session-only. Standalone chats use the existing on-device history with private material filtered out.
+
+Lite uses deterministic decoding for constrained and factual requests on Balanced. Creative enables sampling and Precise uses greedy decoding. Explicit format limits take precedence over default answer length. Length is an upper bound, with Lite capped at 512 generated tokens. Small models can still be inaccurate or miss the requested format. Check important answers against trustworthy sources.
+
+Standard allows up to 180 seconds for its first text and 90 seconds of silence between later chunks. Lite is terminated immediately on cancellation because its CPU inference loop can delay delivery of a stop message. Standard terminates immediately before first text and gives an active stream up to three seconds for a clean stop. Failed or truncated turns do not enter subsequent model context. Idle hidden sessions release their model after ten minutes.
+
+The model choice uses `orbit.turbo.model.v1`. Length and creativity use `orbit.local-ai.settings.v1`. The latest speed record for each model uses `orbit.local-ai.stats.v1` and contains timings and token counts only. The displayed speed is approximate. Lite measures generated tokens at the token callback. Standard uses the usage record when the runtime supplies one and otherwise estimates from output length.
+
+## Reproducing the checks
+
+- `npm test` covers cache integrity, recovery, quota, feature checks, driver errors, watchdog boundaries and prompt selection. GPU fixtures exercise failure handling.
+- `npm run test:offline` checks the installed shell, both chat surfaces, Reader, OCR, storage quota and failed model removal without downloading weights.
+- `npm run test:semantic` downloads the optional encoder, disconnects Chromium and tests dashboard matching, both search fields, highlighting and removal.
+- `npm run test:model` uses a disposable profile. It interrupts one Lite request, verifies selective resume, introduces a one-byte corruption in the config, checks selective repair, disconnects, reloads, cancels live generation and verifies real replies in both chats. It then removes the model. `npm run test:model -- standard` verifies download, offline reload, inference and removal on a suitable GPU.
+- `npm run test:local-ai` measures eight real offline replies in a new profile with Precise decoding. It checks for fresh model statistics and the corresponding saved assistant text. `npm run test:local-ai -- gpu` writes a separate Standard report. The heuristic checks assess topic, format, size and looping. Read the answers before drawing conclusions about factual accuracy.
+
+## Measured offline replies
+
+On December 26, 2026 the same eight prompts were run in isolated Chromium 159 profiles. The [recovered build](../evals/local-ai-before.json) at `259ea13` returned the instruction “1–3 short sentences” repeatedly at Precise decoding and scored 0/8. The [updated run](../evals/local-ai.json) scored 7/8 after trimming unrelated history, shortening the task instructions, and keeping numbered items intact. All eight replies in each run have a generation record. In the updated run cold download and initialization took 28.75 seconds, first tokens took 514–929 ms and post-first-token throughput ranged from 14.1 to 19.8 tokens per second on this host.
+
+These scores test the presence of requested content and format. They overstate factual accuracy. The water-saving advice was awkward, the evaporation explanation was imprecise, and the editing request received a generic acknowledgment. The recovered prompt and UI were both different. This is a comparison of the complete chat systems on eight English prompts, with no conclusion about general model performance.

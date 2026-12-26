@@ -17,7 +17,7 @@ export const LOCAL_MODELS = {
   },
   gpu: {
     key: 'gpu', name: 'Qwen2.5 0.5B Instruct', parameters: '0.5B',
-    license: 'Apache-2.0', runtime: 'WebGPU (WebLLM)', downloadMB: 280, workMB: 320,
+    license: 'Apache-2.0', runtime: 'WebGPU (WebLLM)', downloadMB: 297, workMB: 320,
     speed: 'Needs a hardware graphics card through WebGPU.',
   },
 };
@@ -94,42 +94,52 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
  */
 export function classifyDevice({
   webgpu = false, fallbackAdapter = false, shaderF16 = false,
-  cores = 0, memoryGB = 0, saveData = false,
+  cores = 0, memoryGB = 0, saveData = false, adapterAvailable = true, missingLimit,
+  compute = true, pipeline = true, workers = true, wasm = true,
 } = {}) {
   const warnings = [];
   const hasWebgpu = webgpu === true;
   const software = hasWebgpu && fallbackAdapter === true;
-  const graphics = !hasWebgpu ? 'none' : software ? 'software' : 'hardware';
+  const graphics = !hasWebgpu ? 'none' : !adapterAvailable ? 'unavailable' : software ? 'software' : 'hardware';
   const knownMemory = Number.isFinite(memoryGB) && memoryGB > 0;
   const knownCores = Number.isFinite(cores) && cores > 0;
 
   if (graphics === 'none') warnings.push('This browser has no WebGPU.');
+  if (graphics === 'unavailable') warnings.push('WebGPU could not find a graphics adapter.');
   if (software) warnings.push('This device uses software WebGPU, which is very slow and can stall Standard replies.');
   if (graphics === 'hardware' && !shaderF16) warnings.push('This graphics card cannot use the faster 16-bit model files.');
   if (knownMemory && memoryGB < 4) warnings.push('This device reports little memory.');
   if (saveData) warnings.push('Data saver is on, so a large download is not recommended.');
 
-  const liteReason = !knownCores || cores >= 2 ? '' : 'This device reports fewer than two processor cores.';
-  const standardReason = graphics === 'none' ? 'WebGPU is not available in this browser. Lite runs on the processor instead.'
-    : software ? 'Software WebGPU is too slow for Standard. Lite runs on the processor instead.'
-      : knownMemory && memoryGB < 4 ? 'Standard needs about 4 GB of device memory. Lite is the safer choice.'
-        : '';
-
-  const tier = graphics === 'hardware' && shaderF16 && (!knownCores || cores >= 8) && (!knownMemory || memoryGB >= 8)
-    ? 'strong' : graphics === 'hardware' ? 'capable' : graphics === 'software' ? 'weak' : 'unsupported';
+  const liteReason = !workers || !wasm ? 'Lite needs WebAssembly and background workers in this browser.' : '';
+  const blockers = [
+    [!hasWebgpu, 'webgpu', 'WebGPU is not available in this browser. Lite runs on the processor instead.'],
+    [!adapterAvailable, 'adapter', 'WebGPU could not access a graphics adapter. Check hardware acceleration or choose Lite.'],
+    [software, 'software', 'Software WebGPU is too slow for Standard. Lite runs on the processor instead.'],
+    [!workers || !wasm, 'worker', 'Standard needs WebAssembly and background workers in this browser.'],
+    [knownMemory && memoryGB < 4, 'memory', 'Standard needs about 4 GB of device memory. Lite is the safer choice.'],
+    [!compute || missingLimit, 'features', 'This GPU lacks the compute features or limits required by Standard. Choose Lite.'],
+    [!pipeline, 'pipeline', 'WebGPU rejected a compute pipeline. Update the graphics driver or choose Lite.'],
+  ];
+  const [, code = '', standardReason = ''] = blockers.find(([blocked]) => blocked) ?? [];
+  if (knownCores && cores < 2) warnings.push('Lite may be slow on a single processor core.');
+  const tier = standardReason ? software ? 'weak' : 'unsupported'
+    : shaderF16 && (!knownCores || cores >= 8) && (!knownMemory || memoryGB >= 8) ? 'strong' : 'capable';
 
   return {
     graphics, tier, shaderF16: shaderF16 === true, fallbackAdapter: software,
     lite: { ok: !liteReason, reason: liteReason },
-    standard: { ok: !standardReason, reason: standardReason },
+    standard: { ok: !standardReason, reason: standardReason, code, missingLimit },
     recommendation: standardReason ? 'lite' : 'gpu',
     warnings,
   };
 }
 
 /** Free space is quota minus used bytes. Required space is download plus work room. */
-export function storagePlan(model, { quotaBytes = 0, usageBytes = 0 } = {}) {
-  const requiredBytes = Math.round(((model?.downloadMB ?? 0) + (model?.workMB ?? 0)) * 1e6);
+export function storagePlan(model, { quotaBytes = 0, usageBytes = 0, savedBytes = 0, cached = false } = {}) {
+  const size = (model?.downloadMB ?? 0) * 1e6;
+  const saved = Number.isFinite(savedBytes) ? clamp(savedBytes, 0, size) : 0;
+  const requiredBytes = cached ? 0 : Math.ceil(size - saved + (model?.workMB ?? 0) * 1e6);
   const quota = Number.isFinite(quotaBytes) && quotaBytes > 0 ? quotaBytes : 0;
   const used = Number.isFinite(usageBytes) && usageBytes > 0 ? usageBytes : 0;
   const freeBytes = Math.max(0, quota - used);
@@ -144,16 +154,16 @@ export const megabytes = bytes => Math.round((Number.isFinite(bytes) ? bytes : 0
 /** One sentence for the model row: what it needs and what is free. */
 export function storageMessage(model, plan, { cached = false } = {}) {
   const needs = megabytes(plan.requiredBytes);
-  if (cached) return `Saved on this device · about ${needs} MB of space needed.`;
+  if (cached) return 'Saved on this device.' + (plan.quotaKnown ? ' ' + megabytes(plan.freeBytes) + ' MB is free.' : '');
   if (!plan.quotaKnown) return `Needs about ${needs} MB of free space on this device.`;
-  if (!plan.ok) return `Needs about ${needs} MB. Only ${megabytes(plan.freeBytes)} MB is free. Free some space, or use Lite.`;
+  if (!plan.ok) return `Needs about ${needs} MB. Only ${megabytes(plan.freeBytes)} MB is free. Free some space${model?.key === 'gpu' ? ', or use Lite' : ''}.`;
   return `Needs about ${needs} MB. ${megabytes(plan.freeBytes)} MB is free.`;
 }
 
 /** Pick the model that fits this device. Cached files always win. */
 export function recommendModel(report, { liteCached = false, standardCached = false } = {}) {
   if (standardCached && report?.standard?.ok) return { id: 'gpu', why: 'The Standard model is already saved on this device.' };
-  if (liteCached && !report?.standard?.ok) return { id: 'lite', why: 'Lite is already saved and runs on this device.' };
+  if (liteCached && report?.lite?.ok !== false) return { id: 'lite', why: 'Lite is already saved and runs on this device.' };
   if (report?.standard?.ok) return { id: 'gpu', why: 'This device has hardware WebGPU.' };
   return { id: 'lite', why: 'Lite runs on the processor and works on this device.' };
 }
@@ -203,7 +213,7 @@ export function cacheHealth({ required = [], entries = [] } = {}) {
       damaged.push(file.url);
       continue;
     }
-    if (file.json === true && entry.validJson === false) damaged.push(file.url);
+    if ((file.bytes && file.bytes !== bytes) || (file.json === true && entry.validJson === false)) damaged.push(file.url);
   }
   return {
     missing, damaged,
@@ -286,8 +296,8 @@ export function speedLabel(row) {
   const speed = row.tokensPerSecond >= 10
     ? Math.round(row.tokensPerSecond)
     : String(Math.round(row.tokensPerSecond * 10) / 10);
-  const start = row.firstTokenMs !== null && row.firstTokenMs >= 1000
-    ? ` · first word in ${(row.firstTokenMs / 1000).toFixed(1)} s` : '';
+  const start = Number.isFinite(row.firstTokenMs)
+    ? ' · first token in ' + (row.firstTokenMs < 1000 ? row.firstTokenMs + ' ms' : (row.firstTokenMs / 1000).toFixed(1) + ' s') : '';
   return `Last reply: about ${speed} tokens each second${start}.`;
 }
 
@@ -299,8 +309,6 @@ export function speedLabel(row) {
 export function standardBlockReason(report) {
   // Before the device check finishes, say nothing. The worker checks again.
   if (!report) return '';
-  if (report.graphics === 'none') return 'WebGPU is not available in this browser.';
-  if (report.graphics === 'software') return 'This device only has software WebGPU. Standard stalls on it.';
   if (report.standard?.ok === false) return report.standard.reason;
   return '';
 }
@@ -334,9 +342,9 @@ export function shouldAutoUnload({ idleMs, hidden = false, thresholdMs = 10 * 60
 }
 
 /** Read settings from storage. Never throws. */
-export function readLocalSettings(storage = globalThis.localStorage) {
+export function readLocalSettings(storage) {
   try {
-    const raw = JSON.parse(storage?.getItem(LOCAL_AI_SETTINGS_KEY) ?? 'null');
+    const raw = JSON.parse((storage ?? globalThis.localStorage)?.getItem(LOCAL_AI_SETTINGS_KEY) ?? 'null');
     return normalizeSettings(raw);
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -344,26 +352,26 @@ export function readLocalSettings(storage = globalThis.localStorage) {
 }
 
 /** Write settings and report success, so a blocked storage write is visible. */
-export function writeLocalSettings(settings, storage = globalThis.localStorage) {
+export function writeLocalSettings(settings, storage) {
   try {
-    storage?.setItem(LOCAL_AI_SETTINGS_KEY, JSON.stringify(normalizeSettings(settings)));
+    (storage ?? globalThis.localStorage).setItem(LOCAL_AI_SETTINGS_KEY, JSON.stringify(normalizeSettings(settings)));
     return true;
   } catch {
     return false;
   }
 }
 
-export function readStats(storage = globalThis.localStorage) {
+export function readStats(storage) {
   try {
-    return sanitizeStats(JSON.parse(storage?.getItem(LOCAL_AI_STATS_KEY) ?? '[]'));
+    return sanitizeStats(JSON.parse((storage ?? globalThis.localStorage)?.getItem(LOCAL_AI_STATS_KEY) ?? '[]'));
   } catch {
     return [];
   }
 }
 
-export function writeStats(rows, storage = globalThis.localStorage) {
+export function writeStats(rows, storage) {
   try {
-    storage?.setItem(LOCAL_AI_STATS_KEY, JSON.stringify(sanitizeStats(rows)));
+    (storage ?? globalThis.localStorage).setItem(LOCAL_AI_STATS_KEY, JSON.stringify(sanitizeStats(rows)));
     return true;
   } catch {
     return false;

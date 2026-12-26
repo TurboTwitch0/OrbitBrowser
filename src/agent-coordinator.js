@@ -277,6 +277,15 @@ export async function runCoordinator(steps, {
     signal?.throwIfAborted?.();
     if (!result || typeof result !== 'object') result = { kind: 'unavailable', label: step.label, text: 'This step did not return an answer.', sources: [] };
 
+    // A generated comparison of two sources just collected by this public
+    // plan inherits their scope. A user-supplied follow-up, a workspace lookup
+    // or a private step must still keep the entire plan out of history.
+    if (step.kind === 'compare' && step.vague && asked === 'Compare those two' &&
+        result.publicEvidence && !pageScope && browse === 'auto' && collected.length >= 2 &&
+        result.sources?.every(source => collected.some(row => row.url === source.url)) &&
+        results.every(entry => !entry.result.private)) {
+      result = { ...result, private: false };
+    }
     for (const source of result.sources || []) {
       if (source?.url && !collected.some(item => item.url === source.url)) collected.push(source);
     }

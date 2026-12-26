@@ -76,7 +76,7 @@ test('unknown quota does not block a download', () => {
   const plan = storagePlan(LOCAL_MODELS.gpu, {});
   assert.equal(plan.ok, true);
   assert.equal(plan.quotaKnown, false);
-  assert.match(storageMessage(LOCAL_MODELS.gpu, plan), /Needs about 600 MB/);
+  assert.match(storageMessage(LOCAL_MODELS.gpu, plan), /Needs about 617 MB/);
 });
 
 test('a cached Standard model is recommended again', () => {

@@ -207,7 +207,8 @@ test('typed and clicked mentions route private workspace lookups and follow-ups 
   await input.fill('Summarize my open tabs');
   await input.press('Enter');
   await page.locator('.or-tab-list').waitFor();
-  assert.equal(await page.locator('.or-tab-list button').count(), 11);
+  assert.equal(await page.locator('.or-tab-list button').count(), 12);
+  await page.locator('.or-tab-list button').filter({ hasText: /Research lab/ }).waitFor();
   await button('Find notes in Study').click();
   const answer = page.locator('.orbit-agent-turn').last();
   assert.match(await answer.innerText(), /Reaction rates/);
@@ -3159,12 +3160,13 @@ test('Standard checks graphics before download and keeps the draft when switchin
   const prompt = 'Write a haiku about rain';
   await page.locator('#turbo-input').fill(prompt);
   await models.selectOption('gpu');
-  await page.locator('#turbo-model-status').filter({ hasText: /WebGPU is unavailable.*Lite/ }).waitFor();
+  await page.locator('#turbo-model-status').filter({ hasText: /WebGPU could not access a graphics adapter.*Lite/ }).waitFor();
   assert.equal(await button('Download model').count(), 0);
   await page.evaluate(() => { window.__softwareGPU = true; });
   await button('Check WebGPU').click();
-  await page.locator('.turbo-model-subtitle').filter({ hasText: /Software WebGPU.*Lite/ }).waitFor();
-  await button('Download model').waitFor();
+  await page.locator('#turbo-model-status').filter({ hasText: /Software WebGPU.*Lite/ }).waitFor();
+  await button('Use Lite').waitFor();
+  assert.equal(await button('Download model').count(), 0);
   assert.equal(requests.some(url => /turbo-ai\.worker|huggingface\.co/.test(url)), false);
   await models.selectOption('lite');
   assert.doesNotMatch(await page.locator('#turbo-model-status').innerText(), /WebGPU/);
@@ -3174,7 +3176,11 @@ test('Standard checks graphics before download and keeps the draft when switchin
 test('a stalled Standard worker times out, leaves no partial history and offers Lite with the prompt intact', async t => {
   const { page, button, enter } = await launch(t, '/#turbo-ai', { init: () => {
     Object.defineProperty(navigator, 'gpu', { value: {
-      requestAdapter: async () => ({ info: { isFallbackAdapter: false }, features: new Set() }),
+      requestAdapter: async () => ({
+        info: { isFallbackAdapter: false }, features: new Set(), requestDevice() {},
+        limits: { maxBufferSize: 2 ** 28, maxStorageBufferBindingSize: 2 ** 27,
+          maxComputeWorkgroupStorageSize: 32768, maxStorageBuffersPerShaderStage: 10, maxComputeInvocationsPerWorkgroup: 256 },
+      }),
     } });
     const OriginalWorker = window.Worker;
     window.Worker = class extends EventTarget {
@@ -3513,4 +3519,37 @@ test('standalone empty searches and refused memories keep the prompt and stay ou
   await page.waitForFunction(() => document.querySelector('#turbo-answer-announcement')?.textContent.startsWith('Answer unavailable.'));
   assert.equal(await page.locator('#turbo-input').inputValue(), remember);
   assert.doesNotMatch(await page.evaluate(() => JSON.stringify(localStorage)), /yellow lamps|Unlisted species/);
+});
+
+test('model controls share preferences without a download and preserve both chat drafts', async t => {
+  const requests = [];
+  const { page, button } = await launch(t, '/#orbit-dashboard', { requests, init: () => {
+    Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => null } });
+    Object.defineProperty(navigator.storage, 'estimate', { value: async () => ({ usage: 1e6, quota: 100e6 }) });
+  } });
+  const draft = 'Outline a short presentation on bird migration';
+  const dashboard = page.locator('#orbit-dashboard-query');
+  await dashboard.fill(draft);
+  await button('Off').click();
+  await button('Model settings').click();
+  const dialog = page.getByRole('dialog', { name: 'On-device AI' });
+  await dialog.getByText(/Only 99 MB is free/).waitFor();
+  assert.ok(await dialog.getByRole('button', { name: 'Load local model' }).isDisabled());
+  await page.locator('#orbit-model-length').selectOption('long');
+  await page.locator('#orbit-model-creativity').selectOption('creative');
+  await page.locator('#orbit-model-select').selectOption('gpu');
+  await dialog.getByText(/could not access a graphics adapter/).waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(await dashboard.inputValue(), draft);
+  await page.goto(origin + '/orbitbrowser/#turbo-ai');
+  await page.locator('#turbo-model-status').filter({ hasText: /graphics adapter/ }).waitFor();
+  assert.equal(await page.locator('#turbo-reply-length').inputValue(), 'long');
+  assert.equal(await page.locator('#turbo-reply-creativity').inputValue(), 'creative');
+  await page.locator('#turbo-input').fill(draft);
+  await button('Use Lite').click();
+  await page.locator('#turbo-model-status').filter({ hasText: /Only 99 MB/ }).waitFor();
+  assert.equal(await page.locator('#turbo-input').inputValue(), draft);
+  assert.equal(await page.locator('#turbo-model-select').inputValue(), 'lite');
+  assert.equal(requests.some(url => /turbo-(?:ai|lite)\.worker|huggingface\.co/.test(url)), false);
 });

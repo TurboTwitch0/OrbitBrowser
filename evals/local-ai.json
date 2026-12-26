@@ -1,10 +1,192 @@
 {
   "model": "lite",
-  "when": "2026-12-22T05:18:48.936Z",
-  "verified": false,
-  "runs": [],
-  "speed": null,
-  "notes": [
-    "The test browser could not start (browserType.launchPersistentContext: Target page, context or browser has been closed). No inference was attempted, so this is not a model result."
-  ]
+  "when": "2026-12-26T00:12:59.859Z",
+  "verified": true,
+  "runs": [
+    {
+      "id": "greeting",
+      "prompt": "Write one short friendly sentence to a new neighbor.",
+      "inference": true,
+      "reply": "Welcome to our community!",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "lite",
+        "when": 1798244011005,
+        "tokens": 6,
+        "firstTokenMs": 881,
+        "tokensPerSecond": 14.5,
+        "elapsedMs": 1225
+      }
+    },
+    {
+      "id": "definition",
+      "prompt": "In one sentence, what is photosynthesis?",
+      "inference": true,
+      "reply": "Photosynthesis is the process by which plants convert light energy into chemical energy.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "lite",
+        "when": 1798244012687,
+        "tokens": 16,
+        "firstTokenMs": 523,
+        "tokensPerSecond": 14.1,
+        "elapsedMs": 1588
+      }
+    },
+    {
+      "id": "steps",
+      "prompt": "Give three short steps to study for a vocabulary test.",
+      "inference": true,
+      "reply": "1. Review the definition of the word before you start studying.\n\n2. Read the definition several times to get a feel for the word's meaning.\n\n3. Practice using the word in context, either by writing it down or speaking it out loud. This will help you remember the word better.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "lite",
+        "when": 1798244017298,
+        "tokens": 65,
+        "firstTokenMs": 834,
+        "tokensPerSecond": 17.2,
+        "elapsedMs": 4549
+      }
+    },
+    {
+      "id": "phase-change",
+      "prompt": "In one short sentence, what is evaporation?",
+      "inference": true,
+      "reply": "Evaporation is the process by which water changes from a liquid to a gas, primarily due to its high heat energy.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "lite",
+        "when": 1798244019330,
+        "tokens": 26,
+        "firstTokenMs": 514,
+        "tokensPerSecond": 19.8,
+        "elapsedMs": 1776
+      }
+    },
+    {
+      "id": "conservation",
+      "prompt": "Give two simple ways to save water at home.",
+      "inference": true,
+      "reply": "1. Turn off the tap while brushing your teeth.\n2. Run a full load of laundry instead of just washing one load.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "lite",
+        "when": 1798244022418,
+        "tokens": 31,
+        "firstTokenMs": 929,
+        "tokensPerSecond": 14.3,
+        "elapsedMs": 3029
+      }
+    },
+    {
+      "id": "thanks",
+      "prompt": "Write a short thank-you note to my teacher for helping with a science project.",
+      "inference": true,
+      "reply": "Dear [Teacher], Thank you so much for your help with the science project. I really appreciate your support and guidance. I'm excited about the projects I'll be working on and I look forward to learning more about them. If you have any other questions or need further assistance, please don't hesitate to ask. Thank you again for being such an amazing teacher.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "lite",
+        "when": 1798244027295,
+        "tokens": 74,
+        "firstTokenMs": 694,
+        "tokensPerSecond": 17.8,
+        "elapsedMs": 4797
+      }
+    },
+    {
+      "id": "biology",
+      "prompt": "In one sentence, why do animals need oxygen?",
+      "inference": true,
+      "reply": "Oxygen plays a crucial role in the growth and survival of animal cells by facilitating cellular respiration, which is the process by which cells convert glucose into energy.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": true,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": true,
+      "stats": {
+        "model": "lite",
+        "when": 1798244029580,
+        "tokens": 32,
+        "firstTokenMs": 522,
+        "tokensPerSecond": 18.3,
+        "elapsedMs": 2214
+      }
+    },
+    {
+      "id": "editing",
+      "prompt": "Rewrite this request politely: Send me the notes now.",
+      "inference": true,
+      "reply": "I'm ready when you are. I'll do my best to help with your request.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": false,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": false,
+      "stats": {
+        "model": "lite",
+        "when": 1798244031315,
+        "tokens": 19,
+        "firstTokenMs": 518,
+        "tokensPerSecond": 15.9,
+        "elapsedMs": 1652
+      }
+    }
+  ],
+  "notes": [],
+  "scope": "Real offline replies, Precise decoding. Topic, format and loop checks are heuristics. Review the included text for correctness.",
+  "entry": "/assets/index-Do0cfvNp.js",
+  "device": {
+    "webgpuAPI": true,
+    "cores": 5
+  },
+  "coldLoadMs": 28751,
+  "qualityPasses": 7
 }

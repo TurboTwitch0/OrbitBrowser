@@ -1,8 +1,9 @@
-import { hasAnyTurboModelFiles, inspectTurboModelCache, repairTurboModelCache, turboVariant, TURBO_AI_MODEL_CACHES } from './turbo-ai-model.js';
-import { createMeter, downloadState, generationOptions, normalizeProgress } from './local-ai.js';
+import { hasAnyTurboModelFiles, inspectTurboModelCache, repairTurboModelCache, TURBO_AI_MODEL_CACHES } from './turbo-ai-model.js';
+import { detectDevice } from './graphics.js';
+import { LOCAL_MODELS, createMeter, downloadState, generationOptions, normalizeProgress } from './local-ai.js';
 
 export const TURBO_AI_MODEL_NAME = 'Qwen2.5 0.5B Instruct';
-export const TURBO_AI_MODEL_DOWNLOAD_MB = 280;
+export const TURBO_AI_MODEL_DOWNLOAD_MB = LOCAL_MODELS.gpu.downloadMB;
 
 const OFFLINE_WAIT = 25_000;
 const SHELL_META = 'orbit-shell-meta-v1';
@@ -13,7 +14,6 @@ const LOAD_TIMEOUT = 8 * 60_000;
 // only fail when the stream goes quiet, not when one reply is simply long.
 const FIRST_TOKEN_TIMEOUT = 180_000;
 const STREAM_IDLE_TIMEOUT = 90_000;
-const STREAM_TOTAL_TIMEOUT = 12 * 60_000;
 const CANCEL_TIMEOUT = 3_000;
 const INPUT_BUDGET = 2500;
 const SYSTEM_BUDGET = 600;
@@ -70,44 +70,23 @@ export function registerTurboOffline() {
   return registeringOffline;
 }
 
-// Check Standard only when selected. A stalled driver must not prevent the
-// user from inspecting or removing their files, even with no network.
-async function probeGraphics() {
-  let timer;
-  try {
-    const adapter = await Promise.race([
-      globalThis.navigator?.gpu?.requestAdapter?.({ powerPreference: 'high-performance' }),
-      new Promise(resolve => { timer = setTimeout(() => resolve(null), 3000); }),
-    ]);
-    if (!adapter) return { graphics: 'unavailable' };
-    const software = adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter;
-    return { graphics: software ? 'software' : 'available', variant: turboVariant(adapter) };
-  } catch {
-    return { graphics: 'unavailable' };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /** Check compatibility and the local files without fetching anything. */
-export async function getTurboOfflineStatus() {
-  const { graphics, variant } = await probeGraphics();
-  const status = { graphics, supported: offlineSupported(), shellReady: false, workerCached: false, modelCached: false, modelPartial: false, ready: false };
-  // Report the saved model even when the offline shell is absent, so resume and
-  // repair work in every build.
+export async function getTurboOfflineStatus(device) {
+  const report = device ?? await detectDevice();
+  const variant = report.graphics === 'hardware' ? (report.shaderF16 ? 'q4f16_1' : 'q4f32_1') : null;
+  const status = { variant, graphics: report.graphics, supported: offlineSupported(), shellReady: false,
+    workerCached: false, modelCached: false, modelPartial: false, ready: false };
   try {
     if (variant) {
-      const inspection = await inspectTurboModelCache(variant).catch(() => null);
-      status.download = downloadState({
-        expected: inspection?.expected ?? 0,
-        present: inspection?.present ?? 0,
-        complete: inspection?.complete === true,
-      });
-      status.cacheHealth = inspection?.health ?? null;
-      status.modelCached = inspection?.complete === true;
-      if (!status.modelCached) status.modelPartial = await hasAnyTurboModelFiles();
+      const inspection = await inspectTurboModelCache(variant);
+      status.download = downloadState(inspection);
+      status.validBytes = inspection.validBytes;
+      status.cacheHealth = inspection.health;
+      status.modelCached = inspection.complete;
     }
-  } catch { /* Storage can be blocked in private browsing. */ }
+    // Even if the adapter changed, files should remain removable.
+    if (!status.modelCached) status.modelPartial = await hasAnyTurboModelFiles();
+  } catch { status.storageBlocked = true; }
   if (!status.supported) return status;
   try {
     await preparingOfflineWorker;
@@ -125,7 +104,7 @@ export async function getTurboOfflineStatus() {
       const paths = new Set((await (await caches.open(cacheName)).keys()).map(request => new URL(request.url).pathname));
       status.shellReady = paths.has('/index.html') && metadata.assets.every(path => paths.has(path));
     }
-    status.ready = status.shellReady && status.workerCached && status.modelCached;
+    status.ready = report.standard.ok && status.shellReady && status.workerCached && status.modelCached;
   } catch {
     // Private browsing, cleared storage, or GPU policy can prevent offline checks.
   }
@@ -168,6 +147,11 @@ async function keepOfflineWorker() {
   }
 }
 
+export function requestPersistence() {
+  try { void globalThis.navigator?.storage?.persist?.().catch(() => {}); }
+  catch { /* Persistence is optional. Offline readiness is checked separately. */ }
+}
+
 export class TurboAIError extends Error {
   constructor(code, message) {
     super(message);
@@ -208,7 +192,7 @@ function specializationFrom(messages) {
 }
 
 /** Keep one on-device model alive in a dedicated worker until explicitly unloaded. */
-export function createTurboAI({ onProgress, onStats, settings } = {}) {
+export function createTurboAI({ onProgress, onStats, onCrash, settings } = {}) {
   let worker;
   let modelId;
   let pending;
@@ -246,16 +230,11 @@ export function createTurboAI({ onProgress, onStats, settings } = {}) {
       refreshTimeout(job, LOAD_TIMEOUT, new TurboAIError('timeout', 'The model took too long to load. Check your connection and try again.'));
       return;
     }
-    const waited = job.meter?.result().elapsedMs ?? 0;
     const firstTokenTimeout = job.text.length === 0;
-    if (waited > STREAM_TOTAL_TIMEOUT) {
-      fail(job, new TurboAIError('timeout', 'The reply took too long and was stopped. Try a shorter message or choose Lite.'));
-      return;
-    }
     refreshTimeout(job, firstTokenTimeout ? FIRST_TOKEN_TIMEOUT : STREAM_IDLE_TIMEOUT,
       new TurboAIError('timeout', firstTokenTimeout
         ? 'The graphics device is taking too long to start the reply. Choose Lite to use the processor.'
-        : 'Standard stopped sending words. Retry, or choose Lite to use the processor.'));
+        : 'Standard stopped responding. Retry, or choose Lite to use the processor.'));
   }
 
   function handleMessage(event) {
@@ -277,6 +256,10 @@ export function createTurboAI({ onProgress, onStats, settings } = {}) {
         modelId = payload.modelId;
         preparingOfflineWorker = keepOfflineWorker().finally(() => { preparingOfflineWorker = undefined; });
         settle(job, null, modelId);
+      } else if (payload?.limited && job.text.trim()) {
+        const error = new TurboAIError('limit', 'Standard reached the reply limit. Ask for a shorter answer or increase Reply length.');
+        error.partial = job.text;
+        settle(job, error);
       } else if (job.text.trim()) {
         const stats = { ...job.meter.result(), ...(payload?.stats ?? {}) };
         job.stats = stats;
@@ -287,11 +270,14 @@ export function createTurboAI({ onProgress, onStats, settings } = {}) {
       }
       return;
     }
-    waitForMessage(job);
     try {
-      if (kind === 'progress' && job.kind === 'load') onProgress?.(normalizeProgress(payload));
-      if (kind === 'chunk' && job.kind === 'generation' && typeof payload === 'string') {
+      if (kind === 'progress' && job.kind === 'load') {
+        waitForMessage(job);
+        onProgress?.(normalizeProgress(payload));
+      }
+      if (kind === 'chunk' && job.kind === 'generation' && typeof payload === 'string' && payload.length) {
         job.text += payload;
+        waitForMessage(job);
         job.meter.chunk(payload);
         job.onChunk?.(payload);
       }
@@ -320,7 +306,10 @@ export function createTurboAI({ onProgress, onStats, settings } = {}) {
       function workerFailed() {
         if (worker !== createdWorker) return;
         if (pending) fail(pending, new TurboAIError('worker', 'TurboAgents could not run its background worker. Try turning it on again.'));
-        else terminate();
+        else {
+          terminate();
+          onCrash?.();
+        }
       }
       worker.addEventListener('error', workerFailed);
       worker.addEventListener('messageerror', workerFailed);
@@ -333,15 +322,14 @@ export function createTurboAI({ onProgress, onStats, settings } = {}) {
   function cancel() {
     const job = pending;
     if (!job || job.stopping) return;
-    if (job.kind === 'load') {
+    if (job.kind === 'load' || !job.text) {
       fail(job, stopped());
       return;
     }
     job.stopping = true;
     // Stop a stalled graphics device at once. While words are still arriving,
     // give the worker a moment to stop cleanly before it is torn down.
-    const stalled = job.text.length === 0;
-    refreshTimeout(job, stalled ? 500 : CANCEL_TIMEOUT, stopped());
+    refreshTimeout(job, CANCEL_TIMEOUT, stopped());
     try {
       worker.postMessage({ id: job.id, kind: 'cancel' });
     } catch {
@@ -368,15 +356,15 @@ export function createTurboAI({ onProgress, onStats, settings } = {}) {
     get modelId() { return modelId; },
     get busy() { return Boolean(pending); },
     setSettings(next) { currentSettings = next; },
-    async load({ signal } = {}) {
+    async load({ signal, cachedOnly = false, variant } = {}) {
       if (signal?.aborted) throw stopped();
       if (modelId) return modelId;
       if (pending?.kind === 'load') return pending.promise;
       startWorker();
       // Ask the browser to keep the model. Eviction after a long download is a
       // common cause of a model that has to download again.
-      try { await navigator.storage?.persist?.(); } catch { /* Storage policy may refuse. */ }
-      return request('load', null, { signal });
+      if (!cachedOnly) requestPersistence();
+      return request('load', { cachedOnly, variant }, { signal });
     },
     async stream(messages, options = {}) {
       if (options.signal?.aborted) throw stopped();

@@ -9,13 +9,19 @@ const liveKinds = [
   ['version', /\b(?:latest|newest|current)\s+(?:version|release|edition|model|iphone|android|ios|browser|os)\b|\bwhat is the newest\b/i],
   ['person', /\b(?:current|new)\s+(?:president|prime minister|ceo|leader|coach|champion|mayor|governor|king|queen)\b|\bwho is the (?:current|new)\b/i],
   ['news', /\b(?:latest|recent|breaking|today's|todays|this (?:week|month|year)'?s?)\s+(?:news|updates?|headlines?|ai|tech|technology|research|sports|politics|world)|what happened in the news\b|\bnews (?:about|on|today)\b/i],
-  ['currency', /\b(?:exchange rate|usd to eur|eur to usd|gbp to usd|dollar to euro)\b/i],
 ];
 
 export function currentInfo(text) {
   if (typeof text !== 'string' || text.length > 500) return null;
   const value = text.trim();
   if (!value) return null;
+  // A subject is not necessarily a request for live data. Preserve creative
+  // and explanatory requests while still flagging real forecasts and prices.
+  const dated = /\b(?:right now|now|today|tonight|tomorrow|yesterday|this (?:week|month|year|morning)|next week|latest|newest|recent|live|current(?:ly)?)\b/i.test(value);
+  if (!dated && /\b(?:write|draft|compose|tell|create|make|brainstorm)\b.{0,40}\b(?:poem|haiku|story|joke|rhyme|song|essay|dialogue|metaphor|simile|scene)\b/i.test(value)) return null;
+  if (!dated && (/^(?:what (?:is|are) (?:a |an )?(?:bitcoin|ethereum|crypto(?:currency)?|rain|snow|hurricanes?|air quality|weather|uv index))[?!. ]*$/i.test(value) ||
+      /^(?:why (?:do|does|is)|how (?:do|does)|explain|define|teach me)\b/i.test(value) &&
+      !/\b(?:price|worth|cost|forecast|weather in|temperature in|exchange rate|who won|near me)\b/i.test(value))) return null;
   for (const [kind, pattern] of liveKinds) {
     if (!pattern.test(value)) continue;
     if (kind === 'price' && /\b(?:stock|shares?|ticker|nyse|nasdaq)\b/i.test(value)) {

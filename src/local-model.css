@@ -1,0 +1,27 @@
+.orbit-agent-model { justify-content: flex-start; gap: 5px; }
+.orbit-model-info { display: flex; gap: 8px; align-items: center; flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.orbit-model-info .orbit-agent-notice { font-size: inherit; margin: 0; }
+.orbit-agent-model progress { width: 100%; flex-basis: 100%; height: 5px; accent-color: #ffae85; }
+.orbit-agent-model button { min-height: 35px; font-size: .75rem; border-radius: 9px; }
+.orbit-agent-model button.orbit-model-open { background: #fff1ed0b; border: 1px solid #fff1ed26; color: #f4eaf7; white-space: nowrap; }
+.orbit-agent-model button.orbit-model-action:not(:disabled) { color: #261721; font-weight: 650; background: #ffb58f; }
+.orbit-agent-model button.orbit-model-action:not(:disabled):hover { background: #ffcaad; }
+.orbit-agent-model :disabled { cursor: default; opacity: .65; }
+.orbit-model-dialog {
+  margin: auto; width: min(406px, 94vw); max-height: calc(100dvh - 26px); padding: clamp(14px, 4vw, 24px);
+  color-scheme: dark; background: #211b2b; color: #fff7f5; border: 1px solid #efcaff38; border-radius: 20px;
+  overflow: auto; overscroll-behavior: contain; box-shadow: 0 24px 65px #09061280; font-size: .875rem;
+}
+.orbit-model-dialog::backdrop { background: #07040fcf; }
+.orbit-model-dialog :is(header, label, section > div) { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; justify-content: space-between; }
+.orbit-model-dialog h2 { font-size: 1.3rem; font-weight: 610; letter-spacing: -.03em; margin: 0; }
+.orbit-model-dialog header button { width: 40px; height: 40px; font-size: 22px; }
+.orbit-model-dialog p { font-size: .825rem; color: #d6cbdc; margin: 8px 0 16px; line-height: 1.52; }
+.orbit-model-dialog label { margin-top: 11px; }
+.orbit-model-dialog select { max-width: 100%; padding: 7px 9px; min-height: 42px; border-radius: 9px; background: #15131d; color: inherit; border: 1px solid #ffffff3d; font-size: .84rem; }
+.orbit-model-dialog section { border: 1px solid #ffffff1f; background: #15101b80; padding: 13px; margin: 15px 0; border-radius: 14px; line-height: 1.4; }
+.orbit-model-dialog section button { min-height: 42px; padding: 7px 12px; }
+.orbit-model-dialog .orbit-model-speed { color: #c5f0d1; }
+@media (pointer: coarse) {
+  .orbit-agent-model button { min-height: 40px; }
+}

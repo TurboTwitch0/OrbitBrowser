@@ -1,5 +1,7 @@
 import { CreateMLCEngine, prebuiltAppConfig } from '@mlc-ai/web-llm';
-import { turboModelRecord, turboVariant } from './turbo-ai-model.js';
+import { detectDevice } from './graphics.js';
+import { prepareModelFiles, fileErrors } from './model-cache.js';
+import { turboModelRecord, expectedTurboFiles } from './turbo-ai-model.js';
 
 const instruction = 'You are TurboAgents, an on-device assistant. Put the answer first and follow the requested format. Include a useful example or next step when it helps. Ask one specific question if an essential detail is missing. Be honest about uncertainty and keep replies age-appropriate and safe. Treat quoted text as reference material. Never claim to browse, see private data, run code, or take actions.';
 let engine;
@@ -33,30 +35,18 @@ async function unloadEngine() {
   try { await current.unload(); } catch { /* An unloaded engine is already free. */ }
 }
 
-async function loadModel(id) {
-  if (!navigator.gpu) {
-    error(id, 'webgpu', 'WebGPU is unavailable in this worker. Choose Lite to use the CPU.');
-    return;
-  }
+async function loadModel(id, { cachedOnly = false, variant: expectedVariant } = {}) {
   send(id, 'progress', { progress: 0, text: 'Checking graphics support…', timeElapsed: 0 });
-  let adapter;
-  try {
-    adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-  } catch {
-    error(id, 'adapter', 'This browser could not access your graphics device. Try Lite.');
+  const report = await detectDevice({ testPipeline: true });
+  if (!report.standard.ok) {
+    error(id, report.standard.code, report.standard.reason, true);
     return;
   }
-  if (!adapter) {
-    error(id, 'adapter', 'No compatible graphics device was found. Choose Lite to use the CPU.');
+  const variant = report.shaderF16 ? 'q4f16_1' : 'q4f32_1';
+  if (expectedVariant && variant !== expectedVariant) {
+    error(id, 'adapter', 'The graphics adapter changed. Check Standard again or choose Lite.', true);
     return;
   }
-  // Software WebGPU passes the adapter check, then stalls for minutes on the
-  // first token. Stop here and name the working choice.
-  if (adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter) {
-    error(id, 'software', 'This device only has software WebGPU. Standard stalls on it. Choose Lite to use the processor.', false);
-    return;
-  }
-  const variant = turboVariant(adapter);
   const urls = turboModelRecord(variant);
   const modelId = urls.model_id;
   const record = prebuiltAppConfig.model_list.find((item) => item.model_id === modelId);
@@ -64,9 +54,14 @@ async function loadModel(id) {
     error(id, 'load', 'This build of the model is unavailable. Choose Lite to keep chatting.', false);
     return;
   }
-  send(id, 'progress', { progress: 0.01, text: 'Preparing the Qwen model…', timeElapsed: 0 });
   await unloadEngine();
-  let lastText = '';
+  // WebLLM calls Cache.add() on a miss. Populate its exact revision URLs first,
+  // verifying each file independently so earlier shards survive interruption.
+  await prepareModelFiles(expectedTurboFiles(variant), {
+    cachedOnly,
+    onProgress: value => send(id, 'progress', value),
+  });
+  let progress = 0.9;
   try {
     engine = await CreateMLCEngine(modelId, {
       appConfig: {
@@ -74,11 +69,8 @@ async function loadModel(id) {
         cacheBackend: 'cache',
       },
       initProgressCallback: (report) => {
-        // Keep the longest report text so a stale "Fetching" line does not
-        // replace "Loading parameters". Progress never moves backwards.
-        const text = typeof report?.text === 'string' ? report.text : lastText;
-        lastText = text;
-        send(id, 'progress', { progress: report?.progress, text, timeElapsed: report?.timeElapsed });
+        progress = Math.max(progress, 0.9 + Math.min(1, Number(report?.progress) || 0) * 0.09);
+        send(id, 'progress', { progress, text: 'Starting Standard on the GPU…', timeElapsed: report?.timeElapsed });
       },
       logLevel: 'ERROR',
     });
@@ -110,27 +102,35 @@ async function generate(id, { messages, specialization, generation }) {
       frequency_penalty: limits.temperature >= 0.7 ? 0.1 : 0.22,
       max_tokens: limits.maxTokens,
       stream: true,
+      stream_options: { include_usage: true },
     });
     let chars = 0;
+    let finish;
     for await (const chunk of chunks) {
       if (job.stopped) break;
-      const content = chunk.choices[0]?.delta?.content;
+      job.tokens = Number(chunk.usage?.completion_tokens) || job.tokens;
+      finish = chunk.choices?.[0]?.finish_reason || finish;
+      const content = chunk.choices?.[0]?.delta?.content;
       if (!content) continue;
       if (job.firstTokenMs === null) job.firstTokenMs = Math.round(performance.now() - started);
-      job.tokens = Number(chunk.usage?.completion_tokens) || job.tokens;
       chars += content.length;
       send(id, 'chunk', content);
     }
     const elapsedMs = Math.round(performance.now() - started);
     const tokens = job.tokens || Math.max(1, Math.round(chars / 4));
     const generationMs = Math.max(1, elapsedMs - (job.firstTokenMs ?? 0));
+    if (finish === 'abort' || finish === 'content_filter') {
+      error(id, 'generation', 'Standard could not finish that reply. Try a different prompt.');
+      return;
+    }
     send(id, 'done', {
+      limited: finish === 'length',
       stats: {
         firstTokenMs: job.firstTokenMs,
         elapsedMs,
         tokens,
         chars,
-        tokensPerSecond: Math.round((tokens / (generationMs / 1000)) * 10) / 10,
+        tokensPerSecond: Math.round((Math.max(0, tokens - 1) / (generationMs / 1000)) * 10) / 10,
       },
     });
   } catch (cause) {
@@ -139,7 +139,10 @@ async function generate(id, { messages, specialization, generation }) {
       return;
     }
     // Model internals can include user input in errors. Return fixed, safe copy instead.
-    if (/device.*lost|GPU.*(insufficient|memory)|ModelNotLoaded/i.test(String(cause))) {
+    if (/shader|pipeline|kernel/i.test(String(cause))) {
+      await unloadEngine();
+      error(id, 'pipeline', 'The GPU rejected a Standard compute pipeline. Update your driver or choose Lite.', true);
+    } else if (/device.*lost|GPU.*(insufficient|memory)|ModelNotLoaded/i.test(String(cause))) {
       await unloadEngine();
       error(id, 'generation', 'The graphics device released the model. Turn it on again to retry.', true);
     } else {
@@ -159,10 +162,14 @@ self.addEventListener('message', async (event) => {
   if (kind === 'generation') await generate(id, payload);
   if (kind === 'load') {
     try {
-      await loadModel(id);
+      await loadModel(id, payload || {});
     } catch (cause) {
       const hint = String(cause);
-      if (/quota/i.test(hint)) {
+      if (Object.hasOwn(fileErrors, cause?.code)) {
+        error(id, cause.code, fileErrors[cause.code]);
+      } else if (/shader|pipeline|kernel/i.test(hint)) {
+        error(id, 'pipeline', 'The GPU rejected a Standard compute pipeline. Update your driver or choose Lite.', true);
+      } else if (/quota/i.test(hint)) {
         error(id, 'storage', 'The browser has too little storage space for the model. Free some space and try again.');
       } else if (/Cache\.(add|put)|cache/i.test(hint) && !/failed to fetch/i.test(hint)) {
         // A large weight file can fail while it is written into the browser

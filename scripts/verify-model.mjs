@@ -8,11 +8,14 @@ import { preview } from 'vite';
 import { chromium } from 'playwright';
 import { waitForBrowserCheck, waitForOfflineShell } from './browser-checks.mjs';
 import { TURBO_AI_MODEL_CACHES } from '../src/turbo-ai-model.js';
-import { TURBO_LITE_MODEL_CACHE } from '../src/turbo-lite.js';
+import { TURBO_LITE_MODEL_CACHE, expectedLiteFiles } from '../src/lite-files.js';
 
 const choice = process.argv[2] || 'lite';
 assert.ok(['lite', 'standard'].includes(choice), 'Choose lite or standard.');
 const standard = choice === 'standard';
+const liteFiles = expectedLiteFiles();
+const weights = liteFiles.find(file => file.url.endsWith('.onnx'));
+const config = liteFiles.find(file => file.url.endsWith('/config.json'));
 const files = standard ? TURBO_AI_MODEL_CACHES : [TURBO_LITE_MODEL_CACHE];
 const endpoint = process.env.HTTPS_PROXY || process.env.https_proxy;
 const url = endpoint && new URL(endpoint);
@@ -55,7 +58,41 @@ try {
   await page.waitForFunction(() => !document.querySelector('#turbo-load-model').disabled);
   assert.notEqual(await load.innerText(), 'Check WebGPU', await status.innerText());
   assert.deepEqual(await cached(), []);
+  // Interrupt one request before any large bytes are sent. All other files
+  // and all inference are real. A retry must fetch only the missing file.
+  let setupRequests = [];
+  if (!standard) {
+    context.on('request', request => {
+      if (liteFiles.some(file => file.url === request.url())) setupRequests.push(request.url());
+    });
+    await context.route(weights.url, route => route.fulfill({ status: 503,
+      headers: { 'access-control-allow-origin': '*' }, body: 'Interrupted' }), { times: 1 });
+    await load.click();
+    await page.locator('.turbo-model[data-status="error"]').waitFor({ timeout: 120000 });
+    await load.filter({ hasText: 'Resume download' }).waitFor();
+    const kept = await page.evaluate(async key => (await (await caches.open(key)).keys()).map(r => r.url), files[0]);
+    assert.deepEqual(kept.sort(), liteFiles.filter(file => file !== weights).map(file => file.url).sort());
+    setupRequests = [];
+  }
   await loadModel();
+  if (!standard) {
+    assert.deepEqual(setupRequests, [weights.url], 'Only the interrupted file should be fetched');
+    await load.click();
+    await load.filter({ hasText: 'Load offline model' }).waitFor();
+    // A same-length mutation evades a size-only test. Do not touch other caches.
+    await page.evaluate(async file => {
+      const cache = await caches.open(file.cache);
+      const data = new Uint8Array(await (await cache.match(file.url)).arrayBuffer());
+      data[0] ^= 1;
+      await cache.put(file.url, new Response(data));
+    }, config);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await load.filter({ hasText: 'Repair download' }).waitFor();
+    setupRequests = [];
+    await loadModel();
+    assert.deepEqual(setupRequests, [config.url], 'Repair must preserve verified weights');
+    console.log('Verified interrupted download, selective resume and same-length corruption repair.');
+  }
   console.log(choice, 'downloaded and cached in an isolated profile');
   await context.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -63,6 +100,20 @@ try {
   await loadModel();
   console.log('Reloaded the app and model offline');
   const prompt = page.locator('#turbo-input');
+  if (!standard) {
+    const stopPrompt = 'Write a long original story about a lighthouse keeper.';
+    await prompt.fill(stopPrompt);
+    await prompt.press('Enter');
+    await page.locator('#turbo-stream').filter({ hasText: /\S/ }).waitFor({ timeout: 120000 });
+    const start = performance.now();
+    await page.getByRole('button', { name: 'Stop reply', exact: true }).click();
+    await page.waitForFunction(expected => document.querySelector('#turbo-input')?.value === expected &&
+      !document.querySelector('.turbo-message[aria-busy=true]'), stopPrompt, { timeout: 3000 });
+    console.log('Real Lite cancellation and draft restoration in', Math.round(performance.now() - start), 'ms');
+    assert.equal(await page.locator('.turbo-message[data-role=assistant]').count(), 0);
+    assert.equal(await page.evaluate(() => localStorage.getItem('orbit.turbo.conversations.v1')?.includes('lighthouse keeper') || false), false);
+    await loadModel();
+  }
   await prompt.fill('Write a short greeting to a new neighbor.');
   await prompt.press('Enter');
   await waitForBrowserCheck(page, () =>
@@ -77,6 +128,28 @@ try {
   assert.equal(answer?.role, 'assistant');
   assert.match(answer.text, /\S/);
   assert.equal(await page.locator('.turbo-message[aria-busy=true]').count(), 0);
+  if (!standard) {
+    const when = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.local-ai.stats.v1')).at(-1).when);
+    await page.locator('#turbo-reply-length').selectOption('short');
+    await page.locator('#turbo-reply-creativity').selectOption('precise');
+    await page.goto(origin + '/orbitbrowser/#orbit-dashboard');
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('Off').click();
+    await button('Model settings').click();
+    assert.equal(await page.locator('#orbit-model-length').inputValue(), 'short');
+    assert.equal(await page.locator('#orbit-model-creativity').inputValue(), 'precise');
+    await button('Close model settings').click();
+    await page.locator('.orbit-agent-model').getByRole('button', { name: 'Load offline model' }).waitFor();
+    const field = page.locator('#orbit-dashboard-query');
+    await field.fill('Write one short friendly sentence to a new teammate.');
+    await field.press('Enter');
+    await page.waitForFunction(previous => JSON.parse(localStorage.getItem('orbit.local-ai.stats.v1')).at(-1).when > previous &&
+      Boolean(document.querySelector('.orbit-agent-turn[data-turn]')), when, { timeout: 180000 });
+    assert.equal(await page.evaluate(() => localStorage.getItem('orbit.recent-searches.v1')?.includes('teammate') || false), false);
+    console.log('Verified shared settings and offline dashboard inference.');
+    await page.goto(origin + '/#turbo-ai');
+    await load.filter({ hasText: 'Load offline model' }).waitFor();
+  }
   await page.getByRole('button', { name: 'Remove download' }).click();
   await page.getByRole('button', { name: 'Confirm remove' }).click();
   await status.filter({ hasText: 'Downloaded model removed' }).waitFor();

@@ -1,0 +1,94 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { expectedLiteFiles } from '../src/lite-files.js';
+import { expectedTurboFiles } from '../src/turbo-ai-model.js';
+import { inspectModelFiles, prepareModelFiles, repairModelFiles } from '../src/model-cache.js';
+import { LOCAL_MODELS } from '../src/local-ai.js';
+
+const file = (name, data) => ({ cache: 'models', url: 'https://example.test/' + name, bytes: data.length,
+  sha256: createHash('sha256').update(data).digest('hex'), json: name.endsWith('.json') });
+const required = [file('config.json', '{}'), file('shard.bin', 'data')];
+
+function setup(t) {
+  const saved = new Map();
+  const calls = [];
+  const cache = {
+    match: async url => saved.get(url)?.clone(),
+    put: async (url, response) => saved.set(url, response),
+    delete: async url => saved.delete(url),
+  };
+  const original = globalThis.caches;
+  globalThis.caches = { keys: async () => ['models'], open: async () => cache };
+  t.after(() => { if (original) globalThis.caches = original; else delete globalThis.caches; });
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls.push(url);
+    return new Response(url.endsWith('.json') ? '{}' : 'data');
+  });
+  return { saved, calls, cache };
+}
+
+test('file manifests cover each pinned model within the displayed download size', () => {
+  for (const [id, list] of [['lite', expectedLiteFiles()], ['gpu', expectedTurboFiles('q4f16_1')], ['gpu', expectedTurboFiles('q4f32_1')]]) {
+    assert.ok(list.every(f => f.bytes > 0 && /^[a-f0-9]{64}$/.test(f.sha256) && /^https:.*\/[a-f0-9]{40}\//.test(f.url)));
+    assert.ok(list.reduce((sum, item) => sum + item.bytes, 0) <= LOCAL_MODELS[id].downloadMB * 1e6);
+    if (id === 'gpu') assert.equal(list.find(f => f.url.endsWith('params_shard_0.bin')).bytes, 68067328);
+  }
+});
+
+test('network interruption retains verified shards, then resumes with stable byte-based progress', async t => {
+  const { saved, calls } = setup(t);
+  fetch.mock.mockImplementationOnce(async () => new Response('da'), 1);
+  await assert.rejects(prepareModelFiles(required), { code: 'network' });
+  assert.ok(saved.has(required[0].url));
+  assert.equal(saved.size, 1);
+  const progress = [];
+  await prepareModelFiles(required, { onProgress: value => progress.push(value.progress) });
+  assert.deepEqual(calls, required.map(f => f.url));
+  assert.deepEqual(progress, [...progress].sort((a, b) => a - b));
+  assert.equal(progress.at(-1), 0.9);
+  assert.equal((await inspectModelFiles(required)).validBytes, 6);
+  await prepareModelFiles(required, { cachedOnly: true });
+  assert.equal(fetch.mock.callCount(), 3);
+});
+
+test('bad size or digest never reaches the runtime, and repair keeps valid files', async t => {
+  const { saved, calls } = setup(t);
+  await prepareModelFiles(required);
+  for (const bytes of ['', '123', 'fake']) {
+    saved.set(required[1].url, new Response(bytes));
+    const state = await inspectModelFiles(required, { full: true });
+    assert.equal(state.complete, false);
+    assert.equal(state.present, 1);
+    assert.deepEqual(state.health.damaged, [required[1].url]);
+    await assert.rejects(prepareModelFiles(required), { code: 'damaged' });
+    assert.equal(await repairModelFiles(required), true);
+    assert.ok(saved.has(required[0].url));
+    assert.equal(saved.size, 1);
+  }
+  await assert.rejects(prepareModelFiles(required, { cachedOnly: true }), { code: 'offline-model' });
+  assert.equal(calls.length, 2);
+});
+
+test('a wrong file, 429, partial HTTP response or exhausted browser quota is never saved as ready', async t => {
+  const { saved, cache } = setup(t);
+  for (const [response, code] of [
+    [new Response('00'), 'integrity'], [new Response('too long'), 'integrity'],
+    [new Response('{}', { status: 206 }), 'network'], [new Response('retry', { status: 429 }), 'rate-limit'],
+  ]) {
+    fetch.mock.mockImplementationOnce(async () => response);
+    await assert.rejects(prepareModelFiles(required), { code });
+  }
+  cache.put = async () => { throw new DOMException('no space', 'QuotaExceededError'); };
+  await assert.rejects(prepareModelFiles(required), { code: 'quota' });
+  assert.equal(saved.size, 0);
+});
+
+test('an explicit abort cannot begin or commit a model download', async t => {
+  const { saved } = setup(t);
+  const controller = new AbortController();
+  await assert.rejects(prepareModelFiles(required, { signal: controller.signal, onProgress: () => controller.abort() }), { name: 'AbortError' });
+  await assert.rejects(prepareModelFiles(required, { signal: controller.signal }), { name: 'AbortError' });
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(saved.size, 0);
+});

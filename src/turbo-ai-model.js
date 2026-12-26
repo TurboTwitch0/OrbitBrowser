@@ -1,4 +1,5 @@
-import { cacheHealth } from './local-ai.js';
+import { modelPins } from './model-pins.js';
+import { inspectModelFiles, repairModelFiles } from './model-cache.js';
 
 const modelRevisions = {
   'q4f16_1': '32ff081fe7e4dfe4ffb167b94c66fdf11e02b8ad',
@@ -21,13 +22,11 @@ export const TURBO_AI_MODEL_CACHES = ['webllm/model', 'webllm/wasm', 'webllm/con
 /** Every file the exact integration needs, with the cache that holds it. */
 export function expectedTurboFiles(variant) {
   const { model, model_lib } = turboModelRecord(variant);
-  return [
-    { cache: 'webllm/config', url: new URL('mlc-chat-config.json', model).href, json: true },
-    { cache: 'webllm/wasm', url: model_lib },
-    { cache: 'webllm/model', url: new URL('tokenizer.json', model).href, json: true },
-    { cache: 'webllm/model', url: new URL('tensor-cache.json', model).href, json: true },
-    ...Array.from({ length: 8 }, (_, index) => ({ cache: 'webllm/model', url: new URL(`params_shard_${index}.bin`, model).href })),
-  ];
+  return Object.entries(modelPins[variant]).map(([path, [bytes, sha256]]) => ({
+    cache: path === 'wasm' ? 'webllm/wasm' : path === 'mlc-chat-config.json' ? 'webllm/config' : 'webllm/model',
+    url: path === 'wasm' ? model_lib : new URL(path, model).href,
+    bytes, sha256, json: path.endsWith('.json'),
+  }));
 }
 
 /** True when any saved Standard model cache holds at least one file. */
@@ -45,42 +44,10 @@ export async function hasAnyTurboModelFiles() {
 
 /** Read every expected file's presence and size. No network requests. */
 export async function inspectTurboModelCache(variant) {
-  const expected = expectedTurboFiles(variant);
-  const names = new Set(await caches.keys());
-  const entries = [];
-  for (const file of expected) {
-    if (!names.has(file.cache)) continue;
-    const cache = await caches.open(file.cache);
-    const response = await cache.match(file.url);
-    if (!response) continue;
-    let bytes = Number(response.headers.get('content-length'));
-    // A cached response may omit a length. Treat a body that exists as present.
-    if (!Number.isFinite(bytes) || bytes <= 0) bytes = 1;
-    if (file.json) {
-      try {
-        const text = await (await response.clone()).text();
-        bytes = text.length;
-        JSON.parse(text);
-        entries.push({ url: file.url, bytes, validJson: true });
-        continue;
-      } catch {
-        entries.push({ url: file.url, bytes: 0, validJson: false });
-        continue;
-      }
-    }
-    entries.push({ url: file.url, bytes, validJson: true });
-  }
-  const health = cacheHealth({ required: expected, entries });
-  const present = expected.length - health.missing.length;
-  return {
-    health, entries,
-    present, expected: expected.length,
-    complete: health.healthy,
-    partial: health.partial,
-  };
+  return inspectModelFiles(expectedTurboFiles(variant));
 }
 
-/** Check only the file keys needed by this exact WebLLM integration. No fetches or weight reads. */
+/** Check the pinned version without network access. */
 export async function hasTurboModelFiles(variant) {
   if (!globalThis.caches) return false;
   try {
@@ -90,22 +57,6 @@ export async function hasTurboModelFiles(variant) {
   }
 }
 
-/**
- * Remove only the files that are missing zero bytes or broken JSON, so the next
- * load downloads just those files again. Working files stay.
- */
 export async function repairTurboModelCache(variant) {
-  if (!globalThis.caches) return false;
-  const expected = expectedTurboFiles(variant);
-  const report = await inspectTurboModelCache(variant);
-  // A missing file needs no deletion. Damaged files are the only cleanup.
-  const broken = new Set(report.health.damaged);
-  if (!broken.size) return false;
-  let removed = false;
-  for (const file of expected) {
-    if (!broken.has(file.url)) continue;
-    const cache = await caches.open(file.cache);
-    if (await cache.delete(file.url)) removed = true;
-  }
-  return removed;
+  return repairModelFiles(expectedTurboFiles(variant));
 }

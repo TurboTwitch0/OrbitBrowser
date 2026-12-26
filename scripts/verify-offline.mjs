@@ -74,7 +74,12 @@ try {
     }, key);
     await page.goto(origin + (dashboard ? '/#orbit-dashboard' : '/orbitbrowser/#turbo-ai'));
     await page.reload({ waitUntil: 'domcontentloaded' });
-    if (dashboard) await button('Off').click();
+    if (dashboard) {
+      await button('Off').click();
+      await button('Model settings').click();
+      await page.locator('#orbit-model-select').selectOption('lite');
+      await button('Close model settings').click();
+    }
     else await page.locator('#turbo-model-select').selectOption(target === 'standard' ? 'gpu' : 'lite');
     const message = page.locator(dashboard ? '.orbit-agent-notice' : '#turbo-model-status');
     await button('Remove download').waitFor();

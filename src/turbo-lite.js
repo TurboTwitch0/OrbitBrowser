@@ -1,71 +1,19 @@
-import { removeModelCaches, TurboAIError } from './turbo-ai.js';
-import { cacheHealth, createMeter, downloadState, generationOptions, normalizeProgress } from './local-ai.js';
+import { requestPersistence, removeModelCaches, TurboAIError } from './turbo-ai.js';
+import { LOCAL_MODELS, createMeter, downloadState, generationOptions, normalizeProgress } from './local-ai.js';
 
-export const TURBO_LITE_MODEL_NAME = 'SmolLM2 135M Instruct';
-export const TURBO_LITE_MODEL_DOWNLOAD_MB = 162;
-export const TURBO_LITE_MODEL_ID = 'HuggingFaceTB/SmolLM2-135M-Instruct';
-export const TURBO_LITE_REVISION = '12fd25f77366fa6b3b4b768ec3050bf629380bac';
-export const TURBO_LITE_MODEL_CACHE = 'orbit-turbo-lite-model-v1';
+import { inspectModelFiles, repairModelFiles } from './model-cache.js';
+import { expectedLiteFiles, TURBO_LITE_MODEL_ID, TURBO_LITE_MODEL_CACHE, TURBO_LITE_REVISION } from './lite-files.js';
+export const TURBO_LITE_MODEL_NAME = LOCAL_MODELS.lite.name;
+export const TURBO_LITE_MODEL_DOWNLOAD_MB = LOCAL_MODELS.lite.downloadMB;
+export { TURBO_LITE_MODEL_ID, TURBO_LITE_MODEL_CACHE, TURBO_LITE_REVISION };
 const runtimeCachePrefix = 'orbit-turbo-lite-runtime-v1-';
 const shellMeta = 'orbit-shell-meta-v1';
 const shellPrefix = 'orbit-shell-files-v1-';
-const liteFiles = ['config.json', 'generation_config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/model_quantized.onnx'];
-const jsonFiles = new Set(['config.json', 'generation_config.json', 'tokenizer.json', 'tokenizer_config.json']);
-const modelBase = `https://huggingface.co/${TURBO_LITE_MODEL_ID}/resolve/${TURBO_LITE_REVISION}/`;
 const stopped = () => new DOMException('TurboAgents stopped.', 'AbortError');
 const encoder = new TextEncoder();
 
-function liteUrls() {
-  return liteFiles.map(file => ({ url: modelBase + file, json: jsonFiles.has(file) }));
-}
-
-/** Read the saved Lite files without downloading anything. */
-export async function inspectTurboLiteCache() {
-  const required = liteUrls();
-  if (!globalThis.caches || !(await caches.has(TURBO_LITE_MODEL_CACHE))) {
-    return { present: 0, expected: required.length, complete: false, partial: false, health: cacheHealth({ required, entries: [] }) };
-  }
-  const cache = await caches.open(TURBO_LITE_MODEL_CACHE);
-  const entries = [];
-  for (const file of required) {
-    const response = await cache.match(file.url);
-    if (!response) continue;
-    let bytes = Number(response.headers.get('content-length'));
-    if (!Number.isFinite(bytes) || bytes <= 0) bytes = 1;
-    if (file.json) {
-      try {
-        const text = await (await response.clone()).text();
-        JSON.parse(text);
-        entries.push({ url: file.url, bytes: text.length, validJson: true });
-      } catch {
-        entries.push({ url: file.url, bytes: 0, validJson: false });
-      }
-      continue;
-    }
-    entries.push({ url: file.url, bytes, validJson: true });
-  }
-  const health = cacheHealth({ required, entries });
-  return {
-    present: required.length - health.missing.length,
-    expected: required.length,
-    complete: health.healthy,
-    partial: health.partial,
-    health,
-  };
-}
-
-/** Delete damaged Lite files only. Working files stay for a resumed download. */
-export async function repairTurboLiteModel() {
-  if (!globalThis.caches) return false;
-  const report = await inspectTurboLiteCache();
-  if (!report.health.damaged.length) return false;
-  const cache = await caches.open(TURBO_LITE_MODEL_CACHE);
-  let removed = false;
-  for (const url of report.health.damaged) {
-    if (await cache.delete(url)) removed = true;
-  }
-  return removed;
-}
+export const inspectTurboLiteCache = () => inspectModelFiles(expectedLiteFiles());
+export const repairTurboLiteModel = () => repairModelFiles(expectedLiteFiles());
 
 /** True when the saved Lite model cache holds at least one file. */
 export async function hasAnyTurboLiteModelFiles() {
@@ -89,7 +37,7 @@ export async function getTurboLiteOfflineStatus() {
   // The saved model is useful to report even when the offline shell is not
   // available, so a resume or a repair works in every build.
   try {
-    const inspection = await inspectTurboLiteCache().catch(() => null);
+    const inspection = await inspectTurboLiteCache();
     if (inspection) {
       status.download = downloadState({
         expected: inspection.expected,
@@ -97,11 +45,12 @@ export async function getTurboLiteOfflineStatus() {
         complete: inspection.complete,
       });
       status.cacheHealth = inspection.health;
+      status.validBytes = inspection.validBytes;
       status.modelCached = inspection.complete;
       // A cancelled or failed download still holds space until the user removes it.
       status.modelPartial = !inspection.complete && (await hasAnyTurboLiteModelFiles());
     }
-  } catch { /* Storage can be blocked in private browsing. */ }
+  } catch { status.storageBlocked = true; }
   if (!status.supported) return status;
   try {
     const metadata = await (await caches.match('/.orbit-shell-current', { cacheName: shellMeta }))?.json();
@@ -168,7 +117,7 @@ function trimChat(messages) {
 }
 
 /** Stream real generation from the smaller CPU model in an isolated worker. */
-export function createTurboLite({ onProgress, onStats, settings } = {}) {
+export function createTurboLite({ onProgress, onStats, onCrash, settings } = {}) {
   let worker;
   let modelId;
   let task;
@@ -222,19 +171,26 @@ export function createTurboLite({ onProgress, onStats, settings } = {}) {
       if (job.kind === 'load') {
         modelId = TURBO_LITE_MODEL_ID;
         settle(null, modelId);
+      } else if (value?.limited && job.output.trim()) {
+        const error = new TurboAIError('limit', 'Lite reached the reply limit. Ask for a shorter answer or increase Reply length.');
+        error.partial = job.output;
+        settle(error);
       } else if (job.output.trim()) {
         const stats = { ...job.meter.result(), ...(value?.stats ?? {}) };
         onStats?.(stats);
-        settle(null, job.output);
+        settle(null, value?.formattedReply || job.output);
       } else {
         settle(new TurboAIError('empty', 'The model returned an empty reply. Try rephrasing your message.'));
       }
       return;
     }
-    idleTimer(job);
     try {
-      if (kind === 'progress') onProgress?.(normalizeProgress(value));
-      if (kind === 'chunk') {
+      if (kind === 'progress' && job.kind === 'load') {
+        idleTimer(job);
+        onProgress?.(normalizeProgress(value));
+      }
+      if (kind === 'chunk' && job.kind === 'generation' && typeof value === 'string' && value.length) {
+        idleTimer(job);
         job.output += value;
         job.meter.chunk(value);
         job.onChunk?.(value);
@@ -262,13 +218,15 @@ export function createTurboLite({ onProgress, onStats, settings } = {}) {
     idleTimer(job);
     const start = async () => {
       if (kind === 'load') {
-        await prepareRuntime();
+        if (!value.cachedOnly) await prepareRuntime();
         if (job !== task) return;
         const next = new Worker(new URL('./turbo-lite.worker.js', import.meta.url), { type: 'module', name: 'orbit-turbo-lite' });
         worker = next;
         worker.addEventListener('message', event => { if (worker === next) handleMessage(event); });
         function failed() {
-          if (worker === next) reset(new TurboAIError('worker', 'The lightweight AI runtime could not start. If you’re offline, reconnect to finish saving the files.'));
+          if (worker !== next) return;
+          if (!task) onCrash?.();
+          reset(new TurboAIError('worker', 'The lightweight AI runtime could not start. If you’re offline, reconnect to finish saving the files.'));
         }
         worker.addEventListener('error', failed);
         worker.addEventListener('messageerror', failed);
@@ -285,15 +243,15 @@ export function createTurboLite({ onProgress, onStats, settings } = {}) {
     get modelId() { return modelId; },
     get busy() { return Boolean(task); },
     setSettings(next) { currentSettings = next; },
-    async load({ signal } = {}) {
+    async load({ signal, cachedOnly = false } = {}) {
       if (signal?.aborted) throw stopped();
       if (modelId) return modelId;
       if (task?.kind === 'load') return task.promise;
       if (typeof Worker !== 'function' || typeof WebAssembly !== 'object') {
         throw new TurboAIError('wasm', 'The lightweight model needs a browser that supports WebAssembly and background workers.');
       }
-      try { await navigator.storage?.persist?.(); } catch { /* Storage policy may refuse. */ }
-      return request('load', { modelId: TURBO_LITE_MODEL_ID, revision: TURBO_LITE_REVISION, cacheName: TURBO_LITE_MODEL_CACHE }, { signal });
+      if (!cachedOnly) requestPersistence();
+      return request('load', { cachedOnly, modelId: TURBO_LITE_MODEL_ID, revision: TURBO_LITE_REVISION, cacheName: TURBO_LITE_MODEL_CACHE }, { signal });
     },
     async stream(messages, options = {}) {
       if (options.signal?.aborted) throw stopped();

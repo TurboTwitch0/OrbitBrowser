@@ -1,0 +1,192 @@
+{
+  "model": "lite",
+  "when": "2026-12-26T00:05:30.560Z",
+  "verified": true,
+  "runs": [
+    {
+      "id": "greeting",
+      "prompt": "Write one short friendly sentence to a new neighbor.",
+      "inference": true,
+      "reply": "The new neighbor has been very helpful and responsive so far.",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": false,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": false,
+      "stats": {
+        "model": "lite",
+        "when": 1798243567660,
+        "tokens": 15,
+        "firstTokenMs": 2581,
+        "tokensPerSecond": 15.5,
+        "elapsedMs": 3548
+      }
+    },
+    {
+      "id": "definition",
+      "prompt": "In one sentence, what is photosynthesis?",
+      "inference": true,
+      "reply": "1–3 short sentences",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": false,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": false,
+      "stats": {
+        "model": "lite",
+        "when": 1798243570984,
+        "tokens": 5,
+        "firstTokenMs": 3082,
+        "tokensPerSecond": 38.2,
+        "elapsedMs": 3213
+      }
+    },
+    {
+      "id": "steps",
+      "prompt": "Give three short steps to study for a vocabulary test.",
+      "inference": true,
+      "reply": "1– 2 short sentences",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": false,
+        "format": false,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": false,
+      "stats": {
+        "model": "lite",
+        "when": 1798243575025,
+        "tokens": 5,
+        "firstTokenMs": 3670,
+        "tokensPerSecond": 17.5,
+        "elapsedMs": 3955
+      }
+    },
+    {
+      "id": "phase-change",
+      "prompt": "In one short sentence, what is evaporation?",
+      "inference": true,
+      "reply": "1– 2 short sentences",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": false,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": false,
+      "stats": {
+        "model": "lite",
+        "when": 1798243578636,
+        "tokens": 5,
+        "firstTokenMs": 3157,
+        "tokensPerSecond": 13.5,
+        "elapsedMs": 3528
+      }
+    },
+    {
+      "id": "conservation",
+      "prompt": "Give two simple ways to save water at home.",
+      "inference": true,
+      "reply": "1– 2 short sentences",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": false,
+        "format": false,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": false,
+      "stats": {
+        "model": "lite",
+        "when": 1798243582578,
+        "tokens": 5,
+        "firstTokenMs": 3410,
+        "tokensPerSecond": 11.7,
+        "elapsedMs": 3839
+      }
+    },
+    {
+      "id": "thanks",
+      "prompt": "Write a short thank-you note to my teacher for helping with a science project.",
+      "inference": true,
+      "reply": "1– 2 short sentences",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": false,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": false,
+      "stats": {
+        "model": "lite",
+        "when": 1798243587142,
+        "tokens": 5,
+        "firstTokenMs": 4132,
+        "tokensPerSecond": 15.7,
+        "elapsedMs": 4451
+      }
+    },
+    {
+      "id": "biology",
+      "prompt": "In one sentence, why do animals need oxygen?",
+      "inference": true,
+      "reply": "1– 3 short sentences",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": false,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": false,
+      "stats": {
+        "model": "lite",
+        "when": 1798243591740,
+        "tokens": 5,
+        "firstTokenMs": 4115,
+        "tokensPerSecond": 13.2,
+        "elapsedMs": 4495
+      }
+    },
+    {
+      "id": "editing",
+      "prompt": "Rewrite this request politely: Send me the notes now.",
+      "inference": true,
+      "reply": "1– 3 short sentences",
+      "checks": {
+        "nonEmpty": true,
+        "onTopic": false,
+        "format": true,
+        "noPhraseLoop": true,
+        "withinLimit": true
+      },
+      "passed": false,
+      "stats": {
+        "model": "lite",
+        "when": 1798243596739,
+        "tokens": 5,
+        "firstTokenMs": 4454,
+        "tokensPerSecond": 16.8,
+        "elapsedMs": 4752
+      }
+    }
+  ],
+  "notes": [],
+  "scope": "Real offline replies, Precise decoding. Topic, format and loop checks are heuristics. Review the included text for correctness.",
+  "entry": "/assets/index-DPKzsnlY.js",
+  "device": {
+    "webgpuAPI": true,
+    "cores": 5
+  },
+  "coldLoadMs": 29137,
+  "qualityPasses": 0
+}
