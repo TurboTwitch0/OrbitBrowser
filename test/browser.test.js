@@ -4015,3 +4015,180 @@ test('a cross-window clear is not reversed by a stale writer and undo restores t
   await other.evaluate(() => localStorage.setItem('orbit.pages', '{"journalBody":"a new edit"}'));
   assert.match(await page.evaluate(() => localStorage.getItem('orbit.pages')), /a new edit/);
 });
+
+// Seed once per profile. Reload must exercise the saved record, not the fixture.
+function seedManagedTabs() {
+  const key = 'orbit.source-browser.v1';
+  if (localStorage.getItem(key)) return;
+  const tab = (title, path, extra = {}) => ({
+    id: crypto.randomUUID(), entries: [{ url: 'https://example.com/' + path, title, view: { mode: 'reader', scrollTop: 0 } }],
+    spaceId: 'home', index: 0, pinned: false, ...extra,
+  });
+  const tabs = [tab('Biology', 'lab'), tab('Pinned lab', 'lab', { pinned: true }), tab('Current lab', 'lab'),
+    tab('DNA library', 'dna'), tab('CSS basics', 'styles'), tab('Study copy', 'lab', { spaceId: 'study' })];
+  tabs[0].entries.unshift({ url: 'https://example.com/before', title: 'Origins', view: { mode: 'reader', scrollTop: 300 } });
+  tabs[0].entries.push({ url: 'https://example.com/after', title: 'Next' });
+  tabs[0].index = 1;
+  localStorage.setItem(key, JSON.stringify({ tabs, activeId: tabs[2].id, visible: false }));
+}
+const storedDock = page => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.source-browser.v1')));
+const managerData = page => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.tab-manager.v1')));
+
+test('tab manager previews both search fields locally and closes only eligible duplicates after confirmation', async t => {
+  const { page, enter, calls } = await launch(t, '/', { init: seedManagedTabs });
+  await enter('#hero-search-input', 'show duplicate tabs');
+  const panel = page.getByRole('dialog', { name: 'Tab manager', exact: true });
+  const action = name => panel.getByRole('button', { name, exact: true });
+  await panel.waitFor();
+  assert.match(await panel.innerText(), /1 extra copy/);
+  assert.equal((await storedDock(page)).tabs.length, 6);
+  await action('Preview close').click();
+  const confirmation = page.getByRole('alertdialog');
+  await confirmation.waitFor();
+  assert.equal(await confirmation.evaluate(el => el.contains(document.activeElement)), true);
+  await page.keyboard.press('Escape');
+  await confirmation.waitFor({ state: 'hidden' });
+  assert.equal(await panel.isVisible(), true);
+  await action('Preview close').click();
+  await confirmation.getByRole('button', { name: 'Close 1 tab', exact: true }).click();
+  await panel.getByText(/Restore point saved/).waitFor();
+  assert.deepEqual((await storedDock(page)).tabs.map(item => item.entries[item.index].title),
+    ['Pinned lab', 'Current lab', 'DNA library', 'CSS basics', 'Study copy']);
+  assert.equal((await managerData(page)).restorePoints[0].tabs[0].index, 1);
+  await action('Undo').click();
+  assert.equal((await storedDock(page)).tabs.length, 6);
+  assert.equal((await managerData(page)).restorePoints.length, 0);
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'hidden' });
+  await enter('#command-input', 'Move my biology tabs to Study');
+  await action('Apply').waitFor();
+  await panel.locator('#orbit-tabs-question').fill('Move CSS tabs to Workshop');
+  assert.equal(await action('Apply').count(), 0);
+  await action('Preview').click();
+  await action('Apply').click();
+  assert.deepEqual((await storedDock(page)).tabs.map(tab => tab.spaceId), ['home', 'home', 'home', 'home', 'workshop', 'study']);
+  assert.deepEqual(calls, []);
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.recent-searches.v1')), null);
+});
+
+test('tab manager groups and named sessions preserve order, selected visit, space, pin and group across reloads', async t => {
+  const { page, enter } = await launch(t, '/', { init: seedManagedTabs });
+  await page.keyboard.press('Alt+Shift+m');
+  const panel = page.locator('dialog.orbit-tabs-dialog');
+  const action = name => panel.getByRole('button', { name, exact: true });
+  await action('Group by topic').click();
+  await action('Apply').click();
+  await panel.getByLabel('New group name').fill('Field work');
+  await action('Add group').click();
+  await action('Details for Biology').click();
+  const details = panel.locator('.orbit-tabs-preview');
+  await details.getByLabel('Group', { exact: true }).selectOption({ label: 'Field work' });
+  await action('Details for Biology').click();
+  await panel.locator('.orbit-tabs-preview').getByLabel('Space', { exact: true }).selectOption('workshop');
+  await action('Move Biology later in tab strip').click();
+  const original = await storedDock(page);
+  const groupId = original.tabs[1].group;
+  assert.equal((await managerData(page)).groups[groupId].name, 'Field work');
+  assert.equal(original.tabs[1].spaceId, 'workshop');
+  await action('Sessions').click();
+  await panel.getByLabel('Session name').fill('Field Lab');
+  await action('Save 6 tabs').click();
+  await action('Save snapshot').click();
+  assert.equal((await managerData(page)).snapshots.length, 1);
+  await action('Close tab manager').click();
+  await page.reload();
+  await enter('#command-input', 'Close all tabs');
+  await action('Review close').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm and close' }).click();
+  await panel.getByText(/Restore point saved/).waitFor();
+  assert.equal((await storedDock(page)).tabs.length, 0);
+  await page.reload();
+  await enter('#command-input', 'Restore my Field Lab session');
+  await action('Apply').click();
+  await panel.waitFor({ state: 'hidden' });
+  await page.locator('.orbit-source-tab[data-active=true]').waitFor();
+  const restored = await storedDock(page);
+  assert.equal(restored.tabs.length, 6);
+  assert.equal(restored.activeId, restored.tabs[2].id);
+  assert.equal(restored.tabs[0].pinned, true);
+  assert.deepEqual(restored.tabs[1].entries, original.tabs[1].entries);
+  assert.equal(restored.tabs[1].index, 1);
+  assert.equal(restored.tabs[1].group, groupId);
+  await page.getByRole('button', { name: 'Manage source tabs', exact: true }).click();
+  await action('Recently closed · 6').click();
+  await panel.getByLabel('Search recently closed tabs').fill('Biology');
+  await action('Reopen').click();
+  const reopened = await storedDock(page);
+  assert.deepEqual(reopened.tabs.at(-1).entries, original.tabs[1].entries);
+  assert.equal(reopened.tabs.at(-1).index, 1);
+});
+
+test('tab manager refuses a stale, full or disabled record and rolls back a failed second write', async t => {
+  const { page, enter } = await launch(t, '/', { init: seedManagedTabs });
+  const original = await storedDock(page);
+  const panel = page.locator('dialog.orbit-tabs-dialog');
+  const action = name => panel.getByRole('button', { name, exact: true });
+  await enter('#command-input', 'Close all tabs');
+  await panel.waitFor();
+  await page.evaluate(() => {
+    const base = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === window.__blockKey) throw new DOMException('Full', 'QuotaExceededError');
+      if (key === window.__disabledKey) return false;
+      return base.call(this, key, value);
+    };
+  });
+  for (const key of ['orbit.tab-manager.v1', 'orbit.source-browser.v1']) {
+    await page.evaluate(key => { window.__blockKey = key; }, key);
+    await action('Review close').click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm and close' }).click();
+    await panel.getByRole('alert').filter({ hasText: /storage is full/ }).waitFor();
+    assert.equal(await managerData(page), null);
+    assert.deepEqual(await storedDock(page), original);
+  }
+  await page.evaluate(() => { window.__blockKey = ''; window.__disabledKey = 'orbit.tab-manager.v1'; });
+  await action('Review close').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm and close' }).click();
+  await panel.getByRole('alert').filter({ hasText: /disabled/ }).waitFor();
+  assert.deepEqual(await storedDock(page), original);
+  const second = await page.context().newPage();
+  await second.goto(origin);
+  await second.waitForSelector('.shell');
+  await second.keyboard.press('Alt+Shift+m');
+  await second.locator('.orbit-tabs-dialog').getByLabel('New group name').fill('Another window');
+  await second.getByRole('button', { name: 'Add group', exact: true }).click();
+  await page.evaluate(() => { window.__disabledKey = ''; });
+  await action('Review close').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm and close' }).click();
+  await panel.getByRole('alert').filter({ hasText: /another window/ }).waitFor();
+  assert.deepEqual(await storedDock(page), original);
+  assert.equal(Object.values((await managerData(page)).groups)[0].name, 'Another window');
+});
+
+test('tab manager remains keyboard and touch accessible in a small private window without persisting changes', async t => {
+  const { page } = await launch(t, '/', { init: seedManagedTabs, viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
+  const initial = await storedDock(page);
+  await page.evaluate(() => sessionStorage.setItem('orbit.private-session.v1', '1'));
+  await page.reload();
+  await page.locator('#orbit-private-badge').waitFor();
+  await page.keyboard.press('Alt+Shift+m');
+  const panel = page.locator('.orbit-tabs-dialog');
+  await panel.waitFor();
+  for (const size of [[320,568],[568,320],[390,360]]) {
+    await page.setViewportSize({ width: size[0], height: size[1] });
+    await panel.getByRole('button', { name: 'Sessions', exact: true }).tap();
+    assert.ok(await panel.evaluate(el => [...el.querySelectorAll('.orbit-tabs-scroll,.orbit-tabs-body,.orbit-tabs-toolbar')].every(node =>
+      node.clientWidth && node.scrollWidth <= node.clientWidth + 1)));
+    await panel.getByLabel('Session name').fill('Transient garden');
+    await panel.getByRole('button', { name: 'Save 6 tabs', exact: true }).tap();
+    await panel.getByRole('alert').filter({ hasText: /disabled/ }).waitFor();
+    assert.equal(await managerData(page), null);
+    await panel.getByRole('button', { name: 'Tabs', exact: true }).tap();
+    await page.keyboard.press('Tab');
+    assert.ok(await panel.evaluate(node => node.contains(document.activeElement)));
+  }
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'hidden' });
+  assert.deepEqual(await storedDock(page), initial);
+  assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes('Transient garden')), false);
+});

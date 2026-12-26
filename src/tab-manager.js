@@ -194,22 +194,24 @@ export function topicWords(query) {
 }
 
 /** Tabs related to a topic, a keyword or an existing tab title. */
-export function relatedTabs(tabs, query, { limit = 30 } = {}) {
+export function relatedTabs(tabs, query, { limit = 30, requireAll = false, groups = {} } = {}) {
   const words = topicWords(query);
   if (!words.length) return [];
-  const topicMatch = TOPIC_DEFS.find(topic => words.some(word => topic.key === word || topic.name.toLowerCase().includes(word)));
   const scored = [];
   for (const tab of tabs) {
     const title = fold(tabTitle(tab));
     const url = fold(tabUrlOf(tab));
     const topic = topicFor(tab);
+    const matches = new Set(topicWords(topic.name + ' ' + (groups[tab.group]?.name || '') + ' ' + tab.spaceId));
+    const exactTitle = new Set(topicWords(title));
+    const exactUrl = new Set(topicWords(url));
     let score = 0;
     for (const word of words) {
-      if (title.includes(word)) score += 4;
-      else if (url.includes(word)) score += 2;
-      else if (topic.key === word) score += 3;
+      if (exactTitle.has(word) || !requireAll && title.includes(word)) score += 4;
+      else if (exactUrl.has(word) || !requireAll && url.includes(word)) score += 2;
+      else if (matches.has(word) || topic.key === word) score += 3;
+      else if (requireAll) { score = 0; break; }
     }
-    if (topicMatch && topic.key === topicMatch.key) score += 3;
     if (score > 0) scored.push({ tab, score, topic: topic.name });
   }
   return scored.sort((a, b) => b.score - a.score).slice(0, limit);
@@ -221,9 +223,9 @@ export function relatedTabs(tabs, query, { limit = 30 } = {}) {
 export function memoryEstimate(tab, pageBytes = null) {
   if (tab.suspended) return { measured: false, bytes: null, state: 'suspended', note: 'Suspended. The page is not loaded.' };
   if (Number.isFinite(pageBytes) && pageBytes > 0) {
-    return { measured: true, bytes: pageBytes, state: 'loaded', note: 'Measured from the page text held in memory.' };
+    return { measured: true, bytes: pageBytes, state: 'loaded', note: 'UTF-8 size of the Reader paragraphs held by Orbit. Browser memory usage is unknown.' };
   }
-  return { measured: false, bytes: null, state: 'loaded', note: 'Not measured. Orbit does not keep the text of this page.' };
+  return { measured: false, bytes: null, state: 'loaded', note: 'No Reader text held for this page. Browser memory usage is unknown.' };
 }
 
 export function formatBytes(bytes) {
@@ -251,7 +253,7 @@ export function suspendPlan(tabs, activeId, { loadedIds } = {}) {
   const list = tabs.filter(tab => tab.id !== activeId && !tab.pinned && !tab.suspended
     && (!loadedIds || loadedIds.has(tab.id)));
   return { tabIds: list.map(tab => tab.id), skippedActive: tabs.some(tab => tab.id === activeId && !tab.suspended && !tab.pinned),
-    reason: 'Pinned tabs and the active tab stay loaded. A page with text you typed and did not send can lose that text when suspended.' };
+    reason: 'Pinned tabs and the active tab keep their Reader text.' };
 }
 
 export function suspendTabs(tabs, ids, activeId) {
@@ -435,10 +437,10 @@ export function withRestorePoint(manager, { label, reason, now = Date.now(), ...
 export { parseTabCommand } from './tab-command.js';
 
 /** Preview a parsed command against real tabs. Read-only: nothing changes. */
-export function previewTabCommand(command, { tabs = [], groups = {}, sessions = [], activeId = '', now = Date.now() } = {}) {
+export function previewTabCommand(command, { tabs = [], groups = {}, sessions = [], activeId = '', pageBytesById, now = Date.now() } = {}) {
   if (!command) return { ok: false, text: 'That is not a tab command. Try “Organize my tabs” or “Show duplicate tabs”.' };
   const byId = new Map(tabs.map(tab => [tab.id, tab]));
-  const related = command.topic ? relatedTabs(tabs, command.topic).map(row => row.tab) : tabs;
+  const related = command.topic ? relatedTabs(tabs, command.topic, { requireAll: true, groups }).map(row => row.tab) : tabs;
   switch (command.action) {
     case 'closed':
     case 'sessions':
@@ -450,12 +452,13 @@ export function previewTabCommand(command, { tabs = [], groups = {}, sessions = 
       const likely = dupes.filter(item => item.kind === 'likely').length;
       const parts = [];
       if (exactCopies) parts.push(exactCopies + ' extra ' + (exactCopies === 1 ? 'copy' : 'copies') + ' of a page');
+      if (!exactCopies && dupes.some(item => item.kind === 'exact')) parts.push('All identical tabs are pinned or active');
       if (likely) parts.push(likely + ' possible ' + (likely === 1 ? 'pair' : 'pairs') + ' with similar addresses or titles');
       return { ok: true, readOnly: true, action: 'duplicates', pairs: dupes.map(item => ({ ...item, keepTitle: tabTitle(byId.get(item.keep) || {}), duplicateTitles: item.duplicateIds.map(id => tabTitle(byId.get(id) || {})) })),
-        summary: parts.length ? parts.join('; ') + '.' : 'No duplicate tabs were found.' };
+        summary: parts.length ? parts.join('. ') + '.' : 'No duplicate tabs were found.' };
     }
     case 'find': {
-      const rows = relatedTabs(tabs, command.topic);
+      const rows = relatedTabs(tabs, command.topic, { groups });
       return { ok: true, readOnly: true, action: 'find', topic: command.topic, tabIds: rows.map(row => row.tab.id),
         items: rows.map(row => ({ tabId: row.tab.id, title: tabTitle(row.tab), url: tabUrlOf(row.tab), topic: row.topic, spaceId: row.tab.spaceId })),
         summary: rows.length ? `${rows.length} ${rows.length === 1 ? 'tab matches' : 'tabs match'} “${command.topic}”.` : `No open tab matches “${command.topic}”.` };
@@ -465,9 +468,10 @@ export function previewTabCommand(command, { tabs = [], groups = {}, sessions = 
       if (!target.length) return { ok: false, text: command.topic ? `No open tab matches “${command.topic}”.` : 'Open some pages to organize them.' };
       const planned = planOrganize(target, groups);
       if (!planned.assigned) return { ok: false, text: 'Matching tabs are already grouped.' };
-      const names = [...new Set(planned.tabs.map(tab => tab.group).filter(Boolean)
+      const changed = planned.tabs.filter((tab, index) => tab.group !== target[index].group);
+      const names = [...new Set(changed.map(tab => tab.group).filter(Boolean)
         .map(id => planned.groups[id]?.name || id))];
-      return { ok: true, action: 'organize', tabIds: target.map(tab => tab.id), groups: planned.groups, assignments: planned.tabs,
+      return { ok: true, action: 'organize', tabIds: changed.map(tab => tab.id), groups: planned.groups, assignments: changed,
         summary: `Group ${planned.assigned} ${planned.assigned === 1 ? 'tab' : 'tabs'} into ${names.length} ${names.length === 1 ? 'group' : 'groups'}: ${names.join(', ')}.`,
         changes: names };
     }
@@ -482,10 +486,11 @@ export function previewTabCommand(command, { tabs = [], groups = {}, sessions = 
     case 'suspend': {
       const pool = related;
       const activeTabId = activeId || tabs.find(tab => tab.active)?.id;
-      const plan = suspendPlan(pool, activeTabId);
-      if (!plan.tabIds.length) return { ok: false, text: 'Nothing can be suspended safely. The active tab and pinned tabs stay loaded.' };
+      const loadedIds = pageBytesById && new Set(Object.keys(pageBytesById).filter(key => pageBytesById[key] > 0));
+      const plan = suspendPlan(pool, activeTabId, { loadedIds });
+      if (!plan.tabIds.length) return { ok: false, text: 'No matching inactive, unpinned tabs have Reader text to release.' };
       return { ok: true, action: 'suspend', tabIds: plan.tabIds, reason: plan.reason,
-        summary: `Suspend ${plan.tabIds.length} ${plan.tabIds.length === 1 ? 'tab' : 'tabs'}. They stay in the tab strip and reload when you select them.` };
+        summary: `Release Reader text in ${plan.tabIds.length} ${plan.tabIds.length === 1 ? 'tab' : 'tabs'}. They stay in the tab strip and reload when you select them.` };
     }
     case 'move-space': {
       const move = related.filter(tab => tab.spaceId !== command.spaceId);
@@ -505,7 +510,7 @@ export function previewTabCommand(command, { tabs = [], groups = {}, sessions = 
         summary: `Open “${session.name}” from ${new Date(session.createdAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. It has ${session.tabs.length} ${session.tabs.length === 1 ? 'tab' : 'tabs'} in the saved snapshot.` };
     }
     case 'cleanup': {
-      const recommendations = cleanupPlan(tabs, { now, activeId });
+      const recommendations = cleanupPlan(tabs, { now, activeId, pageBytesById });
       return { ok: true, readOnly: true, action: 'cleanup', recommendations,
         summary: recommendations.length ? `${recommendations.length} cleanup ${recommendations.length === 1 ? 'recommendation' : 'recommendations'}.` : 'Nothing to clean up right now.' };
     }

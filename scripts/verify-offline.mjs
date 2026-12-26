@@ -33,7 +33,7 @@ try {
   const assets = await page.evaluate(() => performance.getEntriesByType('resource')
     .map(entry => new URL(entry.name).pathname).filter(name => name.startsWith('/assets/') && name.endsWith('.js')));
   assert.ok(assets.some(name => name.startsWith('/assets/index-')));
-  assert.deepEqual(assets.filter(name => /\/(?:react-vendor|App|AgentDashboard|turbo|canvas)-/.test(name)), []);
+  assert.deepEqual(assets.filter(name => /\/(?:react-vendor|App|AgentDashboard|turbo|canvas|TabManagerPanel)-/.test(name)), []);
   const scripts = await Promise.all([...new Set(assets)].map(name => readFile(new URL('../dist' + name, import.meta.url))));
   const bytes = scripts.reduce((n, file) => n + file.length, 0);
   const gzip = scripts.reduce((n, file) => n + gzipSync(file).length, 0);
@@ -48,6 +48,24 @@ try {
   await page.getByRole('option', { name: /Garden pages/ }).click();
   await page.locator('.orbit-remote-reader').waitFor();
   assert.match(await page.locator('.orbit-remote-excerpt').first().innerText(), /growing cilantro/);
+  const manager = page.locator('dialog.orbit-tabs-dialog');
+  const manage = name => manager.getByRole('button', { name, exact: true });
+  await page.getByRole('button', { name: 'Manage source tabs', exact: true }).click({ timeout: 5000 });
+  await manage('Sessions').click();
+  await manager.getByLabel('Session name').fill('Garden review');
+  await manage('Save 1 tab').click();
+  await manager.getByText(/Saved “Garden review”/).waitFor();
+  await manage('Tabs').click();
+  await manage('Close Garden pages').click({ timeout: 5000 });
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Close tab', exact: true }).click();
+  await manager.getByText(/Restore point saved/).waitFor();
+  await manage('Close tab manager').click();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await enter('#command-input', 'Restore my Garden review session');
+  await manage('Apply').click();
+  await page.locator('.orbit-remote-reader').waitFor();
+  assert.match(await page.locator('.orbit-remote-excerpt').first().innerText(), /growing cilantro/);
+  console.log('Restored a closed reading session from a deferred chunk after an offline reload.');
   await page.getByRole('button', { name: 'Close browser', exact: true }).click();
   await page.goto(origin + '/#orbit-dashboard');
   await page.locator('#orbit-dashboard-query').waitFor();

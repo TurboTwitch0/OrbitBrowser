@@ -49,7 +49,7 @@ const CATALOG = [
   ['orbit.search-frequency.v1', 'Search and question frequency', 'history', 'recent'],
   ['orbit.saved-searches.v1', 'Saved searches', 'history', 'recent'],
   ['orbit.source-browser.v1', 'Source pane tabs and page history', 'history', 'history'],
-  ['orbit.tab-manager.v1', 'Tab manager sessions', 'boards', 'history'],
+  ['orbit.tab-manager.v1', 'Tab manager sessions', 'history', 'history'],
   ['orbit.workspace-positions.v1', 'Panel scroll positions', 'settings', 'recent'],
   ['orbit.agent-position.v1', 'Ask Turbo AI scroll position', 'settings', 'recent'],
   ['orbit.draft.note.v1', 'Note draft', 'chats', 'drafts'],

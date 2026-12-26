@@ -270,7 +270,25 @@
   padding: 6px 10px 0;
   background: #181626;
 }
+.orbit-source-manager {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 5px;
+  min-width: 46px;
+  border: 1px solid #f3c5ad26;
+  color: #ffc5a4;
+  background: #262134;
+  font-size: 12px;
+  border-radius: 10px 10px 0 0;
+}
+.orbit-source-manager:hover { background: #3b2b3b; }
 .orbit-source-tab {
+  scroll-margin-inline-start: 52px;
   display: flex;
   min-width: min(134px, 64cqw);
   max-width: min(223px, 75cqw);
@@ -416,7 +434,13 @@
 @media (prefers-reduced-motion: reduce) {
   .orbit-remote-loading svg { animation: none; }
 }
+.orbit-compact-tabs { display: none; }
 @container (max-height: 470px) {
+  .orbit-compact-tabs {
+    display: inline-flex; flex: none; min-width: 36px; min-height: 36px;
+    align-items: center; justify-content: center; border-radius: 8px;
+    color: #ffc6a5; background: #ffc6a512; border: 1px solid #ffc6a52e;
+  }
   .orbit-recovery > div { max-width: none; }
   .orbit-recovery { padding: 12px 16px; }
   .orbit-recovery-mark { display: none; }
@@ -424,7 +448,7 @@
   .orbit-recovery p { margin-bottom: 10px; font-size: 12px; }
   .orbit-recovery-actions { gap: 5px; }
   .orbit-recovery-actions :is(button, a) { min-height: 33px; font-size: 11px; padding: 5px 8px; }
-  .orbit-source-tabs:has(.orbit-source-tab:only-child) { display: none; }
+  .orbit-source-tabs:has(.orbit-source-tab:only-of-type) { display: none; }
   .orbit-remote-header { min-height: 36px; padding-block: 1px; }
   .orbit-remote-mode-row, .orbit-remote-address-bar { padding-block: 3px; }
 }
@@ -581,6 +605,10 @@
 }
 @container (max-height: 410px) and (max-width: 640px) {
   .orbit-remote-mode-row button svg { display: none; }
+}
+@container (max-height: 470px) and (max-width: 365px) {
+  .orbit-remote-header { padding-inline: 5px; gap: 3px; }
+  .orbit-remote:has(.orbit-remote-footer) .orbit-compact-external { font-size: 11px; }
 }
 
 /* Reader reading progress */

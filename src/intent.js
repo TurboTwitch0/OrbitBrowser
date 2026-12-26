@@ -12,6 +12,7 @@ import { normalizeQuestion } from './language.js';
 import { autocomplete, findPassage, loadSavedSearches, loadSearchFrequency, parseSearchQuery, savedSearchMatches, searchWorkspace, semanticDocuments } from './search-engine.js';
 import { loadHighlights } from './highlights.js';
 import { AGENT_MENU } from './agent-menu.js';
+import { parseTabCommand } from './tab-command.js';
 
 export { AGENT_MENU };
 export const agentById = id => AGENT_MENU.find(item => item.id === id);
@@ -250,6 +251,13 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
   if (selectedAgent) {
     add('TurboAgents', [{ type: 'ask', workflow: selectedAgent.id, icon: selectedAgent.icon,
       title: query || selectedAgent.detail, subtitle: '@' + selectedAgent.name }]);
+    return { groups };
+  }
+  const tabRequest = parseTabCommand(query, { inManager: false });
+  if (tabRequest) {
+    add('Source tabs', [{ type: 'manage-tabs', icon: 'globe',
+      title: tabRequest.action === 'manager' ? 'Open tab manager' : tabRequest.text,
+      subtitle: 'Tab manager · Preview on this device', command: tabRequest.action === 'manager' ? '' : tabRequest.text }]);
     return { groups };
   }
   const saved = loadSavedSearches();

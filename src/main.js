@@ -610,6 +610,7 @@ function dialogs() {
           <li><span><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>K</kbd></span><em>Search or run a command</em></li>
           <li><span><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd></span><em>Toggle Canvas</em></li>
           <li><span><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd></span><em>Reopen a closed source tab</em></li>
+          <li><span><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd></span><em>Manage source tabs</em></li>
           <li><span><kbd>Esc</kbd></span><em>Clear a filter or close an overlay</em></li>
           <li><span><kbd>@</kbd></span><em>Mention an agent in Turbo AI</em></li>
         </ul></details>
@@ -618,6 +619,7 @@ function dialogs() {
         <h3 id="settings-group-data">Data and backup</h3>
         <div class="settings-backup"><span>Notes backup</span><div><button type="button" class="utility-button" id="export-notes">Export notes</button><button type="button" class="utility-button" id="import-notes">Import notes</button></div><input id="import-notes-file" type="file" accept=".json,application/json" hidden aria-label="Import notes file"><p id="notes-backup-status" class="dialog-copy" role="status"></p></div>
         <div class="settings-backup"><span>Study progress</span><div><button type="button" class="utility-button" id="clear-study-progress">Reset study progress</button></div><p id="study-progress-status" class="dialog-copy" role="status"></p></div>
+        <div class="settings-backup"><span>Browsing sessions</span><div><button type="button" class="utility-button" id="open-tab-manager">Manage source tabs</button></div><p class="dialog-copy">Group pages, reopen recently closed tabs or save a set of sources.</p></div>
         <div class="settings-backup"><span>Privacy</span><div><button type="button" class="utility-button" id="open-privacy-center">Open Privacy Center</button></div><p class="dialog-copy">See what is stored, what can leave this device, and remove saved data.</p></div>
         <details class="settings-device" id="device-data"><summary>Saved in this browser</summary>
         </details>
@@ -1083,6 +1085,7 @@ function searchableSpaces(onCanvas = false) {
 }
 
 function chooseIntent(choice, query) {
+  if (choice.type === 'manage-tabs') return orbitWorkspace.manageTabs(choice.command);
   if (choice.type === 'space') return selectSpace(choice.spaceId);
   if (choice.type === 'tab') {
     if (choice.sourceId) return orbitWorkspace.selectSource(choice.sourceId, choice.quote, choice.url);
@@ -1485,6 +1488,10 @@ app.addEventListener('click', async event => {
   }   else if (control.id === 'settings-toggle') openDialog('#settings-dialog', '#settings-name');
   else if (control.id === 'add-note') openNoteDialog();
   else if (control.id === 'open-privacy-center') openPrivacyCenter();
+  else if (control.id === 'open-tab-manager') {
+    closeDialog(app.querySelector('#settings-dialog'));
+    orbitWorkspace.manageTabs();
+  }
   else if (control.id === 'export-notes') exportNotesFile();
   else if (control.id === 'import-notes') app.querySelector('#import-notes-file')?.click();
   else if (control.id === 'clear-study-progress') resetStudyProgress();

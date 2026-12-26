@@ -2,14 +2,10 @@ import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, us
 import { createRoot } from 'react-dom/client';
 import { createPortal, flushSync } from 'react-dom';
 import { RemoteView } from './RemoteView.jsx';
-import { DOCK_STORAGE, MAX_TABS, RESUME_STORAGE, addSourceTabs, closeSourceTab, currentSource, duplicateSourceTab, navigateSource, reopenClosedSourceTab, restoreDock, sourceEntry, togglePinSourceTab } from './browser-tabs.js';
+import { DOCK_STORAGE, MAX_TABS, RESUME_STORAGE, activateSource, addSourceTabs, closeSourceTab, currentSource, duplicateSourceTab, navigateSource, reopenClosedSourceTab, restoreDock, sourceEntry, togglePinSourceTab } from './browser-tabs.js';
 import { read, save } from './state.js';
 import { getReaderPage } from './online.js';
-import { TabManager } from './TabManager.jsx';
-import {
-  MANAGER_STORAGE, MAX_SESSIONS, createSession, groupTabs, newId, normalizeManager, parseTabCommand, planOrganize,
-  previewTabCommand, restoreSessionTabs, resumeTab, suspendPlan, suspendTabs, takeSnapshot, withRestorePoint, withSnapshot,
-} from './tab-manager.js';
+import { sourceRecord, sourceWarning } from './source-storage.js';
 
 // Keep the separate chunk and render as soon as it resolves. Suspending a
 // second time after the panel import delayed even a preloaded composer.
@@ -59,17 +55,24 @@ export function App({ workspace, bridge, split, legacy }) {
   const pendingCalls = useRef([]);
   const readyWaiters = useRef([]);
   const skipPending = useRef(false);
-  const [dock, renderDock] = useState(() => restoreDock(read(DOCK_STORAGE, null)));
+  const [dockStore] = useState(() => sourceRecord(DOCK_STORAGE, restoreDock));
+  const [dock, renderDock] = useState(dockStore.load);
   const dockRef = useRef(dock);
-  const managerRef = useRef(normalizeManager(read(MANAGER_STORAGE, null)));
-  const [manager, setManagerState] = useState(managerRef.current);
-  const [managerOpen, setManagerOpen] = useState(false);
-  const [managerCommand, setManagerCommand] = useState('');
-  const [undoLabel, setUndoLabel] = useState('');
-  const undoStack = useRef([]);
+  const dirty = useRef(false);
+  const warned = useRef('');
+  const [manager, showManager] = useState(null);
+  const openManager = useCallback(async (command = '') => {
+    try {
+      const { default: Panel } = await import('./TabManagerPanel.jsx');
+      showManager({ Panel, command });
+    } catch {
+      workspace.notify('Tab manager could not load. Reconnect to update Orbit and retry.', 'error');
+    }
+  }, [workspace]);
   const pages = useRef(new Map());
   const views = useRef(new WeakMap());
-  const checkpoint = useRef(read(RESUME_STORAGE, null));
+  const [savedCheckpoint] = useState(() => read(RESUME_STORAGE, null));
+  const checkpoint = useRef(savedCheckpoint);
   const writeTimer = useRef(null);
   const [retained, keepFrame] = useState(false);
   const [passage, setPassage] = useState(null);
@@ -112,8 +115,16 @@ export function App({ workspace, bridge, split, legacy }) {
   // visits to the same URL. Reader content is never persisted to this store.
   const flush = useCallback(() => {
     clearTimeout(writeTimer.current);
-    save(DOCK_STORAGE, withViews(dockRef.current));
-  }, []);
+    if (!dirty.current) return;
+    const result = dockStore.save(withViews(dockRef.current));
+    if (result.ok) {
+      dirty.current = false;
+      warned.current = '';
+    } else if (warned.current !== result.error) {
+      warned.current = result.error;
+      if (result.error !== 'disabled') workspace.notify('Tab changes are only in this window. ' + sourceWarning(result.error), 'error');
+    }
+  }, [dockStore, workspace]);
 
   function restorePage(id, entry) {
     const cached = pages.current.get(id);
@@ -125,9 +136,26 @@ export function App({ workspace, bridge, split, legacy }) {
   // A lookup can finish after the user has changed tabs. Always apply its result to the current dock.
   const setDock = useCallback(update => {
     const next = update(dockRef.current);
+    if (dockRef.current === next) return;
+    dirty.current = true;
     dockRef.current = next;
     renderDock(next);
   }, []);
+
+  // Manager changes are committed before they become visible. An unavailable
+  // recovery copy must never be followed by a destructive tab operation.
+  function commitDock(next) {
+    const result = dockStore.save(next);
+    if (!result.ok) return result;
+    clearTimeout(writeTimer.current);
+    dirty.current = false;
+    dockRef.current = next;
+    const kept = new Set(next.tabs.filter(tab => !tab.suspended).map(tab => tab.id));
+    for (const id of pages.current.keys()) if (!kept.has(id)) pages.current.delete(id);
+    setPassage(null);
+    renderDock(next);
+    return result;
+  }
 
   const pauseBrowser = useCallback(() => {
     if (!dockRef.current.visible) return;
@@ -196,17 +224,18 @@ export function App({ workspace, bridge, split, legacy }) {
     const cached = pages.current.get(activeId);
     const page = cached?.url === currentSource(tab).url ? cached.page : null;
     setPassage(quote ? { id: activeId, quote, url: currentSource(tab).url, page } : null);
-    setDock(current => ({ ...current, activeId, visible: true }));
+    setDock(current => activateSource(current, activeId));
     return true;
   }
 
   function rememberPage(tabId, url, page, mode, scrollTop = 0) {
     const tab = dockRef.current.tabs.find(tab => tab.id === tabId);
     const entry = currentSource(tab);
-    if (entry?.url !== url) return;
+    if (entry?.url !== url || tab.suspended) return;
     pages.current.set(tabId, { url, page });
     const view = { mode, scrollTop };
     views.current.set(entry, view);
+    dirty.current = true;
     clearTimeout(writeTimer.current);
     writeTimer.current = setTimeout(flush, 160);
     const title = page?.title;
@@ -235,7 +264,7 @@ export function App({ workspace, bridge, split, legacy }) {
 
   function move(delta) {
     setDock(current => ({ ...current, tabs: current.tabs.map(tab => tab.id === current.activeId ? {
-      ...tab, index: Math.max(0, Math.min(tab.entries.length - 1, tab.index + delta)),
+      ...tab, usedAt: Date.now(), index: Math.max(0, Math.min(tab.entries.length - 1, tab.index + delta)),
     } : tab) }));
   }
 
@@ -302,11 +331,14 @@ export function App({ workspace, bridge, split, legacy }) {
 
   useEffect(() => {
     const onKey = event => {
-      if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || event.key.toLowerCase() !== 't') return;
+      if (event.defaultPrevented || document.querySelector('dialog[open]') || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || event.key.toLowerCase() !== 't') return;
       const current = dockRef.current;
       if (!current.closed?.length) return;
       const next = reopenClosedSourceTab(current);
-      if (next === current) return;
+      if (next === current) {
+        workspace.notify('Close a source tab before reopening another one.', 'error');
+        return;
+      }
       event.preventDefault();
       setDock(() => next);
       const tab = next.tabs.find(item => item.id === next.activeId);
@@ -326,9 +358,27 @@ export function App({ workspace, bridge, split, legacy }) {
   }
 
   useImperativeHandle(bridge, () => ({ show: showDashboard, ask, open: openSource, openMany, sources, selectSource,
-    related,
+    related, manageTabs: openManager,
   }));
   useEffect(flush, [dock, flush]);
+  useEffect(() => {
+    const sync = event => {
+      if (event.key !== null && event.key !== DOCK_STORAGE) return;
+      if (dirty.current || manager || dockStore.state() !== 'stale') return;
+      const previous = dockRef.current;
+      // Never replace a live form or start a network request just because
+      // another window switched tabs. Conflicting saves are refused above.
+      if (previous.visible || retained) return;
+      const next = { ...dockStore.load(), visible: false };
+      const live = new Set(next.tabs.filter(tab => !tab.suspended).map(tab => tab.id));
+      for (const id of pages.current.keys()) if (!live.has(id)) pages.current.delete(id);
+      checkpoint.current = null;
+      dockRef.current = next;
+      renderDock(next);
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [dockStore, manager, retained]);
   useEffect(() => {
     let live = true;
     queueMicrotask(() => {
@@ -402,7 +452,7 @@ export function App({ workspace, bridge, split, legacy }) {
         setDashboard(true);
       } else showWorkspace();
     }
-    setDock(current => ({ ...current, visible: true }));
+    setDock(current => activateSource(current, current.activeId));
     requestAnimationFrame(() => requestAnimationFrame(() => setResuming(false)));
   }
 
@@ -451,11 +501,14 @@ export function App({ workspace, bridge, split, legacy }) {
         onWorkspace={showWorkspace} hasSession={hasSession} onReopen={reopen} snapshot={snapshot} onReady={dashboardReady}
         onTab={openWorkspaceTab} onSelectSource={selectSource} saveNote={workspace.saveNote} notify={workspace.notify} />
     </DashboardBoundary>}
+    {manager && createPortal(<manager.Panel dock={dock} currentDock={() => withViews(dockRef.current)}
+      command={manager.command} pages={pages.current} dockState={dockStore.state} onCommit={commitDock}
+      onSelect={selectSource} onClose={() => showManager(null)} />, document.body)}
     {createPortal(<>
       <div className="orbit-divider" role="separator" aria-label="Resize browser pane" aria-orientation={stacked ? 'horizontal' : 'vertical'} aria-controls="orbit-remote-view" aria-valuemin={28} aria-valuemax={66} aria-valuenow={Math.round(dock.expanded ? 66 : dock.width)} tabIndex={dock.visible ? 0 : -1} aria-hidden={!dock.visible}
         onKeyDown={dividerKey} onPointerDown={event => { if (event.button !== 0) return; pointer.current = event.pointerId; event.currentTarget.setPointerCapture(event.pointerId); setDragging(true); }} onPointerMove={moveDivider} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} />
       <div className="orbit-split-remote" aria-hidden={!dock.visible} inert={!dock.visible}>
-        {(dock.visible || retained && dock.tabs.length > 0) && <RemoteView dock={dock} singlePane={singlePane} readerRequest={readerRequest} onSelect={selectSource} restorePage={restorePage}
+        {(dock.visible || retained && dock.tabs.length > 0) && <RemoteView dock={dock} singlePane={singlePane} readerRequest={readerRequest} onSelect={selectSource} onManage={() => openManager()} restorePage={restorePage}
           passage={passage} onLocated={() => setPassage(null)}
           onAskPage={selection => {
             const current = snapshot().page;
@@ -469,7 +522,7 @@ export function App({ workspace, bridge, split, legacy }) {
             setDock(current => closeSourceTab(withViews(current), id));
           }}
           onDuplicate={id => setDock(current => {
-            const next = duplicateSourceTab(withViews(current), id);
+            const next = current.tabs.length >= MAX_TABS ? current : duplicateSourceTab(withViews(current), id);
             if (next === current) workspace.notify('Close a source tab to make room for more pages.', 'error');
             return next;
           })}

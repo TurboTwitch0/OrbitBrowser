@@ -454,12 +454,16 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
   </>;
 }
 
-function SourceTabs({ tabs, activeId, onSelect, onRemove, onDuplicate, onPin }) {
+function SourceTabs({ tabs, activeId, onSelect, onRemove, onDuplicate, onPin, onManage }) {
   const current = useRef(null);
   useEffect(() => {
     current.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [activeId]);
   return <nav className="orbit-source-tabs" aria-label="Open source tabs">
+    <button type="button" className="orbit-source-manager" aria-label="Manage source tabs" aria-haspopup="dialog"
+      title="Manage source tabs (Alt + Shift + M)" onClick={onManage}>
+      <Icon name="tabs" size={15} /><span>{tabs.length}</span>
+    </button>
     {tabs.map(tab => {
       const selected = tab.id === activeId;
       const title = currentSource(tab).title;
@@ -478,7 +482,7 @@ function SourceTabs({ tabs, activeId, onSelect, onRemove, onDuplicate, onPin }) 
 
 export function RemoteView({
   dock, onSelect, onRemove, onNavigate, onBack, onForward, onSwap, onExpand, onClose, onSummarize, onPage, restorePage,
-  passage, onLocated, onAskPage, onDuplicate, onPin, readerRequest, singlePane
+  passage, onLocated, onAskPage, onDuplicate, onPin, readerRequest, singlePane, onManage
 }) {
   const tab = dock.tabs.find(tab => tab.id === dock.activeId);
   const entry = currentSource(tab);
@@ -495,6 +499,10 @@ export function RemoteView({
 
   return <aside id="orbit-remote-view" className="orbit-remote" aria-label="Source browser">
     <header className="orbit-remote-header">
+      {dock.tabs.length === 1 && <button type="button" className="orbit-compact-tabs" aria-label="Manage source tabs"
+        title="Manage source tabs (Alt + Shift + M)" aria-haspopup="dialog" onClick={onManage}>
+        <Icon name="tabs" size={17} />
+      </button>}
       <span className="orbit-remote-name"><Icon name="globe" /> Source browser</span>
       {source && <a className="orbit-compact-external" href={source.href} {...external}>
         Open externally <Icon name="diagonal" size={14} />
@@ -509,7 +517,7 @@ export function RemoteView({
         </>}
       </div>
     </header>
-    <SourceTabs tabs={dock.tabs} activeId={dock.activeId} onSelect={onSelect} onRemove={onRemove} onDuplicate={onDuplicate} onPin={onPin} />
+    <SourceTabs tabs={dock.tabs} activeId={dock.activeId} onSelect={onSelect} onRemove={onRemove} onDuplicate={onDuplicate} onPin={onPin} onManage={onManage} />
     <AddressBar key={key} source={source} onNavigate={navigate} onBack={onBack} onForward={onForward}
       canBack={tab?.index > 0} canForward={tab?.index < tab?.entries.length - 1} />
     {source && <BrowserBoundary key={key + ':' + reload + ':' + readerRequest} entry={entry} onSummarize={onSummarize} onClose={onClose}>

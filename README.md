@@ -34,6 +34,12 @@ Closing the pane can keep the active embedded website running in its sandbox to 
 
 Before embedding a site, Orbit checks its public response, including redirects. Sites can block embedding with X-Frame-Options or CSP. On a failed page, choose **Retry**, **Open in Reader View**, **Summarize with Turbo AI** or **Open Externally**. Reader View shows public text and keeps site code out of the workspace. Select text and choose **Highlight** to save a quote on this device; open **Highlights** to locate it, add or edit a note, or remove it. Notes also appear with the highlight on Orbit Today. A sign-in page, verification screen or site that builds its content entirely with JavaScript may have no readable article. Use **Open Externally** to continue on the original website. You can also switch to **Reader** if a browser reports a blank frame as loaded.
 
+### Manage sources and browsing sessions
+
+Press **Alt Shift M**, choose the tab count beside open sources, or type `manage tabs` in either search field. Try `Move my biology tabs to Study`, `Show duplicate tabs` or `Save tab session called Field Lab`. Commands stay on this device and open a preview. Use **Details** to move a tab, assign it to a group or change its order without dragging. Cleanup only offers bulk closure for identical addresses in the same space. Active and pinned copies stay open during duplicate cleanup.
+
+Use **Alt Shift T** to reopen the last closed source. **Recently closed** keeps ten entries with their navigation histories. The manager keeps up to 20 named sessions and 12 snapshots. **Open** adds a saved session when it fits. **Replace tabs** asks for confirmation and saves a recovery copy before closing the current tabs. **Restore points** keeps the last 40 sets closed or replaced in the manager. Use **Save offline** in Reader for the article text itself. Website forms cannot be recovered after closing their tabs.
+
 ## Orbit AI Dashboard
 
 Open [Ask Turbo AI](https://orbitcloudbrowser.vercel.app/#orbit-dashboard) or choose **Search with sources** on Orbit Today. Type **@** in a search or AI field. The AI composer also has a button for the agent list. Pick an agent and type a prompt. Click the pill or press Backspace in an empty field to remove it.

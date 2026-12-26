@@ -63,6 +63,10 @@ export function mountOrbitApp(host, workspace) {
     openMany: (sources, spaceId) => open('openMany', sources, spaceId),
     sources: () => controller?.sources() ?? [],
     selectSource: (...args) => controller?.selectSource(...args) ?? false,
+    manageTabs(command) {
+      if (controller) return controller.manageTabs(command);
+      void load().then(api => api?.manageTabs(command));
+    },
     async related(docs, query, signal) {
       if (signal?.aborted) return [];
       const api = await load();
@@ -73,6 +77,13 @@ export function mountOrbitApp(host, workspace) {
   window.addEventListener('orbit:show-dashboard', () => bridge.show());
   window.addEventListener('orbit:open-source', event => bridge.open(event.detail));
   window.addEventListener('orbit:ask-dashboard', event => bridge.ask(event.detail));
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.repeat || event.isComposing || document.querySelector('dialog[open]')) return;
+    if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'm') {
+      event.preventDefault();
+      bridge.manageTabs();
+    }
+  });
   window.addEventListener('hashchange', () => {
     if (!controller && location.hash.toLowerCase() !== '#orbit-dashboard') {
       legacy.hidden = false;

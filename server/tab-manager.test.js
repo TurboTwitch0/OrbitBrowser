@@ -140,3 +140,47 @@ test('backups reject invalid source history nested in closed, session, snapshot 
     assert.ok(valid('orbit.tab-manager.v1', { [key]: [createSession({ tabs: [item] })] }));
   }
 });
+
+test('source records reject stale changes and roll back a recovery write only when still current', async t => {
+  const { sourceRecord } = await import('../src/source-storage.js');
+  const values = new Map();
+  const memory = {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key),
+  };
+  const previous = globalThis.localStorage;
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: memory });
+  t.after(() => { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: previous }); });
+  const a = sourceRecord('dock', value => value || {});
+  const b = sourceRecord('dock', value => value || {});
+  a.load();
+  b.load();
+  const change = a.save({ revision: 1 });
+  assert.equal(b.save({ revision: 2 }).error, 'stale');
+  assert.deepEqual(b.load(), { revision: 1 });
+  const latest = b.save({ revision: 3 });
+  assert.equal(change.rollback().error, 'stale');
+  assert.equal(latest.rollback().ok, true);
+  assert.deepEqual(a.load(), { revision: 1 });
+  memory.setItem = () => false;
+  assert.equal(a.save({ revision: 4 }).error, 'disabled');
+  memory.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };
+  assert.equal(a.save({ revision: 4 }).error, 'quota');
+  assert.deepEqual(b.load(), { revision: 1 });
+});
+
+test('tab previews only report applicable changes, include saved group names and expose no imaginary memory savings', () => {
+  const tabs = [tab('Lab', { group: 'g' }), tab('Lab study'), tab('CSS'), tab('Notes')];
+  const groups = { g: { name: 'North campus', color: '#abcdef' } };
+  assert.deepEqual(preview('Group my tabs', tabs, { groups }).tabIds, tabs.slice(1).map(item => item.id));
+  assert.deepEqual(preview('Move North campus tabs to Study', tabs, { groups }).tabIds, [tabs[0].id]);
+  assert.deepEqual(preview('Move Lab study tabs to Workshop', tabs).tabIds, [tabs[1].id]);
+  assert.equal(preview('Move CSS grid tabs to Study', tabs).ok, false);
+  assert.equal(preview('Suspend inactive tabs', tabs, { pageBytesById: {} }).ok, false);
+  const loaded = { [tabs[2].id]: 1536 };
+  assert.deepEqual(preview('Suspend inactive tabs', tabs, { pageBytesById: loaded }).tabIds, [tabs[2].id]);
+  assert.equal(preview('Suspend inactive tabs', tabs, { pageBytesById: loaded, activeId: tabs[2].id }).ok, false);
+  const protectedCopies = [tab('same', { pinned: true }), tab('same', { pinned: true })];
+  assert.match(preview('Show duplicate tabs', protectedCopies).summary, /pinned or active/);
+});

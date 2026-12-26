@@ -1,16 +1,17 @@
 /* Tab manager panel. Sits above the source browser and uses the same tokens. */
-.orbit-tabs-backdrop {
-  position: fixed; inset: 0; z-index: 70; display: grid; place-items: center;
-  padding: clamp(10px, 3vw, 28px); background: rgba(6, 4, 12, .62); backdrop-filter: blur(6px);
-}
+.orbit-tabs-dialog:not([open]), .orbit-tabs-confirm:not([open]) { display: none; }
+.orbit-tabs-dialog::backdrop { background: rgba(6, 4, 12, .68); backdrop-filter: blur(6px); }
+.orbit-tabs-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-color: #655670 transparent; }
+.orbit-tabs-message { flex: none; margin: 0; padding: 9px 20px; font-size: .82rem; line-height: 1.5; color: #c7fae3; background: #142e2b; overflow-wrap: anywhere; }
+.orbit-tabs-message[role=alert] { color: #ffcabf; background: #472331; }
 .orbit-tabs-dialog {
-  width: min(880px, 100%); max-height: min(86vh, 900px); display: flex; flex-direction: column;
+  width: min(860px, 96vw); max-width: 100vw; max-height: min(90dvh, 900px); display: flex; flex-direction: column;
   border: 1px solid rgba(255, 170, 120, .22); border-radius: 20px; overflow: hidden;
   background: linear-gradient(160deg, #191425 0%, #120f1c 60%, #0d0b16 100%);
   box-shadow: 0 30px 80px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .03) inset;
   color: #f6edf2;
 }
-.orbit-tabs-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 12px; border-bottom: 1px solid rgba(255, 255, 255, .07); }
+.orbit-tabs-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 12px; border-bottom: 1px solid rgba(255, 255, 255, .07); }
 .orbit-tabs-head h2 { margin: 0 0 4px; font-size: 1.15rem; letter-spacing: -.01em; }
 .orbit-tabs-head p { margin: 0; font-size: .78rem; color: rgba(255, 243, 230, .6); }
 .orbit-tabs-head-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
@@ -35,7 +36,7 @@
 
 .orbit-tabs-command { padding: 12px 20px; border-bottom: 1px solid rgba(255, 255, 255, .06); background: rgba(255, 255, 255, .015); }
 .orbit-tabs-command label { display: block; margin-bottom: 6px; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 214, 170, .8); }
-.orbit-tabs-command > div { display: flex; gap: 8px; }
+.orbit-tabs-command > form { display: flex; gap: 8px; }
 .orbit-tabs-command input, .orbit-tabs-toolbar input, .orbit-tabs-preview-actions select,
 .orbit-tabs-toolbar select, .orbit-tabs-group-name {
   flex: 1; min-width: 0; padding: 8px 10px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, .14);
@@ -51,13 +52,13 @@
 .orbit-tabs-sections { display: flex; gap: 4px; padding: 10px 20px 0; border-bottom: 1px solid rgba(255, 255, 255, .07); overflow-x: auto; }
 .orbit-tabs-sections button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 10px 10px; color: rgba(255, 243, 230, .55); white-space: nowrap; }
 .orbit-tabs-sections button[aria-pressed="true"] { color: #ffd6b4; border-bottom-color: #ff9a63; }
-.orbit-tabs-body { padding: 16px 20px 22px; overflow: auto; display: grid; gap: 14px; align-content: start; }
+.orbit-tabs-body { padding: 16px 20px 22px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
 .orbit-tabs-body h3 { margin: 8px 0 2px; font-size: .86rem; letter-spacing: .02em; color: #ffe6d6; }
 .orbit-tabs-muted { margin: 0; font-size: .76rem; color: rgba(255, 243, 230, .55); }
 .orbit-tabs-empty { margin: 0; padding: 18px; border: 1px dashed rgba(255, 255, 255, .16); border-radius: 12px; font-size: .8rem; color: rgba(255, 243, 230, .55); text-align: center; }
 .orbit-tabs-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .orbit-tabs-toolbar form { display: flex; gap: 6px; flex: 1; min-width: 200px; }
-.orbit-tabs-groups { display: grid; gap: 12px; }
+.orbit-tabs-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .orbit-tabs-group { border: 1px solid rgba(255, 255, 255, .1); border-radius: 14px; background: rgba(255, 255, 255, .025); overflow: hidden; }
 .orbit-tabs-group-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: rgba(255, 255, 255, .03); }
 .orbit-tabs-group-head input[type="color"] { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; flex: none; }
@@ -98,15 +99,60 @@
 .orbit-tabs-cleanup small, .orbit-tabs-sessions small { font-size: .68rem; color: rgba(255, 243, 230, .45); }
 .orbit-tabs-cleanup button, .orbit-tabs-sessions button { flex: none; }
 .orbit-tabs-inline-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.orbit-tabs-confirm { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(6, 4, 12, .6); padding: 20px; }
-.orbit-tabs-dialog { position: relative; }
-.orbit-tabs-confirm > div { width: min(480px, 100%); padding: 18px 20px; border-radius: 16px; border: 1px solid rgba(255, 120, 120, .35); background: #17111f; box-shadow: 0 24px 60px rgba(0, 0, 0, .6); }
+.orbit-tabs-confirm {
+  width: min(480px, 94vw); max-width: 96vw; max-height: 94dvh; margin: auto; color: #fff3e6;
+  padding: 18px 20px; border-radius: 16px; border: 1px solid rgba(255, 120, 120, .35);
+  background: #17111f; box-shadow: 0 24px 60px rgba(0, 0, 0, .6); overscroll-behavior: contain;
+}
+.orbit-tabs-confirm::backdrop { background: #06040cbd; }
+.orbit-tabs-dialog, .orbit-tabs-confirm { overflow-wrap: anywhere; }
+.orbit-tabs-dialog input[type=color] { cursor: pointer; }
+.orbit-tabs-dialog :is(input,select,button) { min-height: 34px; }
+.orbit-tabs-dialog :is(button,input,select):disabled { opacity: .52; cursor: default; }
+.orbit-tabs-dialog :is(form,li,li > div, select, label, strong) { min-width: 0; max-width: 100%; }
+.orbit-tabs-dialog .orbit-tabs-preview-result { display: block; }
+.orbit-tabs-dialog .orbit-tabs-preview-result :is(p,li) { font-size: .83rem; line-height: 1.5; }
+.orbit-tabs-dialog .orbit-tabs-preview-result ul { max-height: 150px; overflow: auto; }
+.orbit-tabs-dialog .orbit-tabs-preview-result[data-ok=false] p { color: #ffcdbe; }
+.orbit-tabs-dialog .orbit-tabs-inline-actions { flex: none; }
+.orbit-tabs-cleanup li, .orbit-tabs-sessions li { flex-wrap: wrap; }
+.orbit-tabs-cleanup li > div:first-child, .orbit-tabs-sessions li > div:first-child { flex: 1 1 230px; }
+.orbit-tabs-match { margin-top: 6px; }
+.orbit-tabs-match button { text-align: left; }
+.orbit-tabs-dialog .orbit-tabs-match p { color: #beb6c9; margin: 0 7px; }
+.orbit-tabs-dialog button.orbit-tabs-danger { color: #ffbfb4 !important; }
+.orbit-tabs-dialog :is(.orbit-tabs-muted, .orbit-tabs-head p, .orbit-tabs-sections button:not([aria-pressed=true]), .orbit-tabs-open small, .orbit-tabs-empty, .orbit-tabs-preview p, .orbit-tabs-empty-groups, .orbit-tabs-sessions small) { color: #c7bcd4; line-height: 1.5; }
 .orbit-tabs-confirm h3 { margin: 0 0 8px; font-size: .95rem; }
 .orbit-tabs-confirm ul { margin: 0 0 10px; padding-left: 18px; max-height: 210px; overflow: auto; display: grid; gap: 3px; font-size: .78rem; color: rgba(255, 243, 230, .78); }
 .orbit-tabs-confirm p { margin: 0 0 12px; font-size: .76rem; color: rgba(255, 243, 230, .58); }
 @media (max-width: 640px) {
-  .orbit-tabs-backdrop { padding: 0; align-items: end; }
-  .orbit-tabs-dialog { width: 100%; max-height: 92dvh; border-radius: 18px 18px 0 0; }
+  .orbit-tabs-dialog { width: 100%; max-height: 96dvh; border-radius: 18px 18px 0 0; margin: auto auto 0; }
+  .orbit-tabs-scroll { padding-bottom: env(safe-area-inset-bottom); }
+  .orbit-tabs-dialog :is(button,input,select) { min-height: 42px; }
+  .orbit-tabs-dialog input:not([type=color]), .orbit-tabs-dialog select { font-size: 16px; }
+  .orbit-tabs-close { width: 42px; }
+  .orbit-tabs-head-actions { flex-wrap: nowrap; }
+  .orbit-tabs-sections { flex-wrap: wrap; }
+  .orbit-tabs-sections button { flex: 1 1 auto; }
+  .orbit-tabs-group-head { flex-wrap: wrap; column-gap: 5px; row-gap: 0; }
+  .orbit-tabs-group-head input[type=color] { width: 34px; }
+  .orbit-tabs-group-name { flex: 1 1 170px; }
+  .orbit-tabs-group-head .orbit-tabs-link { flex: none; }
+  .orbit-tabs-command input { width: 0; }
+  .orbit-tabs-toolbar form { flex: 1 0 280px; }
+  .orbit-tabs-toolbar form input { width: 0; }
+  .orbit-tabs-toolbar > input { flex-basis: 170px; }
+  .orbit-tabs-dialog .orbit-tabs-sessions li > div:first-child, .orbit-tabs-dialog .orbit-tabs-cleanup li > div:first-child { flex: none; }
+  .orbit-tabs-dialog .orbit-tabs-preview-actions label { width: 100%; }
+  .orbit-tabs-dialog .orbit-tabs-inline-actions { width: 100%; }
+  .orbit-tabs-dialog .orbit-tabs-inline-actions button { flex: 1 1 auto; }
+  .orbit-tabs-dialog .orbit-tabs-open { flex: 1 1 0; }
+  .orbit-tabs-drag { display: none; }
+  .orbit-tabs-link { padding: 5px 7px !important; font-size: .8rem !important; }
+  .orbit-tabs-danger[aria-label] { min-width: 36px; font-size: 1.05rem !important; }
+  .orbit-tabs-dialog .orbit-tabs-list { padding-inline: 3px; }
+  .orbit-tabs-dialog .orbit-tabs-row-main { gap: 0; }
+  .orbit-tabs-dialog .orbit-tabs-row { padding: 2px; }
   .orbit-tabs-head { padding: 14px 14px 10px; }
   .orbit-tabs-command { padding: 10px 14px; }
   .orbit-tabs-sections { padding: 8px 12px 0; }
@@ -116,6 +162,19 @@
   .orbit-tabs-preview { margin-left: 8px; }
   .orbit-tabs-cleanup li, .orbit-tabs-sessions li { flex-direction: column; }
   .orbit-tabs-settings { gap: 6px; }
+}
+@media (max-width: 430px) {
+  .orbit-tabs-group-name { flex-basis: calc(100% - 90px); }
+  .orbit-tabs-group-head .orbit-tabs-link { flex: 1; }
+  .orbit-tabs-toolbar form { flex-basis: 100%; }
+  .orbit-tabs-sections button { flex: 1 1 calc(50% - 8px); }
+}
+@media (max-height: 420px) {
+  .orbit-tabs-dialog { max-height: 100dvh; }
+  .orbit-tabs-dialog .orbit-tabs-head { padding: 6px 12px; align-items: center; }
+  .orbit-tabs-head p { display: none; }
+  .orbit-tabs-dialog .orbit-tabs-message { max-height: 18dvh; overflow: auto; padding-block: 6px; }
+  .orbit-tabs-confirm ul { max-height: 30dvh; }
 }
 @media (prefers-reduced-motion: reduce) {
   .orbit-tabs-dialog button, .orbit-tabs-dialog input { transition: none; }
