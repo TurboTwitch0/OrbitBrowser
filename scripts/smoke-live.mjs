@@ -4,6 +4,7 @@
 // Run with: npm run test:live
 // Optional base URL: node scripts/smoke-live.mjs https://example.vercel.app/
 import assert from 'node:assert/strict';
+import { checkRelease } from './check-release.mjs';
 
 const base = new URL(process.argv[2] || process.env.LIVE_URL || 'https://orbitcloudbrowser.vercel.app/');
 const TIMEOUT_MS = 25000;
@@ -36,6 +37,31 @@ await check('home page serves the app shell', async () => {
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type') || '', /text\/html/i);
   assert.match(text, /id="orbit-root"/);
+});
+
+await check('deployed release matches its manifest and assets', async () => {
+  const result = await checkRelease(base, {
+    expected: process.env.ORBIT_EXPECTED_COMMIT, all: process.env.ORBIT_VERIFY_ASSETS === '1',
+  });
+  console.log('     commit', result.commit, 'entry', result.entry, 'verified files', result.count, 'bytes', result.bytes);
+});
+
+await check('reference search returns a complete stream with real public citations', async () => {
+  const { response, text } = await request('/api/orbit-sources', {
+    method: 'POST', headers: { ...SAME_ORIGIN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: 'reference', query: 'Photosynthesis' }),
+  });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') || '', /application\/x-ndjson/i);
+  const events = text.trim().split('\n').map(parseJSON);
+  const done = events.at(-1);
+  const sources = events.filter(event => event.type === 'source').map(event => event.source);
+  assert.equal(done.type, 'done');
+  assert.equal(done.count, sources.length);
+  assert.ok(!done.failed && sources.length, 'No sources returned. ' + (done.reason || 'No reason supplied.'));
+  assert.ok(sources.some(item => /photosynthesis/i.test(item.title + ' ' + item.excerpt)));
+  assert.ok(sources.every(item => new URL(item.url).origin === 'https://en.wikipedia.org' && item.excerpt));
+  if (done.partial) console.log('     partial source availability', done.reason);
 });
 
 await check('POST /api/orbit-reader returns Reader text for example.com', async () => {

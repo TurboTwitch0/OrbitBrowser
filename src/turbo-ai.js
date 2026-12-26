@@ -1,4 +1,5 @@
 import { offlineRequest, offlineSupported } from './offline-shell.js';
+import { runtimeStatus } from './runtime-cache.js';
 export { registerTurboOffline } from './offline-shell.js';
 import { hasAnyTurboModelFiles, inspectTurboModelCache, repairTurboModelCache, TURBO_AI_MODEL_CACHES } from './turbo-ai-model.js';
 import { detectDevice } from './graphics.js';
@@ -45,13 +46,12 @@ export async function getTurboOfflineStatus(device) {
     const metadata = await (await caches.match('/.orbit-shell-current', { cacheName: SHELL_META }))?.json();
     if (!metadata?.version || !Array.isArray(metadata.assets)) return status;
     const cacheName = SHELL_FILES + metadata.version;
-    const [registration, shellExists, workerBundle] = await Promise.all([
+    const [registration, shellExists, runtime] = await Promise.all([
       navigator.serviceWorker.getRegistration('/'),
       caches.has(cacheName),
-      caches.match(metadata.worker, { cacheName: AI_WORKER_CACHE }),
+      status.modelCached ? runtimeStatus(AI_WORKER_CACHE, [metadata.worker], metadata.integrity) : null,
     ]);
-    status.workerCached = Boolean(workerBundle);
-    if (workerBundle) void workerBundle.body?.cancel().catch(() => {});
+    if (runtime) Object.assign(status, runtime);
     if (registration?.active && shellExists) {
       const paths = new Set((await (await caches.open(cacheName)).keys()).map(request => new URL(request.url).pathname));
       status.shellReady = paths.has('/index.html') && metadata.assets.every(path => paths.has(path));

@@ -172,6 +172,7 @@ npm run test:reliability
 npx playwright install chromium
 npm run test:browser
 npm run test:offline
+npm run test:updates
 npm run test:live
 ```
 
@@ -179,7 +180,9 @@ The browser suite starts an isolated local Vite server and uses deterministic we
 
 **npm run test:offline** runs the production build in Chromium. It checks the installed service worker, disconnected reload, Reader, both chats, recovery from failed model deletion, screenshot OCR and text-file privacy. It also fills a separate disposable profile to the browser’s local storage limit and checks that note edits recover when space becomes available. Its Home script measurement includes module preloads. The separate background cache for offline use adds more traffic.
 
-**npm run test:model** is optional. It downloads Lite into a temporary profile and verifies offline generation, cleanup and model removal. Use **npm run test:model -- standard** on a machine with working WebGPU to run the same check for Standard. The test verifies that a reply finishes. It does not grade the quality of the text.
+**npm run test:updates** runs a local server that changes releases during an isolated browser session. It checks interrupted installs, damaged responses, metadata recovery, rolling updates, offline startup, cache migration, unchanged runtime reuse and stalled navigation. No weights are downloaded.
+
+**npm run test:model** is optional. It downloads Lite into a temporary profile and verifies interrupted download recovery, selective repair, runtime repair, offline generation, cleanup and model removal. Use **npm run test:model -- standard** on a machine with working WebGPU to check Standard. The test verifies that a reply finishes. It does not grade the quality of the text.
 
 **npm run test:local-ai** is optional. It runs eight fixed prompts in disconnected Chromium, checks each saved reply against fresh model statistics, scores topic, length, format and repetition, and writes `evals/local-ai.json`. Use **npm run test:local-ai -- gpu** for Standard on a machine with hardware WebGPU. A model is not reported as working until this check produces real replies.
 
@@ -195,6 +198,8 @@ npm run preview
 ```
 
 The build output is in `dist/`. Deploy the repository root with its `vercel.json`, including the Node functions in `api/`. A static-only upload omits the reader and streaming endpoints.
+
+The build writes `orbit-version.json` with the Git commit, the entry filename and hashes of the worker and precache list. To compare an entire deployment to the current clean commit, run `ORBIT_EXPECTED_COMMIT="$(git rev-parse HEAD)" ORBIT_VERIFY_ASSETS=1 npm run test:live`. This downloads every listed static file, including the optional browser runtimes. The normal smoke check downloads the entry and checks the public reference stream as well as the app shell and APIs. No access code or model weights are needed.
 
 - `POST /api/orbit-reader` receives the public HTTPS address without its fragment. It checks every DNS result, connects to a validated IP using the original TLS hostname and validates each redirect. It never sends browser credentials. It accepts public HTML or plain text and returns text, title and embedding policy only. Each fetch allows four redirects and up to 1.2 MB. Reader keeps up to 90 paragraphs and 24,000 characters, or 48,000 characters for a detected MediaWiki article. If a limit cuts a page short, Reader includes a notice and a link to the original page.
 - `POST /api/orbit-sources` accepts a public topic and a reference or code lookup. It returns newline-delimited JSON progress and source records, up to five results. It uses fixed provider endpoints.

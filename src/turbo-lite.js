@@ -1,4 +1,5 @@
 import { requestPersistence, removeModelCaches, TurboAIError } from './turbo-ai.js';
+import { runtimeStatus } from './runtime-cache.js';
 import { LOCAL_MODELS, createMeter, downloadState, generationOptions, normalizeProgress } from './local-ai.js';
 
 import { inspectModelFiles, repairModelFiles } from './model-cache.js';
@@ -62,10 +63,12 @@ export async function getTurboLiteOfflineStatus() {
       const cached = new Set((await (await caches.open(name)).keys()).map(request => request.url));
       return paths.every(url => cached.has(new URL(url, location.origin).href));
     };
-    [status.shellReady, status.workerCached] = await Promise.all([
+    const [shell, runtime] = await Promise.all([
       Boolean(registration?.active) && hasAllFiles(shellPrefix + metadata.version, ['/index.html', ...metadata.assets]),
-      Boolean(metadata.lite?.length) && hasAllFiles(runtimeCachePrefix + metadata.version, metadata.lite),
+      status.modelCached ? runtimeStatus(runtimeCachePrefix + (metadata.runtimeVersion || metadata.version), metadata.lite, metadata.integrity) : null,
     ]);
+    status.shellReady = shell;
+    if (runtime) Object.assign(status, runtime);
     status.ready = status.shellReady && status.workerCached && status.modelCached;
   } catch {
     // Private browsing, cleared storage, or policy can prevent checking the cache.

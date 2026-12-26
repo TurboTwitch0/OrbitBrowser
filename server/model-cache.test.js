@@ -92,3 +92,20 @@ test('an explicit abort cannot begin or commit a model download', async t => {
   assert.equal(fetch.mock.callCount(), 1);
   assert.equal(saved.size, 0);
 });
+
+test('runtime cache checks verify bytes and file types without a network lookup', async t => {
+  const { runtimeStatus } = await import('../src/runtime-cache.js');
+  const { saved, calls } = setup(t);
+  globalThis.caches.has = async name => name === 'models';
+  const path = '/assets/turbo-lite.worker-test.js';
+  const integrity = { [path]: createHash('sha256').update('good').digest('hex') };
+  const check = () => runtimeStatus('models', [path], integrity);
+  assert.deepEqual(await check(), { workerCached: false, runtimeDamaged: false });
+  for (const [body, type] of [['good', 'text/html'], ['evil', 'text/javascript']]) {
+    saved.set(path, new Response(body, { headers: { 'Content-Type': type } }));
+    assert.deepEqual(await check(), { workerCached: false, runtimeDamaged: true });
+  }
+  saved.set(path, new Response('good', { headers: { 'Content-Type': 'text/javascript' } }));
+  assert.deepEqual(await check(), { workerCached: true, runtimeDamaged: false });
+  assert.deepEqual(calls, []);
+});

@@ -70,12 +70,13 @@ export function modelPresentation(state) {
           : error?.message || message || warning ||
           (ready ? offline?.ready ? 'Local AI is ready and saved for offline use.' : 'Local AI is ready. Offline copy is not confirmed.'
             : damaged ? 'A saved model file is damaged.'
+              : offline?.runtimeDamaged ? 'The saved runtime is damaged. The model files will be reused.'
               : partial ? 'Download interrupted. Completed files will be reused.'
                 : offline?.ready ? 'Offline model saved. Load it to chat on this device.'
                   : saved ? 'Model files are saved. Load them to chat.' : 'Set up local AI');
   const action = removing ? 'Removing…' : loading ? 'Cancel download' : ready ? 'Unload model'
     : waiting ? 'Checking…' : blocked && standard ? 'Check WebGPU'
-      : damaged ? 'Repair download' : partial ? 'Resume download'
+      : damaged ? 'Repair download' : offline?.runtimeDamaged ? 'Repair runtime' : partial ? 'Resume download'
         : offline?.ready ? 'Load offline model' : saved ? 'Load saved model'
           : error ? 'Try model again' : 'Download model';
   const compatible = blocked || (standard

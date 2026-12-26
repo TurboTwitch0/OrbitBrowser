@@ -92,6 +92,24 @@ try {
     await loadModel();
     assert.deepEqual(setupRequests, [config.url], 'Repair must preserve verified weights');
     console.log('Verified interrupted download, selective resume and same-length corruption repair.');
+    await load.click();
+    await load.filter({ hasText: 'Load offline model' }).waitFor();
+    await page.evaluate(async () => {
+      const manifest = await (await caches.match('/.orbit-shell-current', { cacheName: 'orbit-shell-meta-v1' })).json();
+      const name = 'orbit-turbo-lite-runtime-v1-' + (manifest.runtimeVersion || manifest.version);
+      const cache = await caches.open(name);
+      const path = manifest.lite.find(item => item.endsWith('.mjs'));
+      const request = (await cache.keys()).find(item => new URL(item.url).pathname === path);
+      const data = new Uint8Array(await (await cache.match(request, { ignoreVary: true })).arrayBuffer());
+      data[0] ^= 1;
+      await cache.put(request, new Response(data, { headers: { 'Content-Type': 'text/javascript' } }));
+    });
+    setupRequests = [];
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await load.filter({ hasText: 'Repair runtime' }).waitFor({ timeout: 15000 });
+    await loadModel();
+    assert.deepEqual(setupRequests, [], 'Runtime repair must leave the model files alone');
+    console.log('Verified isolated runtime repair without downloading model data.');
   }
   console.log(choice, 'downloaded and cached in an isolated profile');
   await context.setOffline(true);
