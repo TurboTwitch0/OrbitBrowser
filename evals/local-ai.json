@@ -1,6 +1,6 @@
 {
   "model": "lite",
-  "when": "2026-12-26T00:42:46.581Z",
+  "when": "2026-12-26T01:53:37.944Z",
   "verified": true,
   "runs": [
     {
@@ -18,11 +18,11 @@
       "passed": true,
       "stats": {
         "model": "lite",
-        "when": 1798245799020,
+        "when": 1798250053095,
         "tokens": 6,
-        "firstTokenMs": 712,
-        "tokensPerSecond": 13.7,
-        "elapsedMs": 1076
+        "firstTokenMs": 1264,
+        "tokensPerSecond": 15,
+        "elapsedMs": 1598
       }
     },
     {
@@ -40,11 +40,11 @@
       "passed": true,
       "stats": {
         "model": "lite",
-        "when": 1798245800508,
+        "when": 1798250055541,
         "tokens": 16,
-        "firstTokenMs": 518,
-        "tokensPerSecond": 16.6,
-        "elapsedMs": 1420
+        "firstTokenMs": 713,
+        "tokensPerSecond": 10.8,
+        "elapsedMs": 2107
       }
     },
     {
@@ -62,11 +62,11 @@
       "passed": true,
       "stats": {
         "model": "lite",
-        "when": 1798245805283,
+        "when": 1798250060247,
         "tokens": 65,
-        "firstTokenMs": 738,
-        "tokensPerSecond": 16.1,
-        "elapsedMs": 4706
+        "firstTokenMs": 803,
+        "tokensPerSecond": 17,
+        "elapsedMs": 4567
       }
     },
     {
@@ -84,11 +84,11 @@
       "passed": true,
       "stats": {
         "model": "lite",
-        "when": 1798245806947,
+        "when": 1798250062058,
         "tokens": 26,
-        "firstTokenMs": 473,
-        "tokensPerSecond": 22.1,
-        "elapsedMs": 1604
+        "firstTokenMs": 448,
+        "tokensPerSecond": 19.3,
+        "elapsedMs": 1744
       }
     },
     {
@@ -106,11 +106,11 @@
       "passed": true,
       "stats": {
         "model": "lite",
-        "when": 1798245809139,
+        "when": 1798250064644,
         "tokens": 31,
-        "firstTokenMs": 711,
-        "tokensPerSecond": 21,
-        "elapsedMs": 2142
+        "firstTokenMs": 662,
+        "tokensPerSecond": 16.1,
+        "elapsedMs": 2531
       }
     },
     {
@@ -128,11 +128,11 @@
       "passed": true,
       "stats": {
         "model": "lite",
-        "when": 1798245814307,
+        "when": 1798250069406,
         "tokens": 74,
-        "firstTokenMs": 686,
-        "tokensPerSecond": 16.6,
-        "elapsedMs": 5085
+        "firstTokenMs": 617,
+        "tokensPerSecond": 17.8,
+        "elapsedMs": 4721
       }
     },
     {
@@ -150,11 +150,11 @@
       "passed": true,
       "stats": {
         "model": "lite",
-        "when": 1798245816558,
+        "when": 1798250071834,
         "tokens": 32,
-        "firstTokenMs": 506,
-        "tokensPerSecond": 18.5,
-        "elapsedMs": 2185
+        "firstTokenMs": 505,
+        "tokensPerSecond": 16.6,
+        "elapsedMs": 2369
       }
     },
     {
@@ -172,22 +172,22 @@
       "passed": true,
       "stats": {
         "model": "lite",
-        "when": 1798245818101,
+        "when": 1798250073748,
         "tokens": 10,
-        "firstTokenMs": 960,
-        "tokensPerSecond": 17.4,
-        "elapsedMs": 1477
+        "firstTokenMs": 1262,
+        "tokensPerSecond": 16.6,
+        "elapsedMs": 1803
       }
     }
   ],
   "notes": [],
   "scope": "Real offline replies, Precise decoding. Topic, format and loop checks are heuristics. Review the included text for correctness.",
-  "entry": "/assets/index-KNjpaf3y.js",
+  "entry": "/assets/index-B3ANQNIx.js",
   "device": {
     "webgpuAPI": true,
     "cores": 5
   },
-  "coldLoadMs": 29527,
+  "coldLoadMs": 31385,
   "direct": true,
   "qualityPasses": 8
 }

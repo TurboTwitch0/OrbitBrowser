@@ -6,7 +6,7 @@ Orbit uses one local model session for the dashboard and standalone Turbo AI cha
 | --- | --- | --- | --- |
 | Lite | SmolLM2 135M Instruct, q8, Apache 2.0 | WebAssembly on the CPU | 162 MB download plus 120 MB headroom |
 | Standard | Qwen2.5 0.5B Instruct, q4, Apache 2.0 | WebLLM on hardware WebGPU | 297 MB download plus 320 MB headroom |
-| Semantic search | all-MiniLM-L6-v2, q8, Apache 2.0 | Separate WebAssembly encoder | About 25 MB plus the shared runtime |
+| Semantic search | all-MiniLM-L6-v2, q8, Apache 2.0 | Separate WebAssembly encoder | Up to 47 MB including the shared runtime |
 
 Sizes are decimal MB, rounded up and including the chat worker or runtime. The device's actual quota and eviction rules vary. Estimates subtract verified saved bytes on a partial installation. A complete saved model can reload without reserving another full copy. If the browser hides its storage estimate, Orbit handles a failed write when it happens.
 
@@ -27,9 +27,13 @@ The worker asks for the matching GPU variant again and compiles a small compute 
 
 ## Files and integrity
 
-The pinned revisions live in `src/lite-files.js` and `src/turbo-ai-model.js`. `src/model-pins.js` contains decoded byte lengths and SHA-256 values from the corresponding Hugging Face LFS objects and pinned JSON and WASM artifacts. A revision change requires refreshing both the URL and its manifest. The largest Standard shard is 68,067,328 bytes. A WebLLM Cache.add failure alone cannot distinguish interrupted transport from a failed cache write.
+The pinned revisions live in `src/lite-files.js`, `src/turbo-ai-model.js` and `src/meaning-files.js`. `src/model-pins.js` contains decoded byte lengths and SHA-256 values from the corresponding Hugging Face LFS objects and pinned JSON and WASM artifacts. A revision change requires refreshing both the URL and its manifest. The largest Standard shard is 68,067,328 bytes. A WebLLM Cache.add failure alone cannot distinguish interrupted transport from a failed cache write.
 
-`src/model-cache.js` fills WebLLM's exact revision URLs and cache names with a verified response before WebLLM starts. Lite uses a verified custom cache in local-only mode. Neither worker trusts the file name alone. The picker checks file sizes and small configuration digests. The inference worker checks every digest before use. Files with the wrong length, unexpected content, or HTTP partial responses are rejected. Web Locks coordinate cache changes across Orbit tabs where available.
+`src/model-cache.js` fills WebLLM's exact revision URLs and cache names with a verified response before WebLLM starts. Lite and MiniLM use verified custom caches in local-only mode. Each worker checks the expected files before loading. The picker checks file sizes and small configuration digests. The inference worker checks every digest before use. Files with the wrong length, unexpected content, or HTTP partial responses are rejected. Web Locks coordinate cache changes across Orbit tabs where available.
+
+### Standard transfer check
+
+On December 26, 2026, Chromium 159 fetched just the first pinned `q4f16_1` weight in an isolated storage test. Both the old `Cache.add` call and the new verified download received all 68,067,328 bytes through the model host redirect. The new path also passed a full offline digest check and removal. The original failure did not recur. No model was started in this test. Normal Standard setup continues to block model requests on this machine because the adapter is unavailable.
 
 ## Replies and privacy
 
@@ -49,12 +53,12 @@ The model choice uses `orbit.turbo.model.v1`. Length and creativity use `orbit.l
 
 - `npm test` covers cache integrity, recovery, quota, feature checks, driver errors, watchdog boundaries and prompt selection. GPU fixtures exercise failure handling.
 - `npm run test:offline` checks the installed shell, both chat surfaces, Reader, OCR, storage quota and failed model removal without downloading weights.
-- `npm run test:semantic` downloads the optional encoder, disconnects Chromium and tests dashboard matching, both search fields, highlighting and removal.
+- `npm run test:semantic` interrupts the optional encoder download and verifies that resume fetches just the missing weight. It changes one configuration byte, disconnects Chromium and verifies detection. After a selective repair, it checks real matching, offline reload, both search fields, highlighting and removal.
 - `npm run test:model` uses a disposable profile. It interrupts one Lite request, verifies selective resume, introduces a one-byte corruption in the config, checks selective repair, disconnects, reloads, cancels live generation and verifies real replies in both chats. It then removes the model. `npm run test:model -- standard` verifies download, offline reload, inference and removal on a suitable GPU.
 - `npm run test:local-ai` measures eight real offline replies via `/model` in a new profile with Precise decoding. It checks for fresh model statistics and the corresponding saved assistant text. `npm run test:local-ai -- gpu` writes a separate Standard report. The heuristic checks assess topic, format, size and looping. Read the answers before drawing conclusions about factual accuracy.
 
 ## Measured offline replies
 
-On December 26, 2026 the same eight prompts were run in isolated Chromium 159 profiles. The [recovered build](../evals/local-ai-before.json) at `259ea13` returned the instruction “1–3 short sentences” repeatedly at Precise decoding and scored 0/8. Removing unrelated history, simplifying instructions and fixing list handling raised this to 7/8. A polite rewrite still came back as a general offer to help. With two small editing examples the [updated run](../evals/local-ai.json) scored 8/8. Each reply has a generation record. Cold download and initialization took 29.53 seconds. First tokens took 473–960 ms with post-first-token throughput of 13.7–22.1 tokens per second. Timing depends on the device and network.
+On December 26, 2026 the same eight prompts were run in isolated Chromium 159 profiles. The [recovered build](../evals/local-ai-before.json) at `259ea13` returned the instruction “1–3 short sentences” repeatedly at Precise decoding and scored 0/8. Removing unrelated history, simplifying instructions and fixing list handling raised this to 7/8. A polite rewrite still came back as a general offer to help. With two small editing examples the [updated run](../evals/local-ai.json) scored 8/8. Each reply has a generation record. On the release build, the cold download and initialization took 31.385 seconds. First tokens took 448–1,264 ms with post-first-token throughput of 10.8–19.3 tokens per second. In a separate run, stopping a live Lite response restored the draft in 211 ms. Timing depends on the device and network.
 
 This is a small development set, used for tuning as well as checks. It does not establish a general accuracy rate. Some answers still include unnecessary text, and the evaporation example is imprecise about how liquid turns into vapor. Keep the local model away from high-stakes decisions and check important facts against reliable sources.
