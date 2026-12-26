@@ -7,7 +7,7 @@ export function LocalModelControl({ busy, cancel }) {
   const state = useSyncExternalStore(localModel.subscribe, localModel.snapshot);
   const ui = modelPresentation(state);
   const dialog = useRef(null);
-  useEffect(() => { void localModel.refresh(); }, []);
+  useEffect(() => localModel.refreshAfterPaint(), []);
   const select = kind => {
     if (busy) cancel();
     void localModel.select(kind);

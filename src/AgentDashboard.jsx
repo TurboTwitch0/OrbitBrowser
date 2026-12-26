@@ -255,7 +255,7 @@ export function AgentDashboard({
     // Prepare the question engine only when the user opens the dashboard.
     // A later submit can retry if the connection drops during this preload.
     void import('./workflows.js').catch(() => {});
-    void localModel.refresh();
+    return localModel.refreshAfterPaint();
   }, [active]);
   useEffect(() => () => pending.current?.abort(), []);
   useLayoutEffect(() => {

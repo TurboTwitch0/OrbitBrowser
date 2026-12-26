@@ -1754,12 +1754,11 @@ export function mountTurbo(root, {
   render();
   // Rewrite legacy records through the current privacy filter on chat startup.
   if (initialAgent || state.threads.length) persist();
-  if (needsModel(agent())) {
-    void refreshProviders();
-    void refreshOffline();
-  }
+  const cancelInitialCheck = needsModel(agent()) ? localModel.refreshAfterPaint() : null;
+  if (needsModel(agent())) void refreshProviders();
   return () => {
     disposed = true;
+    cancelInitialCheck?.();
     resizeChat.disconnect();
     mentions.dispose();
     screen.dispose();

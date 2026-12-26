@@ -171,6 +171,32 @@ export function createLocalModel({ models = engines, detect = detectDevice, esti
     return promise;
   }
 
+  // Cache.match and Cache.keys cannot be aborted. WebKit reports an error
+  // outside the promise if navigation tears down a page during either call.
+  // Only start background inspection after the page has shown a frame.
+  // Explicit selections, downloads and repairs continue to check immediately.
+  function refreshAfterPaint() {
+    const id = refreshId;
+    let frame;
+    const cancel = () => events.cancelAnimationFrame(frame);
+    const schedule = () => {
+      cancel();
+      frame = events.requestAnimationFrame(() => {
+        frame = events.requestAnimationFrame(() => {
+          if (id === refreshId) void refresh();
+        });
+      });
+    };
+    if (events.document.readyState === 'complete') schedule();
+    events.addEventListener('pageshow', schedule);
+    events.addEventListener('pagehide', cancel);
+    return () => {
+      cancel();
+      events.removeEventListener('pageshow', schedule);
+      events.removeEventListener('pagehide', cancel);
+    };
+  }
+
   function unload(message = 'Local model unloaded. Saved files stay on this device.', explicit = true) {
     if (state.removing) return;
     ++refreshId;
@@ -366,8 +392,11 @@ export function createLocalModel({ models = engines, detect = detectDevice, esti
     const connectivityChanged = () => update({ online: isOnline() });
     events?.addEventListener('online', connectivityChanged, options);
     events?.addEventListener('offline', connectivityChanged, options);
-    events?.addEventListener(SHELL_UPDATED, () => {
-      if (!state.offline || (state.offline.modelCached && !state.offline.ready)) void refresh({ changed: true });
+    events?.addEventListener(SHELL_UPDATED, async () => {
+      // Let an existing check finish before deciding whether it saw the old
+      // runtime. Never start an extra weight read or preempt the first paint.
+      if (pendingCheck) await pendingCheck.promise;
+      if (!ctrl.signal.aborted && state.offline?.modelCached && !state.offline.ready) void refresh();
     }, options);
     globalThis.document?.addEventListener('visibilitychange', scheduleUnload, options);
     if (events?.BroadcastChannel) {
@@ -400,7 +429,7 @@ export function createLocalModel({ models = engines, detect = detectDevice, esti
       }
     };
   }
-  return { snapshot, subscribe, refresh, select, choose, configure, load, toggle, unload, stream, remove };
+  return { snapshot, subscribe, refresh, refreshAfterPaint, select, choose, configure, load, toggle, unload, stream, remove };
 }
 
 export const localModel = createLocalModel();
