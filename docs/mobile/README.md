@@ -126,7 +126,7 @@ itself is checked.
 
 ## Cross-browser results · 26 December 2026
 
-The build containing `5586d7a` passed the following checks in isolated
+The build containing `e051005` passed the following checks in isolated
 Playwright contexts. The [tracked report](../../evals/mobile-audit.json)
 contains the individual Chromium layout results.
 
