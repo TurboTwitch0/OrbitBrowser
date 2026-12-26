@@ -52,6 +52,7 @@ export function LocalModelControl({ busy, cancel }) {
         <p>{ui.details}</p>
         {ui.speed && <p className="orbit-model-speed">{ui.speed}</p>}
         <div>{change}
+          {canChoose && ui.canUseCpu && <button type="button" onClick={() => select('cpu')}>Use Standard on CPU</button>}
           {canChoose && (ui.canUseLite
             ? <button type="button" onClick={() => select('lite')}>Use Lite</button>
             : <button type="button" onClick={() => void localModel.choose()}>Choose for me</button>)}

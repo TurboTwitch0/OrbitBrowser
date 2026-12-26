@@ -3183,6 +3183,46 @@ test('Standard checks graphics before download and keeps the draft when switchin
   assert.equal(await page.locator('#turbo-input').inputValue(), prompt);
 });
 
+test('Standard on CPU is an explicit choice in both chats and cannot start without enough space', async t => {
+  const requests = [];
+  const { page, button } = await launch(t, '/#turbo-ai', {
+    viewport: { width: 375, height: 667 }, requests,
+    init: () => {
+      Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => null } });
+      Object.defineProperty(navigator, 'deviceMemory', { value: 8 });
+      Object.defineProperty(navigator.storage, 'estimate', {
+        value: async () => ({ usage: 0, quota: window.__smallQuota ? 400e6 : 2e9 }),
+      });
+    },
+  });
+  const prompt = 'Write a guide to growing herbs';
+  const input = page.locator('#turbo-input');
+  await input.fill(prompt);
+  await page.locator('#turbo-model-select').selectOption('gpu');
+  await button('Use Standard on CPU').click();
+  await page.locator('.turbo-model[data-model=cpu] .turbo-model-subtitle').filter({ hasText: /Qwen.*542 MB/ }).waitFor();
+  assert.equal(await input.inputValue(), prompt);
+  assert.ok(await button('Download model').isEnabled());
+  assert.equal(await page.evaluate(() => document.body.scrollWidth <= innerWidth), true);
+  await page.goto(origin + '/orbitbrowser/#orbit-dashboard');
+  await button('Off').click();
+  const field = page.locator('#orbit-dashboard-query');
+  await field.fill(prompt);
+  await button('Model settings').click();
+  const dialog = page.getByRole('dialog', { name: 'On-device AI' });
+  assert.equal(await page.locator('#orbit-model-select').inputValue(), 'cpu');
+  await page.locator('#orbit-model-select').selectOption('gpu');
+  await page.evaluate(() => { window.__smallQuota = true; });
+  await dialog.getByRole('button', { name: 'Use Standard on CPU' }).click();
+  await dialog.getByText(/Needs about 862 MB.*400 MB free/).first().waitFor();
+  assert.ok(await dialog.getByRole('button', { name: 'Load local model' }).isDisabled());
+  await dialog.getByRole('button', { name: 'Use Lite' }).click();
+  assert.equal(await page.locator('#orbit-model-select').inputValue(), 'lite');
+  await page.keyboard.press('Escape');
+  assert.equal(await field.inputValue(), prompt);
+  assert.equal(requests.some(url => /turbo-(?:ai|lite)\.worker|huggingface\.co/.test(url)), false);
+});
+
 test('a stalled Standard worker times out, leaves no partial history and offers Lite with the prompt intact', async t => {
   const { page, button, enter } = await launch(t, '/#turbo-ai', { init: () => {
     Object.defineProperty(navigator, 'gpu', { value: {

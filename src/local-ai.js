@@ -15,6 +15,11 @@ export const LOCAL_MODELS = {
     license: 'Apache-2.0', runtime: 'WebAssembly', downloadMB: 162, workMB: 120,
     speed: 'Runs on the CPU without WebGPU.',
   },
+  cpu: {
+    key: 'cpu', name: 'Qwen2.5 0.5B Instruct', parameters: '0.5B',
+    license: 'Apache-2.0', runtime: 'WebAssembly', downloadMB: 542, workMB: 320,
+    speed: 'Runs without WebGPU. Slower than Lite and uses more memory.',
+  },
   gpu: {
     key: 'gpu', name: 'Qwen2.5 0.5B Instruct', parameters: '0.5B',
     license: 'Apache-2.0', runtime: 'WebGPU (WebLLM)', downloadMB: 297, workMB: 320,
@@ -112,6 +117,8 @@ export function classifyDevice({
   if (saveData) warnings.push('Data saver is on, so a large download is not recommended.');
 
   const liteReason = !workers || !wasm ? 'Lite needs WebAssembly and background workers in this browser.' : '';
+  const cpuReason = !workers || !wasm ? 'Standard on CPU needs WebAssembly and background workers.'
+    : knownMemory && memoryGB < 4 ? 'Standard on CPU needs about 4 GB of device memory. Choose Lite.' : '';
   const blockers = [
     [!hasWebgpu, 'webgpu', 'WebGPU is not available in this browser. Lite runs on the processor instead.'],
     [!adapterAvailable, 'adapter', 'WebGPU could not access a graphics adapter. Check hardware acceleration or choose Lite.'],
@@ -129,6 +136,7 @@ export function classifyDevice({
   return {
     graphics, tier, shaderF16: shaderF16 === true, fallbackAdapter: software,
     lite: { ok: !liteReason, reason: liteReason },
+    cpu: { ok: !cpuReason, reason: cpuReason, code: cpuReason ? (!workers || !wasm ? 'wasm' : 'memory') : '' },
     standard: { ok: !standardReason, reason: standardReason, code, missingLimit },
     recommendation: standardReason ? 'lite' : 'gpu',
     warnings,
@@ -158,13 +166,14 @@ export function storageMessage(model, plan, { cached = false, showEstimate = tru
   const estimate = plan.quotaKnown && showEstimate ? ` ${megabytes(plan.freeBytes)} MB free (estimate).` : '';
   if (cached) return 'Saved on this device.' + estimate;
   const requirement = `Needs about ${needs} MB.`;
-  if (!plan.ok) return requirement + estimate + ` Free some space${model?.key === 'gpu' ? ', or use Lite' : ''}.`;
+  if (!plan.ok) return requirement + estimate + ` Free some space${['gpu', 'cpu'].includes(model?.key) ? ', or use Lite' : ''}.`;
   return requirement + estimate;
 }
 
 /** Pick the model that fits this device. Cached files always win. */
-export function recommendModel(report, { liteCached = false, standardCached = false } = {}) {
+export function recommendModel(report, { liteCached = false, standardCached = false, cpuCached = false } = {}) {
   if (standardCached && report?.standard?.ok) return { id: 'gpu', why: 'The Standard model is already saved on this device.' };
+  if (cpuCached && report?.cpu?.ok) return { id: 'cpu', why: 'Standard is saved for use on the processor.' };
   if (liteCached && report?.lite?.ok !== false) return { id: 'lite', why: 'Lite is already saved and runs on this device.' };
   if (report?.standard?.ok) return { id: 'gpu', why: 'This device has hardware WebGPU.' };
   return { id: 'lite', why: 'Lite runs on the processor and works on this device.' };
@@ -267,7 +276,7 @@ export function createMeter(clock = () => performance.now()) {
 
 /** Keep one speed record per model. Old entries drop first. */
 export function mergeStats(previous, { model, stats, when = Date.now(), limit = 12 } = {}) {
-  if (!['lite', 'gpu'].includes(model) || !stats || !Number.isFinite(stats.tokensPerSecond)) return sanitizeStats(previous);
+  if (!Object.hasOwn(LOCAL_MODELS, model) || !stats || !Number.isFinite(stats.tokensPerSecond)) return sanitizeStats(previous);
   const record = {
     model,
     when: Number.isFinite(when) ? when : Date.now(),
@@ -283,7 +292,7 @@ export function mergeStats(previous, { model, stats, when = Date.now(), limit = 
 
 export function sanitizeStats(raw) {
   if (!Array.isArray(raw)) return [];
-  return raw.filter(row => row && ['lite', 'gpu'].includes(row.model) &&
+  return raw.filter(row => row && typeof row.model === 'string' && Object.hasOwn(LOCAL_MODELS, row.model) &&
     Number.isFinite(row.tokensPerSecond) && row.tokensPerSecond > 0 &&
     Number.isFinite(row.when)).slice(-12);
 }

@@ -1,7 +1,7 @@
 import { formatReply, formattedEnd, requestedFormat } from './reply-format.js';
 import { prepareModelFiles, fileErrors } from './model-cache.js';
-import { expectedMeaningFiles } from './meaning-files.js';
-import { expectedLiteFiles } from './lite-files.js';
+import { expectedMeaningFiles, semanticModel } from './meaning-files.js';
+import { cpuModels, expectedCpuFiles } from './lite-files.js';
 import { env, pipeline, InterruptableStoppingCriteria, NoRepeatNGramLogitsProcessor, TextStreamer } from '@huggingface/transformers';
 import wasmUrl from '../node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.wasm?url';
 import moduleUrl from '../node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.mjs?url';
@@ -17,7 +17,9 @@ function send(id, kind, value) {
   self.postMessage({ id, kind, value });
 }
 
-async function load(id, { modelId, revision, cacheName, matching = false, cachedOnly = false }) {
+async function load(id, { model: kind = 'lite', matching = false, cachedOnly = false }) {
+  const files = matching ? expectedMeaningFiles() : expectedCpuFiles(kind);
+  const { modelId, revision, cacheName } = matching ? semanticModel : cpuModels[kind];
   const started = performance.now();
   const offline = cachedOnly || navigator.onLine === false;
   let lastProgress = 0;
@@ -25,13 +27,13 @@ async function load(id, { modelId, revision, cacheName, matching = false, cached
     lastProgress = Math.max(lastProgress, fraction);
     send(id, 'progress', { text, progress: lastProgress, timeElapsed: (performance.now() - started) / 1000 });
   }
-  progress('Preparing the lightweight runtime…', 0);
-  await prepareModelFiles(matching ? expectedMeaningFiles() : expectedLiteFiles(), {
+  progress('Preparing the CPU runtime…', 0);
+  await prepareModelFiles(files, {
     cachedOnly: offline,
     onProgress: report => progress(report.text, report.progress),
   });
-  progress(matching ? 'Starting semantic search…' : 'Starting the lightweight model…', 0.92);
-  // No fallback network access for either pipeline. Both use the exact
+  progress(matching ? 'Starting semantic search…' : kind === 'cpu' ? 'Starting Standard on CPU…' : 'Starting the lightweight model…', 0.92);
+  // No fallback network access for any pipeline. Both use the exact
   // revision and only the files verified before initialization.
   env.allowLocalModels = true;
   env.allowRemoteModels = false;
@@ -161,7 +163,7 @@ async function generate(id, { messages, system, generation }) {
     });
   } catch {
     if (stop.interrupted) send(id, 'done');
-    else send(id, 'error', { code: 'generation', message: 'The lightweight model could not finish that reply. Try a shorter prompt.' });
+    else send(id, 'error', { code: 'generation', message: 'The CPU model could not finish that reply. Try a shorter prompt.' });
   } finally {
     active = undefined;
   }
@@ -183,17 +185,17 @@ self.addEventListener('message', async ({ data }) => {
       if (Object.hasOwn(fileErrors, cause?.code)) {
         send(id, 'error', { code: cause.code, message: fileErrors[cause.code] });
       } else if (navigator.onLine === false) {
-        send(id, 'error', { code: 'offline-model', message: 'The lightweight model is not fully saved on this device. Reconnect to finish the download.' });
+        send(id, 'error', { code: 'offline-model', message: 'The selected model is not fully saved on this device. Reconnect to finish the download.' });
       } else if (/quota/i.test(issue)) {
         send(id, 'error', { code: 'storage', message: 'The browser has too little storage space. Free some space and try again.' });
       } else if (/Cache\.(add|put)|CacheStorage/i.test(issue)) {
         send(id, 'error', { code: 'cache', message: 'The browser could not save the model files. Free some space, close other tabs, or try again.' });
       } else if (/webassembly|wasm|memory|compileerror/i.test(issue) && !/failed to fetch|network|HTTP/i.test(issue)) {
-        send(id, 'error', { code: 'wasm', message: 'This device could not run the lightweight model. Try a current browser or close other tabs to free memory.' });
+        send(id, 'error', { code: 'wasm', message: 'This device could not run this CPU model. Try a current browser or close other tabs to free memory.' });
       } else if (/invalid json|unexpected token|invalid model|protobuf|deserialize|corrupt/i.test(issue) && !/failed to fetch|network|HTTP/i.test(issue)) {
         send(id, 'error', { code: 'damaged', message: 'Saved model files are damaged. Repair the download, then load again.' });
       } else {
-        send(id, 'error', { code: 'load', message: 'The lightweight model could not download. Check your connection and try again.' });
+        send(id, 'error', { code: 'load', message: 'The CPU model could not start. Check your connection and try again.' });
       }
     }
   }

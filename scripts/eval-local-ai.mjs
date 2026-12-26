@@ -10,8 +10,10 @@ import { waitForOfflineShell } from './browser-checks.mjs';
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => args.includes(name) ? args[args.indexOf(name) + 1] : fallback;
-const choice = args.some(arg => ['gpu', 'standard'].includes(arg)) ? 'gpu' : 'lite';
-const out = resolve(option('--out', choice === 'gpu' ? 'evals/local-ai-standard.json' : 'evals/local-ai.json'));
+const requested = args[0]?.startsWith('--') ? 'lite' : args[0] || 'lite';
+assert.ok(['lite', 'standard', 'gpu', 'cpu'].includes(requested), 'Choose lite, cpu (Standard on CPU) or standard (WebGPU).');
+const choice = requested === 'standard' ? 'gpu' : requested;
+const out = resolve(option('--out', choice === 'gpu' ? 'evals/local-ai-standard.json' : choice === 'cpu' ? 'evals/local-ai-cpu.json' : 'evals/local-ai.json'));
 const prompts = [
   { id: 'greeting', text: 'Write one short friendly sentence to a new neighbor.',
     all: [/\b(welcome|hi|hello|hey|meet you|glad you|happy to)\b/i], avoid: /don.t|not .*fit|always respond|should say/i, sentences: 1 },
@@ -58,7 +60,13 @@ try {
   server = await preview({ build: { outDir: resolve(option('--dist', 'dist')) },
     preview: { host: '127.0.0.1', port: 0, strictPort: false }, logLevel: 'error' });
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
-  context = await chromium.launchPersistentContext(profile, {
+  const endpoint = process.env.HTTPS_PROXY || process.env.https_proxy;
+  const url = endpoint && new URL(endpoint);
+  const proxy = url && {
+    server: url.origin, bypass: '127.0.0.1,localhost',
+    ...(url.username && { username: decodeURIComponent(url.username), password: decodeURIComponent(url.password) }),
+  };
+  context = await chromium.launchPersistentContext(profile, { proxy,
     executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, reducedMotion: 'reduce',
   });
   const page = context.pages()[0] || await context.newPage();

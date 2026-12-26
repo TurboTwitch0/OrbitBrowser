@@ -347,6 +347,7 @@ export function mountTurbo(root, {
             <div class="turbo-model-controls">
               <label class="turbo-model-variant"><span class="turbo-sr-only">Local model</span><select id="turbo-model-select">${Object.entries(modelLabels).map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label>
               <button type="button" id="turbo-load-model">Download model</button>
+              <button type="button" id="turbo-use-cpu" hidden>Use Standard on CPU</button>
               <button type="button" id="turbo-choose-model">Choose for me</button>
               <button type="button" id="turbo-remove-model" hidden>Remove download</button>
               <button type="button" id="turbo-search-draft" hidden>Search with sources</button>
@@ -772,6 +773,7 @@ export function mountTurbo(root, {
       progress.hidden = !ui.loading;
       progress.value = current.progress;
       const choose = query('#turbo-choose-model');
+      query('#turbo-use-cpu').hidden = !ui.canUseCpu || Boolean(pending);
       choose.textContent = ui.canUseLite ? 'Use Lite' : 'Choose for me';
       choose.disabled = Boolean(current.removing || pending || ui.loading);
       choose.hidden = ui.ready;
@@ -1711,6 +1713,9 @@ export function mountTurbo(root, {
   }, options);
   input.addEventListener('focus', () => {
     if (setup.getAttribute('aria-expanded') === 'true') showSettings(false);
+  }, options);
+  query('#turbo-use-cpu').addEventListener('click', () => {
+    if (!pending && modelPresentation(localModel.snapshot()).canUseCpu) void localModel.select('cpu');
   }, options);
   modelSelect.addEventListener('change', () => {
     const next = modelSelect.value;

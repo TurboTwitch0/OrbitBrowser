@@ -3,7 +3,7 @@ import { runtimeStatus } from './runtime-cache.js';
 import { LOCAL_MODELS, createMeter, downloadState, generationOptions, normalizeProgress } from './local-ai.js';
 
 import { inspectModelFiles, repairModelFiles } from './model-cache.js';
-import { expectedLiteFiles, TURBO_LITE_MODEL_ID, TURBO_LITE_MODEL_CACHE, TURBO_LITE_REVISION } from './lite-files.js';
+import { cpuModels, expectedCpuFiles, TURBO_LITE_MODEL_ID, TURBO_LITE_MODEL_CACHE, TURBO_LITE_REVISION } from './lite-files.js';
 export const TURBO_LITE_MODEL_NAME = LOCAL_MODELS.lite.name;
 export const TURBO_LITE_MODEL_DOWNLOAD_MB = LOCAL_MODELS.lite.downloadMB;
 export { TURBO_LITE_MODEL_ID, TURBO_LITE_MODEL_CACHE, TURBO_LITE_REVISION };
@@ -13,20 +13,21 @@ const shellPrefix = 'orbit-shell-files-v1-';
 const stopped = () => new DOMException('TurboAgents stopped.', 'AbortError');
 const encoder = new TextEncoder();
 
-export const inspectTurboLiteCache = () => inspectModelFiles(expectedLiteFiles());
-export const repairTurboLiteModel = () => repairModelFiles(expectedLiteFiles());
+export const inspectTurboLiteCache = (kind = 'lite') => inspectModelFiles(expectedCpuFiles(kind));
+export const repairTurboLiteModel = (kind = 'lite') => repairModelFiles(expectedCpuFiles(kind));
 
-/** True when the saved Lite model cache holds at least one file. */
-export async function hasAnyTurboLiteModelFiles() {
+/** True when the selected CPU cache holds at least one file. */
+export async function hasAnyTurboLiteModelFiles(kind = 'lite') {
+  const { cacheName } = cpuModels[kind];
   if (!globalThis.caches) return false;
   try {
-    if (!(await caches.keys()).includes(TURBO_LITE_MODEL_CACHE)) return false;
-    return (await (await caches.open(TURBO_LITE_MODEL_CACHE)).keys()).length > 0;
+    if (!(await caches.keys()).includes(cacheName)) return false;
+    return (await (await caches.open(cacheName)).keys()).length > 0;
   } catch { return false; }
 }
 
 /** Check the exact revision and working runtime files without issuing network requests. */
-export async function getTurboLiteOfflineStatus() {
+export async function getTurboLiteOfflineStatus(kind = 'lite') {
   const status = {
     supported: import.meta.env?.PROD === true && Boolean(globalThis.isSecureContext && globalThis.caches && globalThis.navigator?.serviceWorker && globalThis.WebAssembly),
     shellReady: false,
@@ -38,7 +39,7 @@ export async function getTurboLiteOfflineStatus() {
   // The saved model is useful to report even when the offline shell is not
   // available, so a resume or a repair works in every build.
   try {
-    const inspection = await inspectTurboLiteCache();
+    const inspection = await inspectTurboLiteCache(kind);
     if (inspection) {
       status.download = downloadState({
         expected: inspection.expected,
@@ -49,7 +50,7 @@ export async function getTurboLiteOfflineStatus() {
       status.validBytes = inspection.validBytes;
       status.modelCached = inspection.complete;
       // A cancelled or failed download still holds space until the user removes it.
-      status.modelPartial = !inspection.complete && (await hasAnyTurboLiteModelFiles());
+      status.modelPartial = !inspection.complete && (await hasAnyTurboLiteModelFiles(kind));
     }
   } catch { status.storageBlocked = true; }
   if (!status.supported) return status;
@@ -76,9 +77,9 @@ export async function getTurboLiteOfflineStatus() {
   return status;
 }
 
-/** Delete the saved Lite model files. The shared runtime stays for search by meaning. */
-export function removeTurboLiteModel() {
-  return removeModelCaches([TURBO_LITE_MODEL_CACHE]);
+/** Keep the runtime shared by both CPU models and semantic search. */
+export function removeTurboLiteModel(kind = 'lite') {
+  return removeModelCaches([cpuModels[kind].cacheName]);
 }
 
 export function prepareRuntime() {
@@ -100,11 +101,11 @@ export function prepareRuntime() {
   });
 }
 
-function trimChat(messages) {
+function trimChat(messages, budget) {
   if (!Array.isArray(messages) || messages.at(-1)?.role !== 'user' || !messages.at(-1).content?.trim()) {
     throw new TurboAIError('request', 'Enter a message to start a reply.');
   }
-  let remaining = 2200;
+  let remaining = budget;
   const history = [];
   for (const entry of messages.slice(-7).reverse()) {
     const { role, content } = entry ?? {};
@@ -119,8 +120,10 @@ function trimChat(messages) {
   return { messages: history, system };
 }
 
-/** Stream real generation from the smaller CPU model in an isolated worker. */
-export function createTurboLite({ onProgress, onStats, onCrash, settings } = {}) {
+/** Run one verified ONNX model per isolated worker, with immediate cancellation. */
+export function createTurboLite({ onProgress, onStats, onCrash, settings, model = 'lite' } = {}) {
+  if (!Object.hasOwn(cpuModels, model)) throw new TypeError('Unknown CPU model.');
+  const standard = model === 'cpu';
   let worker;
   let modelId;
   let task;
@@ -153,7 +156,8 @@ export function createTurboLite({ onProgress, onStats, onCrash, settings } = {})
 
   function idleTimer(operation) {
     const loading = operation.kind === 'load';
-    setTimer(operation, loading ? 300_000 : 120_000, new TurboAIError('timeout', loading ? 'The model took too long to load. Check your connection and try again.' : 'The model stopped responding. Load it again to retry.'));
+    const silence = standard ? (operation.output ? 90_000 : 180_000) : 120_000;
+    setTimer(operation, loading ? 300_000 : silence, new TurboAIError('timeout', loading ? 'The model took too long to load. Check your connection and try again.' : 'The model stopped responding. Load it again to retry.'));
   }
 
   function handleMessage(event) {
@@ -172,10 +176,10 @@ export function createTurboLite({ onProgress, onStats, onCrash, settings } = {})
     }
     if (kind === 'done') {
       if (job.kind === 'load') {
-        modelId = TURBO_LITE_MODEL_ID;
+        modelId = cpuModels[model].modelId;
         settle(null, modelId);
       } else if (value?.limited && job.output.trim()) {
-        const error = new TurboAIError('limit', 'Lite reached the reply limit. Ask for a shorter answer or increase Reply length.');
+        const error = new TurboAIError('limit', (standard ? 'Standard' : 'Lite') + ' reached the reply limit. Ask for a shorter answer or increase Reply length.');
         error.partial = job.output;
         settle(error);
       } else if (job.output.trim()) {
@@ -223,13 +227,13 @@ export function createTurboLite({ onProgress, onStats, onCrash, settings } = {})
       if (kind === 'load') {
         if (!value.cachedOnly) await prepareRuntime();
         if (job !== task) return;
-        const next = new Worker(new URL('./turbo-lite.worker.js', import.meta.url), { type: 'module', name: 'orbit-turbo-lite' });
+        const next = new Worker(new URL('./turbo-lite.worker.js', import.meta.url), { type: 'module', name: 'orbit-turbo-' + model });
         worker = next;
         worker.addEventListener('message', event => { if (worker === next) handleMessage(event); });
         function failed() {
           if (worker !== next) return;
           if (!task) onCrash?.();
-          reset(new TurboAIError('worker', 'The lightweight AI runtime could not start. If you’re offline, reconnect to finish saving the files.'));
+          reset(new TurboAIError('worker', 'The on-device AI runtime could not start. If you’re offline, reconnect to finish saving the files.'));
         }
         worker.addEventListener('error', failed);
         worker.addEventListener('messageerror', failed);
@@ -251,17 +255,17 @@ export function createTurboLite({ onProgress, onStats, onCrash, settings } = {})
       if (modelId) return modelId;
       if (task?.kind === 'load') return task.promise;
       if (typeof Worker !== 'function' || typeof WebAssembly !== 'object') {
-        throw new TurboAIError('wasm', 'The lightweight model needs a browser that supports WebAssembly and background workers.');
+        throw new TurboAIError('wasm', 'This model needs a browser that supports WebAssembly and background workers.');
       }
       if (!cachedOnly) requestPersistence();
-      return request('load', { cachedOnly, modelId: TURBO_LITE_MODEL_ID, revision: TURBO_LITE_REVISION, cacheName: TURBO_LITE_MODEL_CACHE }, { signal });
+      return request('load', { cachedOnly, model, ...cpuModels[model] }, { signal });
     },
     async stream(messages, options = {}) {
       if (options.signal?.aborted) throw stopped();
-      if (!modelId) throw new TurboAIError('not-loaded', 'Load the lightweight model before sending a message.');
+      if (!modelId) throw new TurboAIError('not-loaded', 'Load the CPU model before sending a message.');
       if (task) throw new TurboAIError('busy', 'Wait for the current reply or stop it first.');
       return request('generation', {
-        ...trimChat(messages),
+        ...trimChat(messages, standard ? 2500 : 2200),
         generation: generationOptions(options.settings ?? currentSettings),
       }, options);
     },

@@ -7,19 +7,20 @@ import { join } from 'node:path';
 import { preview } from 'vite';
 import { checkBrowserConfig, waitForBrowserCheck, waitForOfflineShell } from './browser-checks.mjs';
 import { TURBO_AI_MODEL_CACHES } from '../src/turbo-ai-model.js';
-import { TURBO_LITE_MODEL_CACHE, expectedLiteFiles } from '../src/lite-files.js';
+import { cpuModels, expectedCpuFiles } from '../src/lite-files.js';
 
 const choice = process.argv[2] || 'lite';
-assert.ok(['lite', 'standard'].includes(choice), 'Choose lite or standard.');
-const standard = choice === 'standard';
+assert.ok(['lite', 'standard', 'gpu', 'cpu'].includes(choice), 'Choose lite, cpu (Standard on CPU) or standard (WebGPU).');
+const modelKey = choice === 'standard' ? 'gpu' : choice;
+const gpu = modelKey === 'gpu';
 const { driver, executablePath } = checkBrowserConfig();
 // Interception and per-request accounting inside dedicated workers are
 // browser-specific. Keep all transfer and repair checks on the default run.
-const checkTransfer = !standard && driver.name() === 'chromium';
-const liteFiles = expectedLiteFiles();
-const weights = liteFiles.find(file => file.url.endsWith('.onnx'));
-const config = liteFiles.find(file => file.url.endsWith('/config.json'));
-const files = standard ? TURBO_AI_MODEL_CACHES : [TURBO_LITE_MODEL_CACHE];
+const checkTransfer = !gpu && driver.name() === 'chromium';
+const cpuFiles = gpu ? [] : expectedCpuFiles(modelKey);
+const weights = cpuFiles.find(file => file.url.endsWith('.onnx'));
+const config = cpuFiles.find(file => file.url.endsWith('/config.json'));
+const files = gpu ? TURBO_AI_MODEL_CACHES : [cpuModels[modelKey].cacheName];
 const endpoint = process.env.HTTPS_PROXY || process.env.https_proxy;
 const url = endpoint && new URL(endpoint);
 const proxy = url && {
@@ -34,7 +35,7 @@ try {
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
   context = await driver.launchPersistentContext(profile, { executablePath, proxy, reducedMotion: 'reduce' });
   console.log('Browser', driver.name(), context.browser().version());
-  if (!standard && !checkTransfer) console.log('Testing normal setup and offline inference. Run Chromium separately for transfer faults and selective repair.');
+  if (!gpu && !checkTransfer) console.log('Testing normal setup and offline inference. Run Chromium separately for transfer faults and selective repair.');
   const page = context.pages()[0] || await context.newPage();
   const errors = [];
   const hostedPosts = [];
@@ -57,7 +58,8 @@ try {
   }
   await page.goto(origin + '/#turbo-ai');
   await waitForOfflineShell(page);
-  await select.selectOption(standard ? 'gpu' : 'lite');
+  await select.selectOption(modelKey);
+  assert.equal(await select.inputValue(), modelKey);
   await page.waitForFunction(() => !document.querySelector('#turbo-load-model').disabled);
   assert.notEqual(await load.innerText(), 'Check WebGPU', await status.innerText());
   assert.deepEqual(await cached(), []);
@@ -66,7 +68,7 @@ try {
   let setupRequests = [];
   if (checkTransfer) {
     context.on('request', request => {
-      if (liteFiles.some(file => file.url === request.url())) setupRequests.push(request.url());
+      if (cpuFiles.some(file => file.url === request.url())) setupRequests.push(request.url());
     });
     await context.route(weights.url, route => route.fulfill({ status: 503,
       headers: { 'access-control-allow-origin': '*' }, body: 'Interrupted' }), { times: 1 });
@@ -74,7 +76,7 @@ try {
     await page.locator('.turbo-model[data-status="error"]').waitFor({ timeout: 120000 });
     await load.filter({ hasText: 'Resume download' }).waitFor();
     const kept = await page.evaluate(async key => (await (await caches.open(key)).keys()).map(r => r.url), files[0]);
-    assert.deepEqual(kept.sort(), liteFiles.filter(file => file !== weights).map(file => file.url).sort());
+    assert.deepEqual(kept.sort(), cpuFiles.filter(file => file !== weights).map(file => file.url).sort());
     setupRequests = [];
   }
   await loadModel();
@@ -122,7 +124,7 @@ try {
   await loadModel();
   console.log('Reloaded the app and model offline');
   const prompt = page.locator('#turbo-input');
-  if (!standard) {
+  if (!gpu) {
     const stopPrompt = 'Write a long original story about a lighthouse keeper.';
     await prompt.fill(stopPrompt);
     await prompt.press('Enter');
@@ -131,12 +133,12 @@ try {
     await page.getByRole('button', { name: 'Stop reply', exact: true }).click();
     await page.waitForFunction(expected => document.querySelector('#turbo-input')?.value === expected &&
       !document.querySelector('.turbo-message[aria-busy=true]'), stopPrompt, { timeout: 3000 });
-    console.log('Real Lite cancellation and draft restoration in', Math.round(performance.now() - start), 'ms');
+    console.log('Real', modelKey, 'cancellation and draft restoration in', Math.round(performance.now() - start), 'ms');
     assert.equal(await page.locator('.turbo-message[data-role=assistant]').count(), 0);
     assert.equal(await page.evaluate(() => localStorage.getItem('orbit.turbo.conversations.v1')?.includes('lighthouse keeper') || false), false);
     await loadModel();
   }
-  await prompt.fill('Write a short greeting to a new neighbor.');
+  await prompt.fill('/model Write a short greeting to a new neighbor.');
   await prompt.press('Enter');
   await waitForBrowserCheck(page, () =>
     Boolean(document.querySelector('.turbo-message[data-role="assistant"]:not([aria-busy="true"])')) ||
@@ -150,9 +152,10 @@ try {
   assert.equal(answer?.role, 'assistant');
   assert.match(answer.text, /\S/);
   assert.equal(await page.locator('.turbo-message[aria-busy=true]').count(), 0);
-  if (!standard) {
+  {
     const stats = await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.local-ai.stats.v1')).at(-1));
-    assert.ok(stats.model === 'lite' && stats.tokens > 0, 'The standalone reply needs a real generation record.');
+    assert.ok(stats.model === modelKey && stats.tokens > 0, 'The standalone reply needs a real generation record.');
+    console.log('Completed offline', modelKey, 'reply with', stats.tokens, 'tokens,', stats.firstTokenMs, 'ms to first token,', stats.tokensPerSecond, 'tokens/s.');
     const when = stats.when;
     await page.locator('#turbo-reply-length').selectOption('short');
     await page.locator('#turbo-reply-creativity').selectOption('precise');
@@ -160,18 +163,19 @@ try {
     const button = name => page.getByRole('button', { name, exact: true });
     await button('Off').click();
     await button('Model settings').click();
+    assert.equal(await page.locator('#orbit-model-select').inputValue(), modelKey);
     assert.equal(await page.locator('#orbit-model-length').inputValue(), 'short');
     assert.equal(await page.locator('#orbit-model-creativity').inputValue(), 'precise');
     await button('Close model settings').click();
     await page.locator('.orbit-agent-model').getByRole('button', { name: 'Load offline model' }).waitFor();
     const field = page.locator('#orbit-dashboard-query');
-    await field.fill('Write one short friendly sentence to a new teammate.');
+    await field.fill('/model Write one short friendly sentence to a new teammate.');
     await field.press('Enter');
-    await page.waitForFunction(previous => {
+    await page.waitForFunction(({ previous, expected }) => {
       const latest = JSON.parse(localStorage.getItem('orbit.local-ai.stats.v1')).at(-1);
-      return latest.when > previous && latest.model === 'lite' && latest.tokens > 0 &&
+      return latest.when > previous && latest.model === expected && latest.tokens > 0 &&
         Boolean(document.querySelector('.orbit-agent-turn[data-turn][data-outcome="complete"]'));
-    }, when, { timeout: 180000 });
+    }, { previous: when, expected: modelKey }, { timeout: 210000 });
     assert.equal(await page.evaluate(() => localStorage.getItem('orbit.recent-searches.v1')?.includes('teammate') || false), false);
     console.log('Verified shared settings and offline dashboard inference.');
     await page.goto(origin + '/#turbo-ai');

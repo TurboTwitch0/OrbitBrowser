@@ -13,14 +13,24 @@ const PREFERENCE = 'orbit.turbo.model.v1';
 const IDLE_MS = 10 * 60_000;
 const abort = () => new DOMException('Local model stopped.', 'AbortError');
 const isOnline = () => globalThis.navigator?.onLine !== false;
+const cpuEngine = model => ({
+  create: options => createTurboLite({ ...options, model }),
+  check: () => getTurboLiteOfflineStatus(model),
+  remove: () => removeTurboLiteModel(model),
+  repair: () => repairTurboLiteModel(model),
+});
 const engines = {
-  lite: { create: createTurboLite, check: getTurboLiteOfflineStatus, remove: removeTurboLiteModel, repair: repairTurboLiteModel },
+  lite: cpuEngine('lite'),
+  cpu: cpuEngine('cpu'),
   gpu: { create: createTurboAI, check: getTurboOfflineStatus, remove: removeTurboAiModel, repair: status => repairTurboAiModel(status.variant) },
 };
-export const modelLabels = { lite: 'Lite · CPU', gpu: 'Standard · WebGPU' };
+export const modelLabels = { lite: 'Lite · CPU', gpu: 'Standard · WebGPU', cpu: 'Standard · CPU' };
 
 function preferred() {
-  try { return JSON.parse(globalThis.localStorage?.getItem(PREFERENCE)) === 'gpu' ? 'gpu' : 'lite'; }
+  try {
+    const kind = JSON.parse(globalThis.localStorage?.getItem(PREFERENCE));
+    return typeof kind === 'string' && Object.hasOwn(engines, kind) ? kind : 'lite';
+  }
   catch { return 'lite'; }
 }
 
@@ -49,16 +59,16 @@ export async function withCacheLock(kind, task) {
 export function modelPresentation(state) {
   const { kind, device, status, progress, offline, error, message, armed, online, checking, removing } = state;
   const model = LOCAL_MODELS[kind];
-  const standard = kind === 'gpu';
+  const gpu = kind === 'gpu';
   const label = modelLabels[kind];
-  const name = standard ? 'Standard' : 'Lite';
+  const name = gpu ? 'Standard' : kind === 'cpu' ? 'Standard CPU' : 'Lite';
   const loading = status === 'loading';
   const ready = status === 'ready';
   const saved = Boolean(offline?.modelCached);
   const damaged = Boolean(offline?.cacheHealth?.damagedCount || error?.code === 'damaged');
   const partial = offline?.download?.state === 'partial';
   const plan = storagePlan(model, { ...state.storage, savedBytes: offline?.validBytes, cached: saved && !damaged });
-  const blocked = !ready && !loading && (standard ? standardBlockReason(device) : device?.lite?.reason);
+  const blocked = !ready && !loading && (gpu ? standardBlockReason(device) : device?.[kind]?.reason);
   const waiting = !offline && checking && !ready && !loading;
   const noSpace = !plan.ok && !ready && !loading;
   const needsNetwork = !online && (!offline?.ready || damaged) && !loading && !ready;
@@ -71,7 +81,7 @@ export function modelPresentation(state) {
   const title = armed ? 'Confirm removal of these model files. Your chats and notes stay.'
     : removing ? 'Removing the saved model…'
       : loading ? (message || 'Preparing the model…') + (percent ? ' · ' + percent + '%' : '')
-        : waiting ? standard ? 'Checking WebGPU…' : 'Checking saved files…'
+        : waiting ? gpu ? 'Checking WebGPU…' : 'Checking saved files…'
           : error?.message || message || warning ||
           (ready ? offline?.ready ? 'Local AI is ready and saved for offline use.' : 'Local AI is ready. Offline copy is not confirmed.'
             : damaged ? 'A saved model file is damaged.'
@@ -80,13 +90,13 @@ export function modelPresentation(state) {
                 : offline?.ready ? 'Offline model saved. Load it to chat on this device.'
                   : saved ? 'Model files are saved. Load them to chat.' : 'Set up local AI');
   const action = removing ? 'Removing…' : loading ? 'Cancel download' : ready ? 'Unload model'
-    : waiting ? 'Checking…' : blocked && standard ? 'Check WebGPU'
+    : waiting ? 'Checking…' : blocked && gpu ? 'Check WebGPU'
       : damaged ? 'Repair download' : offline?.runtimeDamaged ? 'Repair runtime' : partial ? 'Resume download'
         : offline?.ready ? 'Load offline model' : saved ? 'Load saved model'
           : error ? 'Try model again' : 'Download model';
-  const compatible = blocked || (standard
+  const compatible = blocked || (gpu
     ? device?.standard.ok && 'Hardware WebGPU detected · ' + (device.shaderF16 ? '16' : '32') + '-bit shaders.'
-    : 'Runs on the processor.');
+    : kind === 'cpu' ? model.speed : 'Runs on the processor.');
   const details = [
     model.name + ' · about ' + model.downloadMB + ' MB.',
     compatible !== title && compatible,
@@ -100,8 +110,10 @@ export function modelPresentation(state) {
   ].filter(Boolean).join(' ');
   return { name, label, title, action, details, plan, loading, ready, canRemove, blocked, damaged,
     disabled: Boolean(removing || waiting || (!loading && !ready && !blocked && (offline?.storageBlocked || noSpace || needsNetwork)) ||
-      (blocked && !standard)),
-    canUseLite: Boolean(standard && (blocked || noSpace || error) && device?.lite?.ok !== false),
+      (blocked && !gpu)),
+    canUseLite: Boolean(kind !== 'lite' && (blocked || noSpace || error) && device?.lite?.ok !== false),
+    canUseCpu: Boolean(gpu && device?.cpu?.ok && !loading && !ready && !removing &&
+      (blocked || error) && !noSpace && !offline?.storageBlocked),
     canAutoLoad: Boolean(!state.unloaded && offline?.ready && !warning && !damaged && !error && !removing && !loading),
     speed: speedLabel(lastStatsFor(state.stats, kind)),
   };
@@ -191,13 +203,17 @@ export function createLocalModel({ models = engines, detect = detectDevice, esti
     if (operation || state.removing || engine?.busy) return;
     const id = ++refreshId;
     const device = await detect();
-    const [lite, gpu, storage] = await Promise.all([models.lite.check(device), models.gpu.check(device), estimate()]);
+    // Never choose a new half-gigabyte CPU download automatically.
+    const [lite, gpu, cpu, storage] = await Promise.all([
+      models.lite.check(device), models.gpu.check(device), device.cpu?.ok && models.cpu?.check(device), estimate(),
+    ]);
     if (id !== refreshId || operation || engine?.busy) return;
     const plan = storagePlan(LOCAL_MODELS.gpu, { ...storage, savedBytes: gpu.validBytes, cached: gpu.modelCached });
     const report = { ...device, standard: { ...device.standard, ok: device.standard.ok && plan.ok && (isOnline() || gpu.ready) } };
-    const recommended = recommendModel(report, { liteCached: isOnline() ? lite.modelCached : lite.ready, standardCached: isOnline() ? gpu.modelCached : gpu.ready });
+    const usable = status => isOnline() ? status?.modelCached : status?.ready;
+    const recommended = recommendModel(report, { liteCached: usable(lite), standardCached: usable(gpu), cpuCached: usable(cpu) });
     if (state.kind !== recommended.id) await select(recommended.id);
-    else update({ checking: false, device, storage, offline: state.kind === 'gpu' ? gpu : lite });
+    else update({ checking: false, device, storage, offline: { lite, gpu, cpu }[state.kind] });
   }
 
   async function load({ signal, cachedOnly = false } = {}) {
@@ -220,7 +236,7 @@ export function createLocalModel({ models = engines, detect = detectDevice, esti
       job.signal.throwIfAborted();
       const { offline, device } = info;
       update(info);
-      const support = kind === 'gpu' ? device.standard : device.lite;
+      const support = kind === 'gpu' ? device.standard : device[kind];
       if (!support.ok) throw new TurboAIError(support.code || 'wasm', support.reason);
       if (offline.storageBlocked) throw new TurboAIError('cache', 'Allow site storage to keep this model.');
       const broken = repair || Boolean(offline.cacheHealth?.damagedCount);

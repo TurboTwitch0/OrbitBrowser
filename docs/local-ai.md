@@ -5,7 +5,8 @@ Orbit uses one local model session for the dashboard and standalone Turbo AI cha
 | Choice | Weights and supporting files | Runtime | Approximate free space for a new installation |
 | --- | --- | --- | --- |
 | Lite | SmolLM2 135M Instruct, q8, Apache 2.0 | WebAssembly on the CPU | 162 MB download plus 120 MB headroom |
-| Standard | Qwen2.5 0.5B Instruct, q4, Apache 2.0 | WebLLM on hardware WebGPU | 297 MB download plus 320 MB headroom |
+| Standard · CPU | Qwen2.5 0.5B Instruct, q8, Apache 2.0 | WebAssembly on the CPU | 542 MB download plus 320 MB headroom |
+| Standard · WebGPU | Qwen2.5 0.5B Instruct, q4, Apache 2.0 | WebLLM on hardware WebGPU | 297 MB download plus 320 MB headroom |
 | Semantic search | all-MiniLM-L6-v2, q8, Apache 2.0 | Separate WebAssembly encoder | Up to 47 MB including the shared runtime |
 
 Sizes are decimal MB, rounded up and including the chat worker or runtime. The device's actual quota and eviction rules vary. Estimates subtract verified saved bytes on a partial installation. A complete saved model can reload without reserving another full copy. Browsers can hide or pad storage estimates. When a write fails, Orbit shows the storage error and keeps the verified files. It suppresses the conflicting estimate.
@@ -19,11 +20,17 @@ Sizes are decimal MB, rounded up and including the chat worker or runtime. The d
 - The offline label requires the installed service worker, current application assets, the selected runtime and model files. A browser can evict any of these. Reconnect to finish the installation when needed.
 - Model files stay in the current site and browser profile. Orbit cannot share browser storage across different hostnames. The public model hosts receive asset requests. Local prompts, downloaded page contents and generated tokens are never part of those requests.
 
-## Checks before Standard downloads
+## Standard without a GPU
+
+**Use Standard on CPU** selects a separate [Qwen2.5 0.5B ONNX build](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct/tree/22942cb7d7ba4cc81bb4673549ca4d4614469b5e). Choose **Download model** to start the transfer. A failed GPU probe never starts it. Both CPU choices need WebAssembly and background workers. Orbit blocks Standard on devices reporting less than 4 GB of memory. The browser may withhold that estimate. A successful check does not guarantee that the browser can allocate enough memory.
+
+Lite, Standard on CPU and semantic search share the WebAssembly runtime. CPU Standard has its own five pinned files, including a 512,096,557-byte weight. The CPU and GPU weights cannot be interchanged. Switching frees the active worker and preserves typed text. Removing one download leaves the other downloads and the shared runtime intact.
+
+## Checks before WebGPU downloads
 
 The picker distinguishes missing WebGPU, an inaccessible adapter, a software adapter, insufficient reported system memory (below 4 GB) and insufficient adapter limits. Browser-reported memory is approximate. The browser may withhold it. A GPU without 16-bit shaders can use the 32-bit variant.
 
-The worker asks for the matching GPU variant again and compiles a small compute pipeline before fetching weights. It checks WebLLM 0.2.86's fallback limits of 256 MiB per buffer, 128 MiB per storage binding, 32 KiB workgroup storage, 10 storage buffers per stage and 256 invocations per workgroup. The probe device is destroyed. A real model can still fail during shader compilation, allocation or inference. Every such failure offers Lite. The current cloud Chromium has no usable hardware GPU adapter. **Standard inference is unverified here.**
+The worker asks for the matching GPU variant again and compiles a small compute pipeline before fetching weights. It checks WebLLM 0.2.86's fallback limits of 256 MiB per buffer, 128 MiB per storage binding, 32 KiB workgroup storage, 10 storage buffers per stage and 256 invocations per workgroup. The probe device is destroyed. A real model can still fail during shader compilation, allocation or inference. Every such failure offers Lite. The current cloud Chromium has no usable hardware GPU adapter. **Hardware WebGPU inference is unverified here.**
 
 ## Files and integrity
 
@@ -33,7 +40,7 @@ The pinned revisions live in `src/lite-files.js`, `src/turbo-ai-model.js` and `s
 
 ### Standard transfer check
 
-On December 26, 2026, Chromium 159 fetched just the first pinned `q4f16_1` weight in an isolated storage test. Both the old `Cache.add` call and the new verified download received all 68,067,328 bytes through the model host redirect. The new path also passed a full offline digest check and removal. The original failure did not recur. No model was started in this test. Normal Standard setup continues to block model requests on this machine because the adapter is unavailable.
+On December 26, 2026, Chromium 159 fetched just the first pinned `q4f16_1` weight in an isolated storage test. Both the old `Cache.add` call and the new verified download received all 68,067,328 bytes through the model host redirect. The new path also passed a full offline digest check and removal. The original failure did not recur. No model was started in this test. Normal WebGPU setup continues to block model requests on this machine because the adapter is unavailable.
 
 ## Replies and privacy
 
@@ -45,7 +52,7 @@ Lite uses two short editing examples when a single, explicit polite-rewrite requ
 
 Lite uses deterministic decoding for constrained and factual requests on Balanced. Creative enables sampling and Precise uses greedy decoding. Explicit format limits take precedence over default answer length. Length is an upper bound, with Lite capped at 512 generated tokens. Small models can still be inaccurate or miss the requested format. Check important answers against trustworthy sources.
 
-Standard allows up to 180 seconds for its first text and 90 seconds of silence between later chunks. Lite is terminated immediately on cancellation because its CPU inference loop can delay delivery of a stop message. Standard terminates immediately before first text and gives an active stream up to three seconds for a clean stop. Failed or truncated turns do not enter subsequent model context. Idle hidden sessions release their model after ten minutes.
+Standard allows up to 180 seconds for its first text and 90 seconds of silence between later chunks. Both CPU models stop by terminating the worker immediately because the inference loop can delay delivery of a stop message. Standard on WebGPU terminates immediately before first text and gives an active stream up to three seconds for a clean stop. Failed or truncated turns do not enter subsequent model context. Idle hidden sessions release their model after ten minutes.
 
 The model choice uses `orbit.turbo.model.v1`. Length and creativity use `orbit.local-ai.settings.v1`. The latest speed record for each model uses `orbit.local-ai.stats.v1` and contains timings and token counts only. The displayed speed is approximate. Lite measures generated tokens at the token callback. Standard uses the usage record when the runtime supplies one and otherwise estimates from output length.
 
@@ -55,8 +62,12 @@ The model choice uses `orbit.turbo.model.v1`. Length and creativity use `orbit.l
 - `npm run test:offline` checks the installed shell, both chat surfaces, Reader, OCR, storage quota and failed model removal without downloading weights.
 - `npm run test:model-limits` limits the origin's storage in a disposable Chromium profile. It tests a real cache write refusal or an early quota warning, then resumes in two windows, cancels the transfer, reloads offline and removes the partial download. This requests public Lite files and can transfer up to the full weight file on a fast connection.
 - `npm run test:semantic` interrupts the optional encoder download and verifies that resume fetches just the missing weight. It changes one configuration byte, disconnects Chromium and verifies detection. After a selective repair, it checks real matching, offline reload, both search fields, highlighting and removal.
-- `npm run test:model` uses a disposable profile. It interrupts one Lite request, verifies selective resume, introduces a one-byte corruption in the config, checks selective repair, disconnects, reloads, cancels live generation and verifies real replies in both chats. It then removes the model. `npm run test:model -- standard` verifies download, offline reload, inference and removal on a suitable GPU.
-- `npm run test:local-ai` measures eight real offline replies via `/model` in a new profile with Precise decoding. It checks for fresh model statistics and the corresponding saved assistant text. `npm run test:local-ai -- gpu` writes a separate Standard report. The heuristic checks assess topic, format, size and looping. Read the answers before drawing conclusions about factual accuracy.
+- `npm run test:model` uses a disposable profile. It interrupts one Lite request, verifies selective resume, introduces a one-byte corruption in the config, checks selective repair, disconnects, reloads, cancels live generation and verifies real replies in both chats. It then removes the model. `npm run test:model -- cpu` runs the same checks on Standard on CPU. `npm run test:model -- standard` verifies download, offline reload, inference and removal on a suitable GPU.
+- `npm run test:local-ai` measures eight real offline replies via `/model` in a new profile with Precise decoding. It checks for fresh model statistics and the corresponding saved assistant text. Use `npm run test:local-ai -- cpu` or `npm run test:local-ai -- gpu` for separate Standard reports. The heuristic checks assess topic, format, size and looping. Read the answers before drawing conclusions about factual accuracy.
+
+### Standard on CPU in Chromium
+
+On 26 December 2026, Chromium 159 on a shared Linux host reported no WebGPU adapter. A fresh Qwen installation including the transfer took 94 seconds. Six direct prompts produced six offline replies with 2.3–2.9 seconds to first token and 3.4–5.3 tokens per second. Some answers missed details or added false information. A separate disposable profile passed the interrupted transfer, selective repair, isolated runtime repair, offline reload, two-chat generation and model removal checks. Stopping a real reply restored the draft in 90 ms. These are single-run observations on the initial CPU implementation.
 
 ### Offline Lite checks on other engines
 
