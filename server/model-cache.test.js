@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { expectedLiteFiles } from '../src/lite-files.js';
 import { expectedTurboFiles } from '../src/turbo-ai-model.js';
-import { inspectModelFiles, prepareModelFiles, repairModelFiles } from '../src/model-cache.js';
+import { inspectCpuDownload, inspectModelFiles, prepareModelFiles, repairModelFiles } from '../src/model-cache.js';
 import { LOCAL_MODELS } from '../src/local-ai.js';
 
 const file = (name, data) => ({ cache: 'models', url: 'https://example.test/' + name, bytes: data.length,
@@ -15,11 +15,12 @@ function setup(t) {
   const calls = [];
   const cache = {
     match: async url => saved.get(url)?.clone(),
+    keys: async url => saved.has(url) ? [new Request(url)] : [],
     put: async (url, response) => saved.set(url, response),
     delete: async url => saved.delete(url),
   };
   const original = globalThis.caches;
-  globalThis.caches = { keys: async () => ['models'], open: async () => cache };
+  globalThis.caches = { keys: async () => ['models'], has: async name => name === 'models', open: async () => cache };
   t.after(() => { if (original) globalThis.caches = original; else delete globalThis.caches; });
   t.mock.method(globalThis, 'fetch', async url => {
     calls.push(url);
@@ -34,6 +35,32 @@ test('file manifests cover each pinned model within the displayed download size'
     assert.ok(list.reduce((sum, item) => sum + item.bytes, 0) <= LOCAL_MODELS[id].downloadMB * 1e6);
     if (id === 'gpu') assert.equal(list.find(f => f.url.endsWith('params_shard_0.bin')).bytes, 68067328);
   }
+});
+
+test('Standard CPU picker lists saved weights cheaply but loading still rejects same-size corruption', async t => {
+  const { saved, calls, cache } = setup(t);
+  const weight = file('model.onnx', 'data');
+  const files = [required[0], weight];
+  await prepareModelFiles(files);
+  const matches = t.mock.method(cache, 'match');
+  const result = await inspectCpuDownload(files);
+  assert.equal(result.verificationPending, true);
+  assert.equal(result.present, 2);
+  assert.equal(result.validBytes, required[0].bytes);
+  assert.deepEqual(matches.mock.calls.map(call => call.arguments[0]), [required[0].url]);
+
+  saved.set(weight.url, new Response('fake'));
+  await assert.rejects(prepareModelFiles(files, { cachedOnly: true }), { code: 'damaged' });
+  assert.equal(await repairModelFiles(files), true);
+  assert.equal(saved.size, 1);
+  assert.equal((await inspectCpuDownload(files)).partial, true);
+  await prepareModelFiles(files);
+  await prepareModelFiles(files, { cachedOnly: true });
+  assert.deepEqual(calls, [required[0].url, weight.url, weight.url]);
+  saved.delete(required[0].url);
+  const partial = await inspectCpuDownload(files);
+  assert.equal(partial.complete, false);
+  assert.equal(partial.validBytes, weight.bytes);
 });
 
 test('network interruption retains verified shards, then resumes with stable byte-based progress', async t => {

@@ -40,6 +40,25 @@ export async function inspectModelFiles(required, { full = false } = {}) {
     partial: !health.healthy && entries.length > 0 };
 }
 
+// WebKit can materialize the entire 512 MB ONNX file on Cache.match.
+// For an otherwise complete CPU install, list the weight by its pinned URL
+// in the picker. The worker still reads and hashes it on every model load.
+// Keep the normal size checks for partial installs and repair estimates.
+export async function inspectCpuDownload(files) {
+  const weight = files.find(file => file.url.endsWith('.onnx'));
+  if (weight && await globalThis.caches?.has(weight.cache)) {
+    const metadata = await inspectModelFiles(files.filter(file => file !== weight));
+    if (metadata.complete) {
+      const cache = await caches.open(weight.cache);
+      const listed = await cache.keys(weight.url);
+      if (listed.some(request => request.url === weight.url)) {
+        return { ...metadata, present: files.length, expected: files.length, verificationPending: true };
+      }
+    }
+  }
+  return inspectModelFiles(files);
+}
+
 export async function repairModelFiles(required) {
   const { health } = await inspectModelFiles(required, { full: true });
   for (const file of required) {

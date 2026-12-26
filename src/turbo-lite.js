@@ -2,7 +2,7 @@ import { requestPersistence, removeModelCaches, TurboAIError } from './turbo-ai.
 import { runtimeStatus } from './runtime-cache.js';
 import { LOCAL_MODELS, createMeter, downloadState, generationOptions, normalizeProgress, supportsCpuRuntime } from './local-ai.js';
 
-import { inspectModelFiles, repairModelFiles } from './model-cache.js';
+import { inspectCpuDownload, inspectModelFiles, repairModelFiles } from './model-cache.js';
 import { cpuModels, expectedCpuFiles, TURBO_LITE_MODEL_ID, TURBO_LITE_MODEL_CACHE, TURBO_LITE_REVISION } from './lite-files.js';
 export const TURBO_LITE_MODEL_NAME = LOCAL_MODELS.lite.name;
 export const TURBO_LITE_MODEL_DOWNLOAD_MB = LOCAL_MODELS.lite.downloadMB;
@@ -39,7 +39,8 @@ export async function getTurboLiteOfflineStatus(kind = 'lite') {
   // The saved model is useful to report even when the offline shell is not
   // available, so a resume or a repair works in every build.
   try {
-    const inspection = await inspectTurboLiteCache(kind);
+    const inspection = kind === 'cpu'
+      ? await inspectCpuDownload(expectedCpuFiles(kind)) : await inspectTurboLiteCache(kind);
     if (inspection) {
       status.download = downloadState({
         expected: inspection.expected,
@@ -49,6 +50,7 @@ export async function getTurboLiteOfflineStatus(kind = 'lite') {
       status.cacheHealth = inspection.health;
       status.validBytes = inspection.validBytes;
       status.modelCached = inspection.complete;
+      status.verificationPending = Boolean(inspection.verificationPending);
       // A cancelled or failed download still holds space until the user removes it.
       status.modelPartial = !inspection.complete && (await hasAnyTurboLiteModelFiles(kind));
     }

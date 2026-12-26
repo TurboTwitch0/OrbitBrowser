@@ -117,10 +117,26 @@ try {
     console.log('Verified isolated runtime repair without downloading model data.');
   }
   console.log(choice, 'downloaded and cached in an isolated profile');
+  if (modelKey === 'cpu') {
+    await page.addInitScript(url => {
+      const match = Cache.prototype.match;
+      window.weightReads = 0;
+      Cache.prototype.match = function(request, ...options) {
+        if ((request.url || request) === url) window.weightReads++;
+        return match.call(this, request, ...options);
+      };
+    }, weights.url);
+  }
   await context.setOffline(true);
+  const reloadStart = performance.now();
   await page.reload({ waitUntil: 'domcontentloaded' });
   assert.equal(await page.evaluate(() => !navigator.onLine && !!navigator.serviceWorker.controller), true);
   await page.getByRole('button', { name: 'Load offline model' }).waitFor();
+  if (modelKey === 'cpu') {
+    assert.match(await status.innerText(), /verify the model/i);
+    assert.equal(await page.evaluate(() => window.weightReads), 0, 'The picker should not read the full Standard weight');
+    console.log('Offline reload to saved CPU model picker', Math.round(performance.now() - reloadStart), 'ms, zero weight reads');
+  }
   await loadModel();
   console.log('Reloaded the app and model offline');
   const prompt = page.locator('#turbo-input');
