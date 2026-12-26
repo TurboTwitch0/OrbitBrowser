@@ -19,6 +19,8 @@ export function currentInfo(text) {
   // and explanatory requests while still flagging real forecasts and prices.
   const dated = /\b(?:right now|now|today|tonight|tomorrow|yesterday|this (?:week|month|year|morning)|next week|latest|newest|recent|live|current(?:ly)?)\b/i.test(value);
   if (!dated && /\b(?:write|draft|compose|tell|create|make|brainstorm)\b.{0,40}\b(?:poem|haiku|story|joke|rhyme|song|essay|dialogue|metaphor|simile|scene)\b/i.test(value)) return null;
+  if (!dated && /\bweather\b/i.test(value) && /\bclimate\b/i.test(value) &&
+      /\b(?:compare|versus|vs|difference|differ|different)\b/i.test(value)) return null;
   if (!dated && (/^(?:what (?:is|are) (?:a |an )?(?:bitcoin|ethereum|crypto(?:currency)?|rain|snow|hurricanes?|air quality|weather|uv index))[?!. ]*$/i.test(value) ||
       /^(?:why (?:do|does|is)|how (?:do|does)|explain|define|teach me)\b/i.test(value) &&
       !/\b(?:price|worth|cost|forecast|weather in|temperature in|exchange rate|who won|near me)\b/i.test(value))) return null;

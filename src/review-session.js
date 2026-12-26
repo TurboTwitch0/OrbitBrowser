@@ -1,3 +1,4 @@
+import { recallCard } from './recall-card.js';
 import { isWeakItem, loadStudyProgress } from './study-progress.js';
 import { publicAddress } from './state.js';
 import { fold } from './match.js';
@@ -31,14 +32,12 @@ function savedRows() {
 }
 
 export function toQuestion(item) {
-  const match = /^Fill in the blank · ([\s\S]*?)____([\s\S]*)$/.exec(item.question || '');
-  const missing = String(item.answer ?? '').trim();
-  if (!match || !missing || missing.length > 50) return null;
-  const [before, after] = [match[1], match[2]];
+  const card = recallCard(item, { saved: true });
+  if (!card) return null;
   const source = item.source && publicAddress(item.source.url) ? item.source : null;
   return {
     question: item.question,
-    answer: before + missing + after,
+    answer: card.answer,
     ...(source ? { sourceId: source.id } : item.target ? { target: item.target } : {}),
     subject: item.subject,
     ...(source ? { source } : {}),

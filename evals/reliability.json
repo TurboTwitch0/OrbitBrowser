@@ -1,6 +1,6 @@
 {
   "scope": "Offline rule and workflow checks using synthetic passages. No model or live network. Not a general accuracy estimate.",
-  "passed": 83,
+  "passed": 94,
   "total": 94,
   "networkCalls": 0,
   "groups": {
@@ -25,7 +25,7 @@
       "total": 7
     },
     "writing": {
-      "passed": 0,
+      "passed": 4,
       "total": 4
     },
     "coding": {
@@ -33,7 +33,7 @@
       "total": 10
     },
     "learning": {
-      "passed": 0,
+      "passed": 7,
       "total": 7
     }
   },
@@ -696,26 +696,34 @@
     {
       "category": "writing",
       "question": "Rewrite this request politely: Send me the notes now.",
-      "pass": false,
-      "error": "Request needs an installed model"
+      "pass": true,
+      "matched": 2,
+      "required": 2,
+      "answer": "Could you please send me the notes now?"
     },
     {
       "category": "writing",
       "question": "Make this more polite: Close the window.",
-      "pass": false,
-      "error": "Request needs an installed model"
+      "pass": true,
+      "matched": 2,
+      "required": 2,
+      "answer": "Could you please close the window?"
     },
     {
       "category": "writing",
       "question": "Turn this into a checklist: buy tea; call Mina; pick up the parcel",
-      "pass": false,
-      "error": "Request needs an installed model"
+      "pass": true,
+      "matched": 3,
+      "required": 3,
+      "answer": "- [ ] buy tea\n- [ ] call Mina\n- [ ] pick up the parcel"
     },
     {
       "category": "writing",
       "question": "Sort these words alphabetically: pear, apple, lime",
-      "pass": false,
-      "error": "Request needs an installed model"
+      "pass": true,
+      "matched": 1,
+      "required": 1,
+      "answer": "apple\nlime\npear"
     },
     {
       "category": "coding",
@@ -800,48 +808,58 @@
     {
       "category": "learning",
       "question": "Explain photosynthesis in simple terms.",
-      "pass": false,
-      "matched": 3,
+      "pass": true,
+      "matched": 4,
       "required": 4,
-      "answer": "photosynthesis\n\nphotosynthesis: The process by which plants, algae and some bacteria use light to make sugars from carbon dioxide and water."
+      "answer": "Green plants use light energy to make sugars from carbon dioxide and water, releasing oxygen.\n\nIn leaves, the green pigment chlorophyll absorbs light. Energy from the light reactions helps the plant build sugars, which it can use for growth.\n\nA sunflower uses sunlight to make sugars in its leaves and can store some of that energy as oil in its seeds."
     },
     {
       "category": "learning",
       "question": "Explain evaporation with an everyday example.",
-      "pass": false,
-      "error": "Request needs an installed model"
+      "pass": true,
+      "matched": 3,
+      "required": 3,
+      "answer": "Evaporation happens when molecules escape from the surface of a liquid into the air as gas.\n\nSome molecules move fast enough to leave even below the boiling point. The liquid loses energy and tends to cool.\n\nA puddle shrinks on a cool, breezy day because the wind carries water vapor away, leaving room for more water to evaporate."
     },
     {
       "category": "learning",
       "question": "What is the difference between weather and climate?",
-      "pass": false,
-      "matched": 0,
+      "pass": true,
+      "matched": 2,
       "required": 2,
-      "answer": "I can’t check live weather on this device, and I won’t guess a forecast. Open a weather site or search the web for the current conditions."
+      "answer": "Weather describes short-term conditions such as today’s rain, while climate describes the pattern of those conditions over many years.\n\nTo describe a climate, researchers study averages, seasonal patterns and extremes. A common reference period is 30 years.\n\nA snowy day is an example of weather. A region’s usual number of snowy days each winter is part of its climate."
     },
     {
       "category": "learning",
       "question": "Explain mean vs median with an example.",
-      "pass": false,
-      "error": "Request needs an installed model"
+      "pass": true,
+      "matched": 3,
+      "required": 3,
+      "answer": "The mean is the sum divided by the count, while the median is the middle value after sorting.\n\nWith an even count, average the two center values. The mode is the most frequent value.\n\nFor 2, 3 and 100, the mean is 105 ÷ 3 = 35 and the median is 3. The unusually large value pulls the mean upward while the median stays close to the smaller values."
     },
     {
       "category": "learning",
       "question": "Why do animals need oxygen?",
-      "pass": false,
-      "error": "Request needs an installed model"
+      "pass": true,
+      "matched": 2,
+      "required": 2,
+      "answer": "Most animal cells use oxygen in cellular respiration to release energy from food and produce ATP, a molecule that powers cellular work.\n\nInside mitochondria, oxygen accepts electrons at the end of a chain of reactions, forming water. That electron flow helps drive ATP production.\n\nWhen you run, your muscles need more ATP for contraction. Faster breathing and blood flow help deliver oxygen to those working cells."
     },
     {
       "category": "learning",
       "question": "What is recursion? Include a base case.",
-      "pass": false,
-      "error": "Request needs an installed model"
+      "pass": true,
+      "matched": 3,
+      "required": 3,
+      "answer": "Recursion solves a problem by having a function call itself on a smaller problem until a base case stops the calls.\n\nThe recursive step must make progress toward a stopping condition. Otherwise the calls can exhaust the call stack.\n\nFor a countdown, print the current number, then call the function with one less. At zero, stop. Starting at 3 prints 3, 2, 1."
     },
     {
       "category": "learning",
       "question": "Teach me the Pythagorean theorem with an example.",
-      "pass": false,
-      "error": "Request needs an installed model"
+      "pass": true,
+      "matched": 3,
+      "required": 3,
+      "answer": "In a right triangle, the sum of the squares of the two shorter sides equals the square of the hypotenuse, the side opposite the right angle.\n\nIn a² + b² = c², c is the longest side. Use the positive square root to recover a length from its square.\n\nIf the legs are 3 cm and 4 cm, then 3² + 4² = 9 + 16 = 25. The hypotenuse is √25 = 5 cm."
     }
   ]
 }

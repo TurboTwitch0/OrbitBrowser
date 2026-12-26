@@ -1,3 +1,5 @@
+import { normalizeQuestion } from './language.js';
+import { listReply, politeRequest, writingIntent } from './text-tools.js';
 import { activeTabText } from './workspace-answers.js';
 
 // Local writing tools. Every change is deterministic and shown to the user.
@@ -46,6 +48,8 @@ const filler = [
 ];
 
 const modes = [
+  ['polite', /\b(?:polite(?:ly)?|courteous|respectful)\b/i],
+  ['casual', /\b(?:less formal|informal)\b/i],
   ['formal', /\b(?:make|write|rewrite|sound|turn)\b.*\b(?:more\s+)?(?:formal|professional|academic)\b|\bformal\s+(?:version|tone|tone)\b/i],
   ['casual', /\b(?:more\s+)?(?:casual|friendly|conversational|less formal|informal)\b/i],
   ['concise', /\b(?:shorten|shorter|concise|trim|tighten|cut\s+(?:it\s+)?down|reduce|brief)\b/i],
@@ -72,16 +76,16 @@ function applyGrammar(input, changes) {
   text = text.replace(/\bits(?=\s+(?:a|an|the|not|going|gonna|been|very|so|too|really|just|about|much|more|less|only|also|still|already|time|the)\b)/gi, "it's")
     .replace(/\byour welcome\b/gi, "you're welcome").replace(/\bcould of\b/gi, 'could have')
     .replace(/\bwould of\b/gi, 'would have').replace(/\bshould of\b/gi, 'should have')
-    .replace(/\b(he|she|it)\s+go\b/gi, (_, subject) => subject + ' goes')
-    .replace(/\b(he|she|it)\s+have\b/gi, (_, subject) => subject + ' has')
+    .replace(/(?<!\b(?:can|could|will|would|does|did|must|may|might|should|shall) )\b(he|she|it)\s+go\b/gi, (_, subject) => subject + ' goes')
+    .replace(/(?<!\b(?:can|could|will|would|does|did|must|may|might|should|shall) )\b(he|she|it)\s+have\b/gi, (_, subject) => subject + ' has')
     .replace(/\b(he|she|it)\s+don['’]t\b/gi, (_, subject) => subject + " doesn't")
     .replace(/\b(they|we|you)\s+was\b/gi, (_, subject) => subject + ' were')
     .replace(/\bdone good stuff\b/gi, 'did good work').replace(/\bdone good\b/gi, 'done well');
   if (text !== beforeFix) changes.push('Fixed common grammar slips');
-  const spaced = text.replace(/[ \t]+([,.;:!?])/g, '$1').replace(/([,.;:!?])(?=[A-Za-z])/g, '$1 ')
+  const spaced = text.replace(/(?<![ \t])[ \t]+([,.;:!?])/g, '$1').replace(/([,.;:!?])(?=[A-Za-z])/g, '$1 ')
     .replace(/ {2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   if (spaced !== text) { changes.push('Fixed spacing and punctuation'); text = spaced; }
-  const repeats = text.replace(/\b([a-z]+)(\s+\1\b)+/gi, '$1');
+  const repeats = text.replace(/\b(the|a|an|to|in|of|is|are|for|from|and|on)([ \t]+\1\b)+/gi, '$1');
   if (repeats !== text) { changes.push('Removed repeated words'); text = repeats; }
   const capitalized = capitalizeSentences(text);
   if (capitalized !== text) { changes.push('Capitalized sentence starts'); text = capitalized; }
@@ -114,53 +118,77 @@ function applyMode(input, mode, changes) {
     for (const [pattern, replacement] of filler) {
       text = text.replace(pattern, replacement);
     }
-    text = text.replace(/\s+([,.;:!?])/g, '$1').replace(/ {2,}/g, ' ').trim();
+    text = text.replace(/(?<!\s)\s+([,.;:!?])/g, '$1').replace(/ {2,}/g, ' ').trim();
     if (text !== start) changes.push('Removed filler words and shortened phrases');
   } else if (mode === 'polish') {
     for (const [pattern, replacement] of filler) text = text.replace(pattern, replacement);
-    text = text.replace(/\s+([,.;:!?])/g, '$1').replace(/ {2,}/g, ' ').trim();
+    text = text.replace(/(?<!\s)\s+([,.;:!?])/g, '$1').replace(/ {2,}/g, ' ').trim();
     if (text !== input) changes.push('Tightened wording and removed filler');
   }
   return text;
 }
 
-const commandPrefix = /^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:help me\s+)?(?:make|rewrite|write|improve|edit|polish|fix|shorten|tighten|trim|cut|correct|proofread|revise|turn|change)\b[^:\n]*?(?::|\n|$)/i;
-const quoted = /["“]([^"”]{2,6000})["”]/;
+const commandPrefix = /^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:help me\s+)?(?:make|rewrite|rephrase|write|improve|edit|polish|fix|shorten|tighten|trim|cut|correct|proofread|revise|turn|change)\b/i;
+const unquote = value => /^["“]([\s\S]+)["”]$/.exec(value)?.[1] || value;
+
+// Correct the instruction only. Quoted and pasted content is literal.
+function normalizeWritingCommand(question) {
+  const text = String(question || '').trim().replace(/^@writer\s+/i, '');
+  const split = text.search(/[\n:“"]/);
+  if (split < 0) return text.replace(/^(?:plz|pls)\b/i, 'please');
+  return normalizeQuestion(text.slice(0, split)) + (text[split] === '"' || text[split] === '“' ? ' ' : '') + text.slice(split);
+}
 
 export function parseWritingRequest(question) {
-  const text = String(question || '').trim();
-  const mode = modes.find(([, pattern]) => pattern.test(text))?.[0] || 'polish';
-  const quote = quoted.exec(text)?.[1];
-  let content = quote || '';
-  if (!content) {
-    const prefix = commandPrefix.exec(text);
-    if (prefix) content = text.slice(prefix[0].length).trim();
+  const text = normalizeWritingCommand(question);
+  const split = text.search(/[\n:]/);
+  const command = split < 0 ? text.split(/["“]/)[0] : text.slice(0, split);
+  const mode = modes.find(([, pattern]) => pattern.test(command))?.[0] || 'polish';
+  let content = '';
+  if (commandPrefix.test(text)) {
+    if (split > 0 && !/["“]/.test(command)) content = unquote(text.slice(split + 1).trim());
+    else {
+      const quote = /["“]([\s\S]+)["”]/.exec(text);
+      if (quote) content = quote[1];
+      else content = /[.!?]\s+([\s\S]+)/.exec(text)?.[1]?.trim() || '';
+    }
   }
-  if (!content) {
-    content = text.replace(/^(?:@writer\s+)?(?:please\s+)?(?:make|rewrite|write|improve|edit|polish|fix|shorten|tighten|trim|cut|correct|proofread|revise|turn|change)[^.\n]*?(?:\.|$)/i, '').trim();
-    if (/^(?:this|it|that|the (?:text|paragraph|answer|page|note|sentence|writing))[.!?]*$/i.test(content)) content = '';
-  }
-  if (content.length > 8000) content = content.slice(0, 8000);
   return { mode, content };
 }
 
-export function improveWriting(input, mode = 'polish', { sourceText = '' } = {}) {
+// A spelling or spacing change must never rewrite a URL, a mailbox, inline
+// code, an account name or a number that is part of the supplied text.
+function protectSpans(text) {
+  const saved = [];
+  const mask = text.replace(/```[\s\S]*?```|`[^`\n]+`|(?:https?:\/\/|www\.)[^\s<>]+|(?<![\w.+-])[\w.+-]+@[\w.-]+\.[\w-]+|(?<![\w.-])(?:[\w-]+\.)+[\w-]{2,}|[@#]\w+|\b\d+(?:[.,:]\d+)+\b/gi, match => {
+    saved.push(match);
+    return '\uE000' + (saved.length - 1) + '\uE001';
+  });
+  return { mask, restore: value => value.replace(/\uE000(\d+)\uE001/g, (whole, i) => saved[i] ?? whole) };
+}
+
+export function improveWriting(input, mode = 'polish') {
   const original = String(input || '').trim();
   if (!original) return null;
   if (original.length > 20000) return { error: 'Keep the text under 20,000 characters.' };
+  if (/[\uE000\uE001]/.test(original)) return { error: 'This text contains unsupported formatting characters.' };
+  if (mode === 'polite') {
+    const edited = politeRequest(original);
+    if (!edited) return { error: 'Paste one direct request that starts with an action, such as “Please review the report.”' };
+    return { text: edited, changes: edited === original ? [] : ['Rephrased the request as a courteous question'], changed: edited !== original, mode };
+  }
   const changes = [];
-  const grammar = applyGrammar(original, changes);
-  const styled = applyMode(grammar.text, mode, changes);
-  const result = styled.trim();
-  const finalText = mode === 'concise' && result.length >= original.length ? result : result;
-  return { text: finalText, changes, changed: finalText !== original, mode };
+  const { mask, restore } = protectSpans(original);
+  const grammar = applyGrammar(mask, changes);
+  const edited = restore(applyMode(grammar.text, mode, changes).trim());
+  return { text: edited, changes, changed: edited !== original, mode };
 }
 
 export function writeAnswer(question, { context, previous, source } = {}) {
   const { mode, content } = parseWritingRequest(question);
   let input = content;
   if (!input) {
-    input = source?.paragraphs?.join(' ') || source?.excerpt || previous?.result?.text || '';
+    input = source?.paragraphs?.join('\n') || source?.excerpt || previous?.result?.revision || previous?.result?.text || '';
   }
   if (!input && context) {
     const tab = activeTabText(context);
@@ -174,9 +202,24 @@ export function writeAnswer(question, { context, previous, source } = {}) {
   if (improved.error) return { text: improved.error, empty: true, mode };
   const labels = { formal: 'a more formal tone', casual: 'a more conversational tone', concise: 'a shorter version', grammar: 'corrected grammar', polish: 'clearer wording' };
   const notes = improved.changes.length ? improved.changes.map(change => '- ' + change).join('\n')
-    : '- The text already reads clearly.';
+    : '- No matching edits were found.';
+  if (mode === 'polite') return { text: improved.text, revised: improved.text, changes: improved.changes, mode, empty: false };
   const output = mode === 'concise'
-    ? `Revised text\n\n${improved.text}\n\nWhat changed: ${improved.changes.slice(0, 2).join('; ') || 'already concise'}`
+    ? `Revised text\n\n${improved.text}\n\nWhat changed: ${improved.changes.slice(0, 2).join('. ') || 'No matching edits were found.'}`
     : `Revised text\n\n${improved.text}\n\nWhat changed (${labels[mode] || 'clearer wording'})\n\n${notes}`;
   return { text: output, revised: improved.text, changes: improved.changes, mode, empty: false };
+}
+
+export function writingReply(question, previous) {
+  if (typeof question !== 'string' || !/^(?:(?:@writer\s+|plz |pls |please |can you |would you |could you )+)?(?:turn|change|convert|make|put|format|organi[sz]e|create|build|sort|alphabeti[sz]e|order|deduplicate|dedupe|remove|rewrite|rephrase|write|improve|edit|polish|fix|shorten|tighten|trim|cut|correct|proofread|revise)\b/i.test(question.trim())) return null;
+  const command = normalizeWritingCommand(question);
+  const list = listReply(command);
+  if (list) return list;
+  if (!writingIntent(command)) return null;
+  const { content } = parseWritingRequest(question);
+  const follows = /\b(?:that|it|this|(?:last|previous|your) (?:reply|text|answer|version|sentence|message))\b/i.test(question);
+  if (!content && (!follows || !previous?.revision)) return null;
+  const result = writeAnswer(question, { previous: { result: previous } });
+  return { kind: 'local', agent: 'writer', label: 'Writer', heading: result.mode === 'polite' ? 'Polite request' : 'Writer',
+    text: result.text, private: true, sources: [], ...(result.empty ? { clarify: true } : { revision: result.revised, mode: result.mode }) };
 }

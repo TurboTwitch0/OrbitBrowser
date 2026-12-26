@@ -239,7 +239,7 @@ function StudyResult({ result, sources, ...actions }) {
         {progress.attempts} {progress.attempts === 1 ? 'answer' : 'answers'} saved · {Math.round(100 * progress.correct / progress.attempts)}% correct
       </p>}
     </section>
-    {notes.length ? <section className="or-study-notes" aria-label="Sourced study notes">
+    {notes.length ? <section className="or-study-notes" aria-label={result.lesson ? 'Built-in study notes' : 'Sourced study notes'}>
       <div className="or-section-label"><span>Study notes</span></div>
       {notes.map((note, index) => {
         const source = sourceFor(note.sourceId);
@@ -253,7 +253,7 @@ function StudyResult({ result, sources, ...actions }) {
     </section> : <PlainText text={result.text} />}
     {questions.length > 0 && <section className="or-recall-section" aria-label="Active recall">
       <div className="or-section-label"><span>Active recall</span></div>
-      <div className="or-recall-hint">Try answering before revealing the source.</div>
+      <div className="or-recall-hint">{result.lesson ? 'Try filling the blank before revealing the answer.' : 'Try answering before revealing the source.'}</div>
       {questions.map((item, index) => {
         const source = sourceFor(item.sourceId);
         const id = `${recallPrefix}-${index}`;
@@ -261,7 +261,7 @@ function StudyResult({ result, sources, ...actions }) {
         return <article className={`or-recall-card ${shown ? 'is-revealed' : ''}`} key={`${item.sourceId || 'recall'}-${index}`}>
           <div className="or-recall-question"><h3>{item.question}</h3></div>
           <button type="button" className="or-reveal-button" aria-expanded={shown} aria-controls={id} onClick={() => setRevealed(current => ({ ...current, [index]: !shown }))}>
-            <Icon name={shown ? 'check' : 'eye'} size={14} />{shown ? 'Hide source answer' : 'Reveal source answer'}
+            <Icon name={shown ? 'check' : 'eye'} size={14} />{result.lesson ? (shown ? 'Hide answer' : 'Reveal answer') : (shown ? 'Hide source answer' : 'Reveal source answer')}
           </button>
           <div className="or-recall-answer" id={id} hidden={!shown}>
             <p>{item.answer}</p>

@@ -1,3 +1,4 @@
+import { matchingLessonSources } from './lesson-sources.js';
 import {
   learningSnapshot, flashcardDeck, examPlan, adaptivePath, revisionRecommendations, suggestSchedule,
   saveGoals, goalProgress, countdowns, saveExam, removeExam, saveTeachSession, buildTeachLesson,
@@ -63,7 +64,7 @@ export function learningCommand(text, { now = new Date(), previousSources = [] }
   const teach = /^teach me(?: about| on)?\s+(.+?)[?.!]*$/i.exec(question);
   if (teach) {
     const subject = tidy(teach[1]);
-    const sources = previousSources
+    const sources = matchingLessonSources(subject, previousSources)
       .filter(source => typeof source?.excerpt === 'string' && source.excerpt.length >= 60)
       .slice(0, 3)
       .map(source => ({ title: clean(source.title, 160), url: source.url, excerpt: source.excerpt }));
@@ -74,7 +75,7 @@ export function learningCommand(text, { now = new Date(), previousSources = [] }
     saveTeachSession(built.lesson);
     return { kind: 'teach', label: 'Orbit Teacher', agent: 'study', private: true, sources,
       heading: 'Teach Me · ' + subject, teach: built.lesson,
-      text: built.lesson.intro + ' Every check is saved as a real quiz answer.' };
+      text: built.lesson.intro + ' Each check helps schedule your review on this device.' };
   }
 
   if (dashboardPatterns.some(pattern => pattern.test(question))) {

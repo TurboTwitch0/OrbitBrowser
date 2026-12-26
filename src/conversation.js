@@ -355,7 +355,16 @@ export async function answerInContext(question, { context, previous, pageScope, 
   const all = documentsIn(context);
   let docs = resolveDocuments(question, context, intent, all, last, pageScope);
   if (!docs.length && pageScope) return unavailable('That Reader tab changed or closed. Choose Ask on a page to reconnect it.');
-  if (!docs.length && which !== null) return unavailable('I couldn’t find that source in the previous answer. Choose one of its listed references.');
+  if (!docs.length && which !== null) {
+    const links = last?.sources?.filter(source => source?.url) || [];
+    if (links.length && which > links.length && /\b(?:source|article|citation)\b/i.test(question)) {
+      const count = links.length === 1 ? 'one source' : links.length + ' sources';
+      return { kind: 'local', label: 'Sources', agent: 'browser', private: true, limitation: true,
+        text: 'The previous answer lists only ' + count + '. Choose a link below or ask for more sources.',
+        heading: 'Source unavailable', sources: links };
+    }
+    return unavailable('I couldn’t find that source in the previous answer. Choose one of its listed references.');
+  }
   const reuse = prior && !specific && !intent.agenda;
   const quotes = reuse ? quotedRows(last, docs) : [];
   const transform = reuse && (short || /\b(?:these|those|the|this) (?:passages?|quotes?|answer|excerpts?|points?)\b/i.test(question) ||

@@ -5,6 +5,8 @@ import { fold } from './match.js';
 // review and to find weak topics. Nothing leaves this browser.
 export const STUDY_KEY = 'orbit.study-progress.v1';
 const DAY = 86400000;
+const MAX_SUBJECTS = 400;
+const MAX_QUESTIONS = 2000;
 const INTERVALS = [1, 3, 7, 14, 30, 60];
 const clean = (value, limit = 160) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, limit) : '');
 
@@ -22,8 +24,12 @@ function hash(text) {
   return value.toString(36);
 }
 
-function subjectKey(subject) {
-  return fold(clean(subject, 80) || 'General').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'general';
+function subjectKey(subject, subjects) {
+  const name = fold(clean(subject, 80) || 'General');
+  const key = name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'general';
+  const legacy = name.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'general';
+  if (key !== legacy && Object.hasOwn(subjects, legacy) && fold(subjects[legacy].subject) === name) return legacy;
+  return key;
 }
 
 function emptyState() {
@@ -36,6 +42,18 @@ function cleanSource(source) {
   const title = clean(source.title, 200);
   if (!url || !title || typeof source.excerpt !== 'string') return undefined;
   return { id: clean(source.id, 160) || url.href, title, url: url.href, excerpt: clean(source.excerpt, 1800) };
+}
+
+function cleanTarget(value) {
+  if (!value || typeof value !== 'object') return undefined;
+  const source = cleanSource(value.source);
+  const sourceId = clean(value.sourceId, 160);
+  const tabId = clean(value.tabId, 160);
+  const spaceId = clean(value.spaceId, 160);
+  const title = clean(value.title, 200);
+  if (source) return { title, source };
+  if (sourceId) return { title, sourceId, url: publicAddress(value.url)?.href };
+  return tabId && spaceId ? { title, tabId, spaceId } : undefined;
 }
 
 function sanitize(raw) {
@@ -53,10 +71,12 @@ function sanitize(raw) {
     state.daily[day] = { attempts, correct };
   }
   const subjects = raw.subjects && typeof raw.subjects === 'object' ? raw.subjects : {};
-  for (const [key, bucket] of Object.entries(subjects).slice(0, 80)) {
+  for (const [key, bucket] of Object.entries(subjects).slice(0, MAX_SUBJECTS)) {
+    if (!/^[\p{L}\p{N}-]{1,160}$/u.test(key)) continue;
     if (!bucket || typeof bucket !== 'object' || !bucket.questions || typeof bucket.questions !== 'object') continue;
     const questions = {};
-    for (const [id, item] of Object.entries(bucket.questions).slice(0, 400)) {
+    for (const [id, item] of Object.entries(bucket.questions).slice(0, MAX_QUESTIONS)) {
+      if (!/^[a-zA-Z0-9-]{1,80}$/.test(id)) continue;
       if (!item || typeof item !== 'object') continue;
       const question = clean(item.question, 400);
       const answer = clean(item.answer, 400);
@@ -69,7 +89,7 @@ function sanitize(raw) {
         streak: Number.isFinite(item.streak) && item.streak >= 0 ? Math.min(Math.floor(item.streak), 1000) : 0,
         due: Number.isFinite(item.due) ? item.due : 0,
         lastSeen: Number.isFinite(item.lastSeen) ? item.lastSeen : 0,
-        sourceId: clean(item.sourceId, 160), target: item.target && typeof item.target === 'object' ? item.target : undefined,
+        sourceId: clean(item.sourceId, 160), target: cleanTarget(item.target),
         ...(cleanSource(item.source) ? { source: cleanSource(item.source) } : {}),
       };
     }
@@ -86,7 +106,8 @@ function sanitize(raw) {
     state.subjects[key] = {
       subject: clean(bucket.subject, 120) || key,
       attempts: Number.isFinite(bucket.attempts) && bucket.attempts > 0 ? Math.min(Math.floor(bucket.attempts), 1e8) : 0,
-      correct: Number.isFinite(bucket.correct) && bucket.correct > 0 ? Math.min(Math.floor(bucket.correct), 1e8) : 0,
+      correct: Number.isFinite(bucket.correct) && bucket.correct > 0 && Number.isFinite(bucket.attempts)
+        ? Math.max(0, Math.min(Math.floor(bucket.correct), Math.floor(bucket.attempts), 1e8)) : 0,
       updated: Number.isFinite(bucket.updated) ? bucket.updated : 0,
       daily: bucketDaily,
       questions,
@@ -99,6 +120,7 @@ function sanitize(raw) {
 // for it in a row, so a raw cache avoids repeating the same cleanup work.
 let cachedRaw;
 let cachedState;
+let writable;
 
 // Freeze the shared record so a reader cannot change the cache by accident.
 function deepFreeze(value) {
@@ -109,7 +131,7 @@ function deepFreeze(value) {
 }
 
 function storedRaw() {
-  try { return globalThis.localStorage?.getItem(STUDY_KEY) ?? null; } catch { return null; }
+  try { return globalThis.localStorage?.getItem(STUDY_KEY) ?? null; } catch { return undefined; }
 }
 
 export function loadStudyProgress() {
@@ -118,6 +140,12 @@ export function loadStudyProgress() {
     let parsed = null;
     try { parsed = raw === null ? null : JSON.parse(raw); } catch { parsed = null; }
     cachedState = deepFreeze(sanitize(parsed));
+    // A malformed, newer or oversized record may still be recoverable. Never
+    // overwrite it with the partial view used by the study dashboard.
+    writable = raw === null || Boolean(parsed && parsed.version === 1 && parsed.subjects && !Array.isArray(parsed.subjects)
+      && typeof parsed.subjects === 'object' && Object.keys(parsed.subjects).length <= MAX_SUBJECTS
+      && Object.values(parsed.subjects).every(bucket => bucket?.questions && typeof bucket.questions === 'object'
+        && !Array.isArray(bucket.questions) && Object.keys(bucket.questions).length <= MAX_QUESTIONS));
     cachedRaw = raw;
   }
   // Readers must not change the record. recordAttempt copies it before writing.
@@ -125,7 +153,7 @@ export function loadStudyProgress() {
 }
 
 function persist(state) {
-  return save(STUDY_KEY, state);
+  return writable && storedRaw() === cachedRaw && save(STUDY_KEY, state);
 }
 
 export function recordAttempt({ subject, question, answer, correct, sourceId, source, target, now = new Date() } = {}) {
@@ -133,8 +161,9 @@ export function recordAttempt({ subject, question, answer, correct, sourceId, so
   const a = clean(answer, 400);
   if (!q || !a) return null;
   const state = structuredClone(loadStudyProgress());
-  const key = subjectKey(subject);
-  const bucket = state.subjects[key] || { subject: clean(subject, 120) || 'General', attempts: 0, correct: 0, updated: 0, daily: {}, questions: {} };
+  const key = subjectKey(subject, state.subjects);
+  const bucket = Object.hasOwn(state.subjects, key) ? state.subjects[key] :
+    { subject: clean(subject, 120) || 'General', attempts: 0, correct: 0, updated: 0, daily: {}, questions: {} };
   const id = hash(q);
   const previous = bucket.questions[id] || { question: q, answer: a, attempts: 0, correct: 0, wrong: 0, interval: 0, streak: 0, due: 0, lastSeen: 0 };
   const time = (now instanceof Date ? now : new Date(now)).getTime();
@@ -142,7 +171,7 @@ export function recordAttempt({ subject, question, answer, correct, sourceId, so
   const streak = passed ? Math.min((previous.streak || 0) + 1, INTERVALS.length) : 0;
   const interval = passed ? INTERVALS[Math.max(0, streak - 1)] : 0;
   const item = {
-    ...previous, question: q, answer: a, sourceId: clean(sourceId, 160) || previous.sourceId, target: target && typeof target === 'object' ? target : previous.target,
+    ...previous, question: q, answer: a, sourceId: clean(sourceId, 160) || previous.sourceId, target: cleanTarget(target) || previous.target,
     ...(cleanSource(source) || previous.source ? { source: cleanSource(source) || previous.source } : {}),
     attempts: previous.attempts + 1, correct: previous.correct + (passed ? 1 : 0), wrong: previous.wrong + (passed ? 0 : 1),
     streak, interval, lastSeen: time, due: passed ? time + interval * DAY : time,
@@ -164,13 +193,15 @@ export function recordAttempt({ subject, question, answer, correct, sourceId, so
   state.daily[keyDay] = { attempts: day.attempts + 1, correct: day.correct + (passed ? 1 : 0) };
   const keptDays = Object.keys(state.daily).sort().slice(-400);
   state.daily = Object.fromEntries(keptDays.map(key => [key, state.daily[key]]));
-  persist(state);
-  return { subject: bucket.subject, item, key };
+  const fits = Object.keys(state.subjects).length <= MAX_SUBJECTS && Object.keys(bucket.questions).length <= MAX_QUESTIONS;
+  return { subject: bucket.subject, item, key, saved: fits && persist(state) };
 }
 
 export function subjectProgress(subject) {
   const state = loadStudyProgress();
-  return state.subjects[subjectKey(subject)] || { subject: clean(subject, 120) || 'General', attempts: 0, correct: 0, updated: 0, questions: {} };
+  const key = subjectKey(subject, state.subjects);
+  return Object.hasOwn(state.subjects, key) ? state.subjects[key] :
+    { subject: clean(subject, 120) || 'General', attempts: 0, correct: 0, updated: 0, questions: {} };
 }
 
 // A question is currently missed only while its latest attempt is wrong.

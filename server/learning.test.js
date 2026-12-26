@@ -233,3 +233,75 @@ test('learning commands create real panels and honest errors', (t) => {
   assert.ok(teach.teach.steps.length >= 2);
   assert.equal(learningCommand('What is the capital of France?', { now: NOW }), null);
 });
+
+test('real missing-word attempts and full-sentence grades both create playable exams and flashcards', async t => {
+  useStorage(t);
+  const { practiceCards } = await import('../src/recall-card.js');
+  const { toQuestion } = await import('../src/review-session.js');
+  const one = { subject: 'Evaporation', question: 'Fill in the blank · At the ____ of a liquid.', answer: 'surface' };
+  const two = { subject: 'Evaporation', question: 'Fill in the blank · Water becomes ____.', answer: 'Water becomes vapor.' };
+  for (const item of [one, two]) assert.ok(recordAttempt(item).saved);
+  const plan = examPlan({ subject: 'Evaporation' });
+  assert.equal(plan.ok, true);
+  assert.deepEqual(practiceCards(plan.questions).map(card => card.missing).sort(), ['surface', 'vapor']);
+  assert.equal(toQuestion(one).answer, 'At the surface of a liquid.');
+  assert.equal(toQuestion(two).answer, 'Water becomes vapor.');
+  assert.equal(toQuestion({ question: '____ and ____', answer: 'a' }), null);
+  const deck = flashcardDeck({ subject: 'Evaporation' });
+  for (const card of deck.cards) {
+    assert.ok(card.context.endsWith('.'));
+    assert.ok(gradeFlashcard(card, true).ok);
+  }
+  assert.equal(subjectProgress('Evaporation').attempts, 4);
+  assert.deepEqual(practiceCards(examPlan({}).questions).map(card => card.missing).sort(), ['surface', 'vapor']);
+});
+
+test('teaching grades complete answers and reports write failures for each learning mode', t => {
+  useStorage(t);
+  const { lesson } = buildTeachLesson({ subject: 'Cells', sources: [SOURCE] });
+  const step = lesson.steps[0];
+  const answer = step.check.answer;
+  assert.equal(checkTeachAnswer(lesson, 'not ' + answer).correct, false);
+  assert.equal(checkTeachAnswer(lesson, 'pre' + answer + 'x').correct, false);
+  assert.equal(checkTeachAnswer(lesson, 'The answer is "' + answer.toUpperCase() + '".').correct, true);
+  const { attempts } = subjectProgress('Cells');
+  globalThis.localStorage.setItem = () => { throw new Error('Quota exceeded'); };
+  assert.equal(checkTeachAnswer(lesson, answer).lesson.unsaved, 1);
+  assert.equal(gradeFlashcard(flashcardDeck({}).cards[0], true).ok, false);
+  assert.equal(recordAttempt({ subject: 'Cells', question: step.check.question, answer, correct: true }).saved, false);
+  assert.equal(subjectProgress('Cells').attempts, attempts);
+});
+
+test('study progress isolates non-Latin names and inherited keys, and preserves unreadable records', t => {
+  useStorage(t);
+  const attempt = { question: 'Fill in the blank · Plants make ____.', answer: 'sugars', correct: true };
+  const key = 'orbit.study-progress.v1';
+  for (const subject of ['constructor', '数学', '天文', 'General']) {
+    assert.equal(subjectProgress(subject).attempts, 0, subject);
+    assert.ok(recordAttempt({ ...attempt, subject }).saved);
+    assert.equal(subjectProgress(subject).attempts, 1);
+  }
+  assert.equal(learningSnapshot().attempted, 4);
+  const saved = store.get(key);
+  assert.equal(Object.hasOwn(Object.prototype, 'questions'), false);
+  for (const bad of ['{unreadable', '{"version":5,"subjects":{}}', JSON.stringify({ version: 1, subjects: { bad: { questions: [] } } })]) {
+    store.set(key, bad);
+    assert.equal(recordAttempt(attempt).saved, false);
+    assert.equal(store.get(key), bad);
+  }
+  store.set(key, saved);
+  globalThis.localStorage.getItem = () => { throw new Error('No read access'); };
+  assert.equal(recordAttempt(attempt).saved, false);
+  assert.equal(store.get(key), saved);
+});
+
+test('old sets longer than eighty subjects survive adding the next answer', t => {
+  useStorage(t);
+  const subjects = Object.fromEntries(Array.from({ length: 92 }, (_, i) => ['topic-' + i,
+    { subject: 'Topic ' + i, attempts: 1, correct: 1, questions: { old: { question: 'In ____', answer: 'orbit', attempts: 1 } } }]));
+  store.set('orbit.study-progress.v1', JSON.stringify({ version: 1, subjects, attempts: 92, correct: 92 }));
+  assert.ok(recordAttempt({ subject: 'Topic 91', question: 'A ____', answer: 'star' }).saved);
+  assert.equal(subjectProgress('Topic 91').attempts, 2);
+  assert.equal(subjectProgress('Topic 0').attempts, 1);
+  assert.equal(Object.keys(JSON.parse(store.get('orbit.study-progress.v1')).subjects).length, 92);
+});

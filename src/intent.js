@@ -1,5 +1,5 @@
 import { instantPreview } from './instant.js';
-import { hasCredentials, isPrivatePrompt, privacyNotice } from './private-input.js';
+import { hasCredentials, isPrivatePrompt, modelRequest, privacyNotice } from './private-input.js';
 import { objectFromStorage } from './state.js';
 import { fold, matchScore } from './match.js';
 import { workspaceRequest } from './workspace-answers.js';
@@ -8,6 +8,7 @@ import { fixSpelling, relatedSearches, workspaceCorrection } from './query-fix.j
 import { loadReadings } from './readings.js';
 import { addressIntent, read, save } from './state.js';
 import { isCodeQuestion } from './code-help.js';
+import { writingIntent } from './text-tools.js';
 import { looksLikeMath } from './math-reason.js';
 import { normalizeQuestion } from './language.js';
 import { autocomplete, findPassage, loadSavedSearches, loadSearchFrequency, parseSearchQuery, savedSearchMatches, searchWorkspace } from './search-engine.js';
@@ -40,13 +41,13 @@ export function takeMention(text) {
 export function recentSearches() {
   const items = read(HISTORY_KEY, []);
   if (!Array.isArray(items)) return [];
-  return items.filter(item => typeof item?.query === 'string' && item.query.trim() && item.query.length <= 1200 && !isPrivatePrompt(item.query)
+  return items.filter(item => typeof item?.query === 'string' && item.query.trim() && item.query.length <= 1200 && !isPrivatePrompt(item.query) && modelRequest(item.query) === null
     && (['auto', 'ask', 'web'].includes(item.workflow) || agentById(item.workflow))).slice(0, 20);
 }
 
 export function rememberSearch(text, workflow = 'auto') {
   const query = text.trim();
-  if (!query || query.length > 1200 || /[\r\n]/.test(query) || ['tabs', 'summarize'].includes(workflow) || isPrivatePrompt(query)) return;
+  if (!query || query.length > 1200 || /[\r\n]/.test(query) || ['tabs', 'summarize'].includes(workflow) || isPrivatePrompt(query) || modelRequest(query) !== null) return;
   const { url, invalid } = addressIntent(query);
   if (url || invalid) return;
   const items = recentSearches().filter(item => normalize(item.query) !== normalize(query));
@@ -241,6 +242,10 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
   const groups = [];
   const add = (title, items) => { if (items.length) groups.push({ title, items }); };
   if (hasCredentials(query)) return { groups, error: privacyNotice };
+  if (modelRequest(query) !== null) {
+    add('On this device', [{ type: 'ask', workflow: 'ask', icon: 'bolt', title: query, subtitle: 'Ask the on-device model directly' }]);
+    return { groups };
+  }
   if (isPrivatePrompt(query)) {
     add('On this device', [{ type: 'ask', workflow: 'ask', icon: 'bolt', title: query, subtitle: 'Ask Turbo AI privately' }]);
     return { groups };
@@ -405,7 +410,7 @@ export function chooseWorkflow(question, selected = 'auto', context) {
     const asksWriter = /\b(?:make|write|rewrite|turn|sound|change)\b[^.?!]{0,30}\b(?:more formal|formal|formal tone|professional|more casual|casual tone|more concise|shorter|clearer|polished|grammar|spelling|corrected)\b/i.test(text)
       || /\b(?:fix|correct|check|proofread)\s+(?:the\s+|my\s+|this\s+)?(?:grammar|spelling|sentence|text|writing|paragraph|typos?|mistakes?)\b/i.test(text);
     if (asksStudy) return 'study';
-    if (asksWriter) return 'write';
+    if (asksWriter || writingIntent(text)) return 'write';
     if (isCodeQuestion(text)) return 'code';
     if (looksLikeMath(text)) return 'math';
     if (/\b(?:fractions?|algebra|geometry|calculus|trigonometry|probability|statistics|equations?|percentages?)\b/i.test(text)

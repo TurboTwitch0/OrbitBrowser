@@ -1,3 +1,4 @@
+import { recallCard } from './recall-card.js';
 import { save } from './state.js';
 import { fold } from './match.js';
 import {
@@ -309,13 +310,9 @@ export function suggestSchedule({ minutes = 25, days = 3, now = new Date(), prog
 // ------------------------------------------------------------ flashcards
 
 function cardFromItem(subject, item) {
-  const phrase = String(item.question || '').replace(/^Fill in the blank · /, '');
-  const [before, after, extra] = phrase.split('____');
-  let missing = '';
-  if (after !== undefined && extra === undefined && item.answer.startsWith(before) && item.answer.endsWith(after)) {
-    missing = item.answer.slice(before.length, item.answer.length - after.length).trim();
-  }
-  return { subject, id: item.question, question: item.question, context: item.answer, missing,
+  const replay = recallCard(item, { saved: true });
+  const missing = replay?.missing || '';
+  return { subject, id: item.question, question: item.question, context: replay?.answer || item.answer, missing,
     answer: missing || item.answer, source: item.source || null, due: item.due || 0, wrong: item.wrong || 0,
     attempts: item.attempts || 0, correct: item.correct || 0 };
 }
@@ -342,9 +339,9 @@ export function flashcardDeck({ subject = '', now = new Date(), progress = loadS
 /** Grade one flashcard. It saves a real attempt, so review dates update. */
 export function gradeFlashcard(card, correct, { now = new Date() } = {}) {
   if (!card?.question || !card?.context) return { ok: false };
-  recordAttempt({ subject: card.subject || 'General', question: card.question, answer: card.context,
+  const attempt = recordAttempt({ subject: card.subject || 'General', question: card.question, answer: card.missing || card.context,
     correct: Boolean(correct), source: card.source || undefined, now });
-  return { ok: true };
+  return { ok: Boolean(attempt?.saved) };
 }
 
 // ------------------------------------------------------------------ exams
@@ -359,13 +356,15 @@ export function examPlan({ subject = '', difficulty = 'standard', count = 10, no
     if (wanted && !fold(bucket.subject).includes(wanted)) continue;
     for (const item of Object.values(bucket.questions || {})) {
       if (!item.attempts) continue;
-      questions.push({ subject: bucket.subject, question: item.question, answer: item.answer,
+      const card = recallCard(item, { saved: true });
+      if (!card) continue;
+      questions.push({ subject: bucket.subject, question: item.question, answer: card.answer,
         sourceId: item.sourceId, source: item.source, target: item.target });
     }
   }
   if (!questions.length) return { ok: false, error: wanted
-    ? 'No recorded questions for “' + subject + '”. Take a quiz on it first so the exam uses real material.'
-    : 'No recorded questions yet. Take a quiz first; every exam question comes from your saved material.' };
+    ? 'No playable quiz questions for “' + subject + '” yet. Take a quiz on it first.'
+    : 'No playable quiz questions yet. Take a quiz first to save material for an exam.' };
   const total = clampInt(count, 1, 50, 10);
   return { ok: true, subject: wanted ? clean(subject, 80) : 'All subjects', difficulty: level,
     count: Math.min(total, questions.length), available: questions.length,
@@ -465,12 +464,13 @@ export function checkTeachAnswer(lesson, reply, { now = new Date() } = {}) {
   if (!lesson || lesson.done) return { done: true, lesson };
   const step = lesson.steps[lesson.index];
   if (!step) return { done: true, lesson: { ...lesson, done: true } };
-  const given = fold(String(reply || '')).replace(/[.?!,;:]+/g, ' ').replace(/\s+/g, ' ').trim();
-  const correct = Boolean(given) && (given === fold(step.check.answer) || given.includes(fold(step.check.answer)));
-  recordAttempt({ subject: lesson.subject, question: step.check.question, answer: step.check.answer, correct,
+  const given = fold(reply).replace(/^(?:the (?:answer|missing word) is |it is |it's )/, '').replace(/^[“"]|[”".?!,]+$/g, '').trim();
+  const correct = Boolean(given) && given === fold(step.check.answer);
+  const attempt = recordAttempt({ subject: lesson.subject, question: step.check.question, answer: step.check.answer, correct,
     source: step.source ? { title: step.source.title, url: step.source.url, excerpt: step.text } : undefined, now });
   const attempts = lesson.attempts + 1;
-  const updated = { ...lesson, attempts, correct: lesson.correct + (correct ? 1 : 0), hints: lesson.hints + (correct ? 0 : 1) };
+  const updated = { ...lesson, attempts, correct: lesson.correct + (correct ? 1 : 0), hints: lesson.hints + (correct ? 0 : 1),
+    unsaved: (lesson.unsaved || 0) + (attempt?.saved ? 0 : 1) };
   const steps = lesson.steps.map((item, index) => index === lesson.index
     ? { ...item, status: correct ? 'correct' : 'needs-review', tries: (item.tries || 0) + 1 } : item);
   if (correct) {
@@ -496,8 +496,7 @@ export function checkTeachAnswer(lesson, reply, { now = new Date() } = {}) {
 
 export function teachSummary(lesson) {
   if (!lesson) return '';
-  return 'You answered ' + lesson.attempts + ' ' + (lesson.attempts === 1 ? 'check' : 'checks') + ' with ' + lesson.correct + ' correct. ' +
-    'Correct answers update the saved review schedule for ' + lesson.subject + '.';
+  return 'You answered ' + lesson.attempts + ' ' + (lesson.attempts === 1 ? 'check' : 'checks') + ' with ' + lesson.correct + ' correct.';
 }
 
 export function saveTeachSession(lesson) {

@@ -1,3 +1,5 @@
+import { matchingLessonSources, refersToLesson } from './lesson-sources.js';
+import { lessonReply } from './lessons.js';
 import { isPrivatePrompt, modelRequest } from './private-input.js';
 import { getReaderPage, streamSources } from './online.js';
 import { referenceIssue } from './reference-issue.js';
@@ -14,13 +16,13 @@ import { answerInContext } from './conversation.js';
 import { rankPassages } from './passages.js';
 import { followUpAnswer } from './reasoning.js';
 import { solveMath } from './math-solver.js';
-import { writeAnswer } from './writer.js';
+import { writeAnswer, writingReply } from './writer.js';
 import { normalizeQuestion, smallTalkAnswer } from './language.js';
 import { clarificationFor } from './clarify.js';
 import { currentInfo, freshnessAnswer, applyFreshness } from './freshness.js';
 import { mathReply } from './math-reason.js';
 import { codeHelpAnswer, containsCode } from './code-help.js';
-import { applyAnswerStyle, applyMemoryStyle, resolveFollowupQuestion, contextualFollowUp, styleRequest } from './answer-style.js';
+import { applyAnswerStyle, applyMemoryStyle, resolveFollowupQuestion, contextualFollowUp, styleContinuation, styleRequest } from './answer-style.js';
 import { rememberedName, memoryAnswerStyle } from './memory.js';
 import { explainConfidence } from './confidence.js';
 import { planCoordinator, runCoordinator } from './agent-coordinator.js';
@@ -304,8 +306,11 @@ function evidenceFrom(result) {
 async function toolWorkflow(kind, question, { previous, browse, signal, onStep, answerLocal, localReady }) {
   const last = previous?.result;
   const label = agentSystemById(TOOL_AGENT[kind])?.name || 'Turbo AI';
-  const finish = (result) => ({ ...result, label: result.label || label, agent: TOOL_AGENT[kind] });
+  const finish = (result) => ({ ...result, label: result.label || label, agent: TOOL_AGENT[kind],
+    ...(last?.private && !last.publicEvidence ? { private: true } : {}) });
   const evidence = evidenceFrom(last);
+  const publicLookup = browse === 'auto' && (!last?.private || last.publicEvidence) &&
+    !privateMaterial.test(question) && !containsCode(question) && !isPrivatePrompt(question);
 
   if (kind === 'analyze') {
     const data = dataFromQuestion(question);
@@ -334,8 +339,8 @@ async function toolWorkflow(kind, question, { previous, browse, signal, onStep, 
     let claims = claimsFrom(last);
     if (asked.length >= 20 && !/^(?:those|these|the) (?:findings|claims|facts|sources|results)/i.test(asked)) claims = [asked];
     if (!claims.length) return failure('Give a claim to check, or research a topic first and then ask for a fact check.', label);
-    if (!sources.length && browse === 'auto') {
-      const topic = requestTopic(asked) || claims[0].slice(0, 80);
+    if (!sources.length && publicLookup) {
+      const topic = requestTopic(asked);
       if (topic) {
         onStep('Looking up the claims');
         try { sources = await streamSources(topic, { signal, onStep }); } catch { signal.throwIfAborted(); }
@@ -350,7 +355,7 @@ async function toolWorkflow(kind, question, { previous, browse, signal, onStep, 
   if (kind === 'presentation') {
     let { sources, points } = evidence;
     const topic = requestTopic(question) || last?.heading || '';
-    if (!points.length && !sources.length && browse === 'auto' && topic) {
+    if (!points.length && !sources.length && publicLookup && topic) {
       onStep('Looking up the topic');
       try { sources = await streamSources(topic, { signal, onStep }); } catch { signal.throwIfAborted(); }
       onStep('Selecting key sentences');
@@ -374,12 +379,19 @@ async function toolWorkflow(kind, question, { previous, browse, signal, onStep, 
   }
 
   if (kind === 'teach') {
-    let { sources } = evidence;
-    const citedPoints = evidence.points;
-    const topic = requestTopic(question) || last?.heading || sources[0]?.title || '';
-    if (!sources.some(source => source.excerpt) && browse === 'auto' && topic) {
+    const explicit = question.replace(/^teach me(?: about| on)?\s*/i, '').replace(/[?.!]+$/, '').trim();
+    const freshTopic = explicit && !refersToLesson(explicit);
+    const topic = freshTopic ? explicit : last?.heading || evidence.sources[0]?.title || '';
+    let sources = matchingLessonSources(freshTopic ? topic : 'this', evidence.sources);
+    const citedPoints = !freshTopic || sources.length || last?.heading === topic ? evidence.points : [];
+    if (!sources.length && !citedPoints.length && freshTopic && browse === 'auto' &&
+        !privateMaterial.test(topic) && !containsCode(topic) && !isPrivatePrompt(topic) && !/\b(?:this|that|these|those|it|them)\b/i.test(topic)) {
       onStep('Looking up the topic');
-      try { sources = await streamSources(topic, { signal, onStep }); } catch { signal.throwIfAborted(); }
+      try { sources = await streamSources(topic, { signal, onStep }); }
+      catch (error) {
+        signal.throwIfAborted();
+        if (!localReady) return failure(referenceIssue(error).message, label);
+      }
     }
     onStep('Building a progressive lesson with understanding checks');
     const built = buildTeachLesson({ subject: topic, sources, notes: citedPoints.join(' '), now: new Date() });
@@ -388,7 +400,7 @@ async function toolWorkflow(kind, question, { previous, browse, signal, onStep, 
       return finish({ kind: 'teach', heading: 'Teach Me · ' + topic,
         sources, citations: [], teach: built.lesson,
         caveat: 'This lesson uses only the cited passages. It does not add new facts.',
-        text: built.lesson.intro + ' Every check is saved as a real quiz answer.' });
+        text: built.lesson.intro + ' Each check helps schedule your review on this device.' });
     }
     if (sources.length || citedPoints.length) return failure(built.error, label);
   }
@@ -449,7 +461,8 @@ async function runWorkflowCore(question, {
   if (workflow === 'write') {
     onStep('Revising your writing on this device');
     const answer = writeAnswer(question, { context, previous, source });
-    return { ...localResult(answer.text, 'Writer'), label: 'Writer', private: true };
+    return { ...localResult(answer.text, 'Writer'), label: 'Writer', agent: 'writer', private: true,
+      ...(answer.empty ? { clarify: true } : { revision: answer.revised, mode: answer.mode }) };
   }
   if (workflow === 'tabs') {
     onStep('Scanning open tabs');
@@ -574,7 +587,7 @@ export async function runWorkflow(question, options = {}) {
     if (!answerLocal) return { ...failure('Load a local model to use /model.', 'On-device model'), private: true };
     onStep('Asking the on-device model');
     const reply = await answerLocal(direct, { signal, agent: 'general' });
-    signal.throwIfAborted();
+    signal?.throwIfAborted?.();
     return reply?.trim() ? { ...localResult(reply, 'On-device model'), label: 'On-device model', private: true, onDevice: true } :
       { ...failure('The local model returned no text. Try a shorter question.', 'On-device model'), private: true };
   }
@@ -611,8 +624,19 @@ export async function runWorkflow(question, options = {}) {
     if (!text) return finish(clarificationFor('', { previous, pageScope, source }), null);
     const social = smallTalkAnswer(text, { name: rememberedName() });
     if (social) return finish(social, null);
+    if (['ask', 'auto', 'general', 'study', 'teach', 'math', 'code'].includes(workflow)) {
+      const lesson = lessonReply(text, last, { offline: browse === 'off' || globalThis.navigator?.onLine === false });
+      if (lesson) {
+        onStep('Reading a built-in lesson');
+        return { ...lesson, private: true };
+      }
+    }
     const clarify = clarificationFor(text, { previous, pageScope: pageScope || context?.page, source });
     if (clarify) return finish(clarify, null);
+    if (['auto', 'ask', 'write', 'organize'].includes(workflow)) {
+      const edited = writingReply(rawQuestion, last);
+      if (edited) return finish(edited, null);
+    }
     const offlineCode = codeHelpAnswer(rawQuestion, { offline: browse === 'off' });
     if (offlineCode) return finish(offlineCode, null);
     if (['auto', 'ask', 'math', 'general'].includes(workflow)) {
@@ -670,8 +694,7 @@ export async function runWorkflow(question, options = {}) {
       ? (last.sources || []).filter(item => item?.excerpt) : [];
     if (publicSources.length) {
       const req = styleRequest(text);
-      const referential = /\b(?:that|this|it|those|these|answer|simpler|simplify|shorter|concise|sentence|bullet)\b/i.test(text)
-        || /^(?:in one|give me \d|use bullet|explain.*simply)/i.test(text);
+      const referential = styleContinuation(text);
       if (referential && (req.simple || req.oneSentence || req.concise || req.bullets || req.count || req.steps)) {
         const styled = applyAnswerStyle({ ...last, points: last.points?.length ? last.points : [last.heading].filter(Boolean),
           sources: last.sources }, rawQuestion);
@@ -682,7 +705,7 @@ export async function runWorkflow(question, options = {}) {
     if (follow) return finish(follow, null);
   }
 
-  let resolved = workflow === 'code' && containsCode(rawQuestion) ? rawQuestion : text;
+  let resolved = workflow === 'write' || workflow === 'code' && containsCode(rawQuestion) ? rawQuestion : text;
   const legacyFollowup = /^(?:and\s+)?(?:how|what)\s+(?:tall|high|wide|long|old|deep|big|large|far|fast|heavy)\s+(?:is|was|are|were)\s+(?:it|that|this)\b/i.test(text)
     || /^(?:and\s+)?(?:when|what year)\s+(?:was|were|is|did|has)\s+(?:it|that|this)\b/i.test(text);
   const comparisonContext = Array.isArray(last?.pointTitles) && last.pointTitles.length >= 2;

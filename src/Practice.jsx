@@ -3,16 +3,7 @@ import { fold } from './match.js';
 import { prioritizeCards, recordAttempt, subjectProgress } from './study-progress.js';
 import { multipleChoice } from './exam.js';
 
-export function practiceCards(questions) {
-  return questions.flatMap(item => {
-    const phrase = item.question.replace(/^Fill in the blank · /, '');
-    const [before, after, extra] = phrase.split('____');
-    if (after === undefined || extra !== undefined || !item.answer.startsWith(before) || !item.answer.endsWith(after)) return [];
-    const missing = item.answer.slice(before.length, item.answer.length - after.length);
-    if (!missing.trim() || missing.length > 50) return [];
-    return [{ ...item, before, after, missing }];
-  });
-}
+export { practiceCards } from './recall-card.js';
 
 function normalize(value) {
   return fold(value).replace(/[.?!]$/, '').replace(/[‐‑–—]/g, '-').trim();
@@ -25,6 +16,7 @@ export function Practice({ cards, subject = 'General', onRead, onExit, startMult
   const [answer, setAnswer] = useState('');
   const [hint, setHint] = useState(false);
   const [checked, setChecked] = useState(null);
+  const [unsaved, setUnsaved] = useState(0);
   const [reviewing, setReviewing] = useState(false);
   const [multiple, setMultiple] = useState(Boolean(startMultiple));
   // A review session can mix questions from several subjects. Each card carries
@@ -54,8 +46,9 @@ export function Practice({ cards, subject = 'General', onRead, onExit, startMult
     const correct = normalize(value) === normalize(card.missing);
     setChecked(correct);
     if (!correct) setMissed(items => [...items, { ...card, picked: String(value ?? '').trim() }]);
-    recordAttempt({ subject: card.subject || subject, question: card.question, answer: card.missing, correct,
+    const attempt = recordAttempt({ subject: card.subject || subject, question: card.question, answer: card.missing, correct,
       sourceId: card.sourceId, source: card.source, target: card.target });
+    if (!attempt?.saved) setUnsaved(count => count + 1);
     setProgress(roundProgress(round));
   }
   function focusFirst(nextIndex) {
@@ -76,6 +69,7 @@ export function Practice({ cards, subject = 'General', onRead, onExit, startMult
     setRound(next);
     setIndex(0);
     setMissed([]);
+    setUnsaved(0);
     setChecked(null);
     setAnswer('');
     setHint(false);
@@ -84,14 +78,16 @@ export function Practice({ cards, subject = 'General', onRead, onExit, startMult
       else input.current?.focus({ preventScroll: true });
     });
   }
-  const savedLine = progress.attempts > 0
+  const savedLine = unsaved > 0
+    ? unsaved + (unsaved === 1 ? ' answer could not be saved.' : ' answers could not be saved.') + ' Check browser storage.'
+    : progress.attempts > 0
     ? 'Saved on this device · ' + Math.round(100 * progress.correct / progress.attempts) + '% correct across ' + progress.attempts + (progress.attempts === 1 ? ' answer' : ' answers')
     : '';
   if (!card) return <section className="or-drill or-drill-complete" aria-label="Quiz results">
     <small>{reviewing ? 'Review complete' : 'Round complete'}</small>
     <h3>{round.length - missed.length} of {round.length} correct</h3>
     <p>{missed.length ? 'Practice just the blanks you missed in this round.' : 'You recalled every missing answer in this round.'}</p>
-    {savedLine && <p className="or-drill-progress">{savedLine}</p>}
+    {savedLine && <p className="or-drill-progress" role={unsaved ? 'alert' : undefined}>{savedLine}</p>}
     {missed.length > 0 && <div className="or-drill-review" aria-label="Answers to review">
       <ul>{missed.map((item, i) => <li key={(item.question || 'item') + ':' + i}>
         <span className="or-drill-review-q">{item.before}<strong>____</strong>{item.after}</span>
@@ -115,7 +111,7 @@ export function Practice({ cards, subject = 'General', onRead, onExit, startMult
         </button>}
         <button type="button" onClick={onExit}>Study notes</button>
       </div></header>
-    {savedLine && <p className="or-drill-progress">{savedLine}</p>}
+    {savedLine && <p className="or-drill-progress" role={unsaved ? 'alert' : undefined}>{savedLine}</p>}
     <progress aria-label="Quiz progress" max={round.length} value={index + Number(checked !== null)} />
     <p className="or-drill-question" aria-live="polite">{card.before}
       <strong>{checked === null ? '____' : card.missing}</strong>{card.after}</p>

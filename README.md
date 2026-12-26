@@ -147,12 +147,20 @@ npm run dev
 
 Open the address shown by Vite. Use Ctrl or Command + Shift + K to open the canvas. The Vite development and preview servers mount the same reader and reference functions as Vercel.
 
+### Offline lessons and local writing tools
+
+Ask **What can I study offline?** in either chat to browse 22 built-in lessons. Try **Offline lesson on gravity**, **In one sentence**, then **Quiz me on this**. The dashboard records graded attempts for spaced review when storage is available. In standalone chat, **Show answers** reveals a key for self-checking. These short guides are built into Orbit and work without a model. Use search with sources for a research question.
+
+Try **Rewrite this politely: Bring the report.**, **Sort numbers in descending order: 4, 18, -2**, or **Turn this into a checklist: Book tickets; pack bags; check in**. Put each item on its own line to keep punctuation inside it. These tools work on the pasted text and leave notes untouched.
+
 ## Verification
 
 The [December reliability audit](docs/audit/README.md) includes mobile screenshots, performance measurements, and the checks for lost edits and private chat data.
 
 ```sh
 npm test
+npm run test:eval
+npm run test:reliability
 npx playwright install chromium
 npm run test:browser
 npm run test:offline
@@ -168,6 +176,8 @@ The browser suite starts an isolated local Vite server and uses deterministic we
 **npm run test:local-ai** is optional. It runs eight fixed prompts in disconnected Chromium, checks each saved reply against fresh model statistics, scores topic, length, format and repetition, and writes `evals/local-ai.json`. Use **npm run test:local-ai -- gpu** for Standard on a machine with hardware WebGPU. A model is not reported as working until this check produces real replies.
 
 Run **npm run test:semantic** for the optional integration check. This builds the app, downloads MiniLM in a disposable Chromium profile and checks online and offline matches, both search fields, passage highlighting and model removal. To try it manually, add a sentence about train fares to Little observations and enable Semantic search. Reload with the network disconnected, search for **is:note travel costs** and check the highlighted match.
+
+**npm run test:reliability** checks 94 offline cases against fixed answers or synthetic passages. Unexpected network calls and any failed case fail the command. The saved results are a regression check on these tasks, separate from model quality and live provider availability.
 
 ## Build and host
 

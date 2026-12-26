@@ -57,10 +57,26 @@ try {
   const answer = page.locator('.orbit-agent-turn').filter({ hasText: 'Calculator' });
   await answer.first().waitFor({ timeout: 8000 });
   assert.match(await answer.first().innerText(), /\b35\b/);
+  await enter('#orbit-dashboard-query', 'Explain evaporation with an everyday example.');
+  const turn = page.locator('.orbit-agent-turn[data-turn]').last();
+  await turn.getByText(/puddle shrinks/).first().waitFor({ timeout: 5000 });
+  await turn.getByRole('button', { name: 'Quiz me on this' }).click({ timeout: 5000 });
+  await turn.getByLabel('Missing word or number').fill('surface', { timeout: 5000 });
+  await turn.getByRole('button', { name: 'Check', exact: true }).click();
+  await turn.getByText(/Saved on this device · 100% correct/).waitFor({ timeout: 3000 });
   await page.goto(origin + '/orbitbrowser/#turbo-ai');
   await enter('#turbo-input', 'What is 9 × 8?');
   assert.match(await page.locator('.turbo-message[data-role=assistant]:not([aria-busy=true])').first().innerText(), /\b72\b/);
-  console.log('Verified offline reload, saved Reader, dashboard and standalone chat.');
+  const localReply = page.locator('.turbo-message[data-role=assistant]').last();
+  await enter('#turbo-input', 'Explain evaporation with an everyday example.');
+  await localReply.filter({ hasText: /puddle shrinks/ }).waitFor({ timeout: 5000 });
+  await enter('#turbo-input', 'Quiz me on this');
+  await localReply.filter({ hasText: /Try the blanks/ }).waitFor({ timeout: 5000 });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await enter('#turbo-input', 'Show answers');
+  await localReply.filter({ hasText: /from the surface of a liquid/ }).waitFor({ timeout: 5000 });
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.study-progress.v1')).subjects.evaporation.correct), 1);
+  console.log('Verified offline reload, saved Reader, both chats, built-in lessons, quiz and persistent study progress.');
 
   // Partial files are removable even when no GPU is available. A rejected
   // deletion must leave a retry path in the dashboard and standalone chat.

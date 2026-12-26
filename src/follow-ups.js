@@ -1,9 +1,16 @@
+import { lessonFollowUps } from './lessons.js';
 import { publicAddress } from './state.js';
 import { agentFollowUps } from './agent-system.js';
 
 const TOOLED = new Set(['factcheck', 'presentation', 'organizer', 'dataanalyst', 'critic', 'translator', 'brainstorm', 'teacher']);
 
 export function followUps(result) {
+  if (result.lesson) return lessonFollowUps(result);
+  if (result.revision) {
+    return [['concise', 'Make that shorter'], ['formal', 'Make it more formal'], ['casual', 'Make it more casual']]
+      .filter(([mode]) => mode !== result.mode).map(([, question]) => ({ question, workflow: 'write' }));
+  }
+  if (result.list) return [];
   if (result.calculation && !result.partial && !result.limitation) {
     const options = [];
     if (result.instant) options.push({ question: 'Show your working', workflow: 'math' });

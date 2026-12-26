@@ -167,12 +167,32 @@ export function applyAnswerStyle(result, originalQuestion) {
 // Contextual follow-up answer taken only from passages that are already cited
 // or from the previous answer. Returns null when nothing matches, so the
 // normal search pipeline can take over.
+// A formatting constraint on a new topic is not a request to reformat the
+// last answer. Resolve only genuinely referential or style-only commands.
+export function styleContinuation(input) {
+  const text = input.trim().replace(/^(?:can|could|would) you /i, '').replace(/^please /i, '').replace(/[?.!]+$/, '');
+  return /^(?:(?:explain|show|make|simplify|summari[sz]e|describe|rephrase|shorten|expand|say|put|tell me|give me) )?(?:this|that|it|them|these|those|the above|(?:the |your |that |this |my )?(?:previous |last )?(?:answer|response|explanation|reply))\b(?!.*\b(?:about|regarding|compared to|for the topic)\b)/i.test(text) ||
+    /^(?:(?:say|show|explain|write|tell me|give me|use|make|rephrase) )?(?:in |as |using )?(?:(?:one|two|three|\d+|a single|a few|short|simple|fewer|more|less) )?(?:sentences?|words?|terms|points?|bullet points?|bullets?|detail|steps|shorter|longer|simpler|concise|simply|step by step|like i(?:’|')?m (?:five|5|10))$/i.test(text);
+}
+
+function previousSubject(text, result, topic) {
+  if (/^(?:why|how|when|where|how so|tell me more|more|what else|(?:give|show) me (?:an |one |another )?(?:real[- ]world )?example|what happens if you fall in)[?.! ]*$/i.test(text)) return true;
+  if (/\b(?:its|their|it|that|this|those|these|they|them|he|she|his|her)\b/i.test(text)) return true;
+  const terms = keywords(text).filter(term => !/^(?:simpl|exampl|matter|importan|true|sentence|word|cause|because|result|happen|come|next|follow|after|before|very|detail|real|world|curre|quick)/.test(term));
+  if (!terms.length) return false;
+  const title = new Set([topic, ...(result.sources || []).map(source => source.title)].flatMap(name => keywords(name)));
+  if (terms.some(term => title.has(term))) return true;
+  // Keep sequence questions attached only to a step present in the passage.
+  return /\b(?:comes?|happens?) (?:next|after|following)\b/i.test(text) &&
+    result.sources.some(source => terms.some(term => fold(source.excerpt).includes(term)));
+}
+
 export function contextualFollowUp(question, previous) {
   const result = previous?.result;
   if (!result) return null;
   if (Array.isArray(result.pointTitles) && result.pointTitles.length >= 2) return null;
   const text = String(question || '').trim();
-  if (/^(?:explain|show) (?:the )?evidence|how (?:sure|confident)|confidence|why (?:should i )?trust|can i trust/i.test(text)) {
+  if (/^(?:(?:explain|show) (?:the |your )?evidence|how (?:sure|confident)(?: are you)?(?: (?:about|of) (?:it|that|this))?|(?:your )?confidence|(?:why should i trust|can i trust) (?:that|this|it|your answer))[?.! ]*$/i.test(text)) {
     const confidence = result.confidence;
     if (!confidence?.note) return null;
     const sources = (result.sources || []).filter(source => source?.title || source?.url);
@@ -190,12 +210,12 @@ export function contextualFollowUp(question, previous) {
   const topic = topicFrom(previous);
   if (!/^(?:why\b|what (?:is|does|happens|about|comes)|how\b|tell me more|more|give me (?:an )?example|where\b|when\b)/i.test(text) && !/^what (?:about|comes|happens)\b/i.test(text)) return null;
   const sources = Array.isArray(result.sources) ? result.sources.filter(source => source?.excerpt) : [];
-  if (!sources.length) return null;
+  if (!sources.length || !previousSubject(text, result, topic)) return null;
   const wantsWhy = /\bwhy\b|\bmatter\b|\bimportant\b|\bsignificant\b/i.test(text);
   const wantsExample = /\bexample|for instance|such as\b/i.test(text);
   const wantsMore = /\b(?:tell me more|more|go on|continue|what else)\b/i.test(text);
   const wantsSimple = styleRequest(text).simple || styleRequest(text).oneSentence || styleRequest(text).concise;
-  if (wantsSimple) return applyAnswerStyle(result, text);
+  if (wantsSimple && styleContinuation(text)) return applyAnswerStyle(result, text);
   if (/\b(?:and\s+)?(?:its|the)\s+(?:temperature|population|height|width|age|depth|length|speed|area|weight|size)\b/i.test(text)) {
     const noun = /(?:its|the)\s+(\w+)/i.exec(text)?.[1]?.toLowerCase() || '';
     if (noun) {
@@ -236,7 +256,7 @@ export function contextualFollowUp(question, previous) {
     const exampleLine = sources.flatMap(source => sentencesOf(source.excerpt)).find(sentence => /\b(?:for example|for instance|such as|e\.g\.)\b/i.test(sentence));
     if (exampleLine) hit = { sentence: exampleLine, source: sources.find(source => source.excerpt.includes(exampleLine)) || sources[0] };
   }
-  if (!hit) hit = findSentence(sources, terms.length ? terms : keywords(topic), [...seen]);
+  if (!hit && !wantsExample) hit = findSentence(sources, terms.length ? terms : keywords(topic), [...seen]);
   // A targeted question (for example "what happens if you fall in?") may reuse
   // the same sentence from the cited passage when no unseen sentence matches.
   if (!hit && !wantsMore && !wantsExample) {
@@ -248,7 +268,7 @@ export function contextualFollowUp(question, previous) {
     hit = sources.flatMap(source => sentencesOf(source.excerpt).map(sentence => ({ sentence, source })))
       .find(item => /\b(?:because|so|causes?|due to|means|results?|therefore|allows?|makes?|gravity|strong|escape)\b/i.test(item.sentence));
   }
-  if (!hit && (wantsMore || wantsExample)) {
+  if (!hit && wantsMore) {
     const generic = sources.flatMap(source => sentencesOf(source.excerpt).map(sentence => ({ sentence, source })))
       .find(item => !seen.has(item.sentence.toLowerCase()));
     if (generic) hit = generic;
@@ -256,7 +276,7 @@ export function contextualFollowUp(question, previous) {
   if (!hit) {
     if (wantsExample) {
       return { kind: 'local', label: result.label || 'Turbo AI', agent: 'general', private: true, heading: topic || 'Answer', sources,
-        text: `The cited source does not include an example${topic ? ' of ' + topic : ''}. I won’t invent one. Open the source for the full passage, or ask a more specific question.` };
+        limitation: true, text: `The cited source does not include an example${topic ? ' of ' + topic : ''}. I won’t invent one. Open the source for the full passage, or ask a more specific question.` };
     }
     return null;
   }

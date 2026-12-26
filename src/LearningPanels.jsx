@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { Practice, practiceCards } from './Practice.jsx';
+import { hasChoices } from './exam.js';
 import {
   learningSnapshot, goalProgress, saveGoals, saveExam, removeExam, countdowns,
   adaptivePath, suggestSchedule, examPlan, flashcardDeck, gradeFlashcard,
@@ -252,23 +253,26 @@ export function FlashcardsResult({ result }) {
   const [graded, setGraded] = useState(0);
   const [known, setKnown] = useState(0);
   const [again, setAgain] = useState(0);
+  const [unsaved, setUnsaved] = useState(0);
   const card = deck.cards?.[index];
   const done = !card;
   function grade(correct) {
-    gradeFlashcard(card, correct);
+    if (!gradeFlashcard(card, correct).ok) setUnsaved(count => count + 1);
     setGraded(value => value + 1);
     if (correct) setKnown(value => value + 1);
     else setAgain(value => value + 1);
     setFlipped(false);
     setIndex(value => value + 1);
   }
+  const warning = unsaved ? <p role="alert">{unsaved} {unsaved === 1 ? 'grade' : 'grades'} could not be saved. Check browser storage.</p> : null;
   if (done) return <section className="or-learn-flash-done" aria-label="Flashcard results">
     <small>Deck complete</small>
     <h3>{known} of {graded} marked known</h3>
-    <p>Each grade saved a real answer. A “Got it” card waits longer; “Again” keeps it due now.</p>
-    <button type="button" className="or-learn-btn" onClick={() => { setIndex(0); setGraded(0); setKnown(0); setAgain(0); setFlipped(false); }}>Review the same cards</button>
+    {warning || <p>Grades saved. A “Got it” card waits longer for review. “Again” keeps it due now.</p>}
+    <button type="button" className="or-learn-btn" onClick={() => { setIndex(0); setGraded(0); setKnown(0); setAgain(0); setUnsaved(0); setFlipped(false); }}>Review the same cards</button>
   </section>;
   return <section className="or-learn-flash" aria-label="Flashcards">
+    {warning}
     <header><small>{deck.subject} · card {index + 1} of {deck.cards.length}</small><span>{graded} graded{again ? ' · ' + again + ' again' : ''}</span></header>
     <button type="button" className="or-learn-flash-card" onClick={() => setFlipped(value => !value)} aria-expanded={flipped}>
       <small>{flipped ? 'Answer' : 'Question'}</small>
@@ -294,6 +298,9 @@ export function ExamResult({ result, onOpenSource }) {
   useEffect(() => { setPlan(result.exam); setStarted(false); setDifficulty(result.exam?.difficulty || 'standard'); setCount(result.exam?.count || 10); }, [result]);
   if (!plan?.ok) return <p className="or-learn-muted">{plan?.error || 'No exam material is saved.'}</p>;
   const cards = practiceCards(plan.questions);
+  const choice = plan.mode !== 'written' && hasChoices(cards);
+  const counts = [...new Set([1, 5, 10, 20, 30, 50, count, Math.min(50, plan.available)])]
+    .filter(value => value > 0 && value <= plan.available).sort((a, b) => a - b);
   function configure(nextDifficulty, nextCount) {
     const next = examPlan({ subject: plan.subject === 'All subjects' ? '' : plan.subject, difficulty: nextDifficulty, count: nextCount });
     if (!next.ok) { setNote(next.error); return; }
@@ -302,13 +309,13 @@ export function ExamResult({ result, onOpenSource }) {
   if (started && cards.length) return <Practice cards={cards} subject={plan.subject === 'All subjects' ? 'Practice exam' : plan.subject}
     startMultiple={plan.mode === 'multiple'} onRead={item => item.source && onOpenSource?.(item.source)} onExit={() => setStarted(false)} />;
   return <section className="or-learn-exam">
-    <p className="or-learn-muted">{plan.count} of {plan.available} saved questions · {plan.mode === 'written' ? 'typed answers' : plan.mode === 'multiple' ? 'multiple choice' : 'multiple choice and typed answers'}.</p>
+    <p className="or-learn-muted">{plan.count} of {plan.available} saved {plan.available === 1 ? 'question' : 'questions'} · {!choice ? 'typed answers' : plan.mode === 'multiple' ? 'multiple choice when available' : 'multiple choice and typed answers'}.</p>
     <div className="or-learn-form">
       <label>Difficulty<select value={difficulty} onChange={event => configure(event.target.value, count)}>
         {DIFFICULTIES.map(level => <option key={level} value={level}>{level[0].toUpperCase() + level.slice(1)}</option>)}
       </select></label>
       <label>Questions<select value={count} onChange={event => configure(difficulty, Number(event.target.value))}>
-        {[5, 10, 20, 30, 50].filter(value => value <= plan.available || value === 5).map(value => <option key={value} value={value}>{value}</option>)}
+        {counts.map(value => <option key={value} value={value}>{value}</option>)}
       </select></label>
     </div>
     {note && <p className="or-learn-status" role="status">{note}</p>}
@@ -324,6 +331,7 @@ export function TeachResult({ result, onOpenSource, onFollowUp }) {
   const [reply, setReply] = useState('');
   const [feedback, setFeedback] = useState(null);
   const [summary, setSummary] = useState('');
+  const answerId = useId();
   const sourceList = useMemo(() => (result.sources || []).filter(source => source?.url), [result.sources]);
   if (!lesson) return null;
   const step = lesson.steps[lesson.index];
@@ -337,11 +345,13 @@ export function TeachResult({ result, onOpenSource, onFollowUp }) {
     setReply('');
     if (outcome.lesson.done) setSummary(teachSummary(outcome.lesson));
   }
+  const warning = lesson.unsaved ? <p role="alert">{lesson.unsaved} {lesson.unsaved === 1 ? 'answer' : 'answers'} could not be saved. Check browser storage.</p> : null;
   if (lesson.done) return <section className="or-learn-teach" aria-label="Teach Me complete">
     <small>Teach Me · {lesson.subject}</small>
     <h3>Lesson complete</h3>
     <p>{summary || teachSummary(lesson)}</p>
-    <p className="or-learn-muted">Your checks are saved as quiz answers. “Look at my progress” shows what they add to the record.</p>
+    {feedback && <p className="or-learn-status" role="status">{feedback.message}</p>}
+    {warning || <p className="or-learn-muted">Your checks are saved as quiz answers on this device.</p>}
     <Follow command={'Show my progress in ' + lesson.subject} onFollowUp={onFollowUp}>See progress</Follow>
   </section>;
   return <section className="or-learn-teach" aria-label="Teach Me lesson">
@@ -350,17 +360,17 @@ export function TeachResult({ result, onOpenSource, onFollowUp }) {
     <p className="or-learn-teach-text">{step.text}</p>
     {step.source && <button type="button" className="or-learn-link" onClick={() => onOpenSource?.(step.source)}>Read the passage</button>}
     <div className="or-learn-check">
-      <label htmlFor="or-learn-teach-answer">Check your understanding · fill in the blank</label>
+      <label htmlFor={answerId}>Check your understanding · fill in the blank</label>
       <p>{step.check.question.replace(/^Fill in the blank · /, '')}</p>
       {feedback && <p className="or-learn-status" role="status" data-correct={String(feedback.correct)}>{feedback.message}</p>}
       <form onSubmit={submit}>
-        <input id="or-learn-teach-answer" value={reply} maxLength={80} autoComplete="off" spellCheck="false"
+        <input id={answerId} value={reply} maxLength={80} autoComplete="off" spellCheck="false"
           placeholder="Your answer" onChange={event => setReply(event.target.value)} />
         <button type="submit" className="or-learn-btn" disabled={!reply.trim()}>Check answer</button>
       </form>
       {step.hint && <small className="or-learn-muted">Hint: starts with “{lesson.hint || step.check.answer[0]}”. Two tries show the answer.</small>}
     </div>
-    <p className="or-learn-muted">This lesson uses only the cited passage. Wrong checks are saved too, so the schedule stays honest.</p>
+    {warning || <p className="or-learn-muted">Your answers guide future review sessions on this device.</p>}
     {sourceList.length > 0 && <div className="or-learn-teach-sources">
       {sourceList.map(source => <a key={source.url} href={source.url} target="_blank" rel="noopener noreferrer">{source.title}</a>)}
     </div>}

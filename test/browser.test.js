@@ -3707,3 +3707,59 @@ test('developer tools keep pasted content on device and direct model requests ne
   await turn.getByText(/immutable/).first().waitFor();
   assert.deepEqual(requests, []);
 });
+
+test('offline quiz progress survives a blocked save and can start a playable exam', async t => {
+  const { page, enter, button } = await launch(t, '/#orbit-dashboard');
+  const requests = [];
+  page.on('request', r => { if (r.method() === 'POST') requests.push(r.url()); });
+  await button('Off').click();
+  const turn = page.locator('.orbit-agent-turn[data-turn]').last();
+  await enter('#orbit-dashboard-query', 'Explain evaporation with an everyday example.');
+  await turn.getByText(/puddle shrinks/).first().waitFor();
+  await turn.getByRole('button', { name: 'Quiz me on this' }).click();
+  const input = turn.getByLabel('Missing word or number');
+  await input.fill('surface');
+  await turn.getByRole('button', { name: 'Check', exact: true }).click();
+  await turn.getByText(/Saved on this device · 100% correct/).waitFor();
+  const saved = await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'orbit.study-progress.v1') throw new DOMException('Out of space', 'QuotaExceededError');
+      return original.call(this, key, value);
+    };
+    return localStorage.getItem('orbit.study-progress.v1');
+  });
+  await turn.getByRole('button', { name: 'Next', exact: true }).click();
+  await input.fill('cool');
+  await turn.getByRole('button', { name: 'Check', exact: true }).click();
+  await turn.getByRole('alert').filter({ hasText: 'answer could not be saved' }).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.study-progress.v1')), saved);
+  await enter('#orbit-dashboard-query', 'Practice exam on Evaporation');
+  await turn.getByRole('button', { name: /Start 1-question exam/ }).click();
+  await input.waitFor();
+  await input.fill('surface');
+  await turn.getByRole('button', { name: 'Check', exact: true }).click();
+  await turn.getByText(/Correct · surface/).waitFor();
+  assert.deepEqual(requests, []);
+});
+
+test('both chats can list local lessons and transform a pasted request without ordinary history or web calls', async t => {
+  const { page, enter } = await launch(t, '/#orbit-dashboard');
+  const requests = [];
+  page.on('request', r => { if (r.method() === 'POST') requests.push(r.url()); });
+  for (const dashboard of [true, false]) {
+    if (!dashboard) await page.goto(origin + '/#turbo-ai');
+    const input = dashboard ? '#orbit-dashboard-query' : '#turbo-input';
+    const turn = page.locator(dashboard ? '.orbit-agent-turn[data-turn]' : '.turbo-message[data-role="assistant"]').last();
+    await enter(input, 'What can I study offline?');
+    await turn.getByText(/Compound interest/).first().waitFor();
+    await enter(input, 'Rewrite this politely: Bring the daffodils to the kitchen.');
+    await turn.getByText(/Could you please bring the daffodils to the kitchen\?/).first().waitFor();
+    await enter(input, 'Sort numbers in descending order: 0, -8, 35, 5');
+    await turn.getByText('Sorted list', { exact: true }).first().waitFor();
+    assert.match(await turn.innerText(), /35\s+5\s+0\s+-8/);
+    const history = await page.evaluate(() => [localStorage.getItem('orbit.recent-searches.v1'), localStorage.getItem('orbit.search-frequency.v1')]);
+    assert.doesNotMatch(JSON.stringify(history), /daffodils/);
+  }
+  assert.deepEqual(requests, []);
+});
