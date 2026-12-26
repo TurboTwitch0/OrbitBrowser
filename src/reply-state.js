@@ -20,7 +20,7 @@ export function replyAnnouncement(result) {
   const label = {
     unavailable: 'Answer unavailable.',
     clarify: 'More information needed.',
-    limited: 'Live information unavailable.',
+    limited: result?.verified === 'uncertain' ? 'Claim unverified.' : result?.fresh ? 'Live information unavailable.' : 'Answer limited.',
     partial: 'Partial results.',
     fallback: 'On-device reply. No public sources verified.',
     complete: 'Answer ready.',

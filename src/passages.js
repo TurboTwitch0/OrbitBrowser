@@ -39,16 +39,17 @@ function lengths(quote) {
 // Questions like “How wide is it?” have no remaining topic words to score.
 // Prefer the subject of the article or an introductory pronoun. Otherwise an
 // unrelated feature or object mentioned much later can win on unit alone.
-function subjectStrength(doc, quote, index, speed) {
+export function subjectStrength(doc, quote, index, speed = false) {
   const name = fold(doc.title).replace(/^the /, '').replace(/ - wikipedia$/, '').replace(/ \([^()]+\)$/, '');
   const line = fold(quote).replace(/^the /, '');
   if (!name) return 0;
   const begins = phrase => line.startsWith(phrase) && !/[\p{L}\p{N}]/u.test(line.charAt(phrase.length));
-  const attribute = /^(?:\w+ ){0,2}(diameter|width|height|depth|speed|velocity|elevation|length|age|altitude) of (?:the )?/.exec(line);
+  const attribute = /^(?:\w+ ){0,2}(diameter|radius|width|height|depth|speed|velocity|elevation|length|age|altitude|mass|weight|population) of (?:the )?/.exec(line);
   if (attribute && begins(attribute[0] + name)) return speed && !/speed|velocity/.test(attribute[1]) ? 0 : 5;
   if (speed && !/\b(?:speed|velocity|moves?|orbits?|travels?|flies|runs?|rotates?|revolves?)\b/.test(line.slice(0, 80))) return 0;
   if (begins(name)) return 6;
   if (index >= 24) return 0;
+  if (/^(?:with|at) (?:a |an )?(?:height|diameter|length|weight|altitude|width|depth|mass|radius) of [^;]{1,85}, (?:it|they) /.test(line)) return 4;
   if (/^(?:it|its|he|she|his|her|they|their) /.test(line)) return 4;
   const noun = name.split(' ').at(-1);
   return noun.length >= 4 && begins(noun) ? 3 : 0;

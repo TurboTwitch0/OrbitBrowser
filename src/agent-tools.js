@@ -1,3 +1,4 @@
+import { checkPassages, validEvidence } from './claim-evidence.js';
 import { fold } from './match.js';
 import { findContradictions, contradictionNote } from './verify.js';
 
@@ -18,9 +19,6 @@ export function words(text) {
 export function sentences(text) {
   return String(text || '').replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/).map(item => item.trim()).filter(item => item.length > 1);
 }
-
-const STOP = new Set('the a an and or but if then than that this these those it its is are was were be been being of in on at to for from with by as not no so do does did have has had can could would should will may might about into over under their they them we you your our i my me he she his her'.split(' '));
-const contentWords = text => words(text).map(word => fold(word)).filter(word => word.length >= 3 && !STOP.has(word));
 
 export function numbersIn(text) {
   return [...String(text || '').matchAll(/-?\d+(?:[.,]\d+)*/g)].map(match => Number(match[0].replaceAll(',', ''))).filter(Number.isFinite);
@@ -175,46 +173,38 @@ export function critiqueText(text, { sources = [], label = 'Critic' } = {}) {
 
 // ---------------------------------------------------------------- fact check
 
-function bestPassage(claim, sources) {
-  const wanted = new Set(contentWords(claim));
-  if (!wanted.size) return null;
-  let best = null;
-  for (const source of sources) {
-    for (const sentence of sentences(source.excerpt)) {
-      const available = new Set(contentWords(sentence));
-      if (!available.size) continue;
-      let shared = 0;
-      for (const word of wanted) if (available.has(word)) shared++;
-      const score = shared / wanted.size;
-      if (!best || score > best.score) best = { source, quote: sentence, score, shared };
-    }
-  }
-  return best;
-}
-
 /** Check each claim only against the supplied sources. No source means no verdict. */
 export function factCheckClaims(claims, sources, { topic = '' } = {}) {
   const list = (Array.isArray(claims) ? claims : []).map(clean).filter(item => item.length >= 8 && item.length <= 400).slice(0, 8);
-  const evidence = (Array.isArray(sources) ? sources : []).filter(source => source?.excerpt && source?.url);
+  const evidence = validEvidence(sources);
   if (!evidence.length) return { error: 'FactCheck needs cited sources. Research the topic first, then check the findings.' };
   if (!list.length) return { error: 'There are no claims to check. Give a statement or research a topic first.' };
   const rows = list.map(claim => {
-    const best = bestPassage(claim, evidence);
-    const claimNumbers = numbersIn(claim);
-    const quoteNumbers = numbersIn(best?.quote || '');
-    const numbersMatch = !claimNumbers.length || claimNumbers.every(value => quoteNumbers.includes(value));
-    const supported = Boolean(best) && best.score >= 0.6 && numbersMatch;
-    const verdict = supported ? 'supported' : best && best.score >= 0.35 ? 'unclear' : 'unsupported';
-    return { claim, verdict, quote: best?.quote || '', source: best?.source?.url || '', sourceTitle: best?.source?.title || '', score: best ? Math.round(best.score * 100) : 0 };
+    const { matches, verdict, nearest } = checkPassages(claim, evidence);
+    const primary = matches[0] || (nearest?.score >= 0.35 ? nearest : null);
+    const status = ({ yes: 'supported', no: 'contradicted', mixed: 'mixed' })[verdict] ||
+      (primary ? 'unclear' : 'unsupported');
+    return {
+      claim, verdict: status, quote: primary?.quote || '', source: primary?.source.url || '',
+      sourceTitle: primary?.source.title || '', score: primary ? Math.round(primary.score * 100) : 0,
+      passages: (matches.length ? matches : primary ? [primary] : []).map(row => ({
+        quote: row.quote, url: row.source.url, stance: row.stance,
+      })),
+    };
   });
   const conflicts = findContradictions(evidence, [topic, ...list].join(' '));
-  const verdictText = { supported: 'Supported', unclear: 'Unclear', unsupported: 'Not found' };
-  const points = rows.map((row, index) => `${index + 1}. ${verdictText[row.verdict]} · “${row.claim}”` +
-    (row.verdict === 'supported' && row.quote ? `\n   Source: “${row.quote.slice(0, 220)}”${citation(evidence, row.source)}` : '') +
-    (row.verdict === 'unsupported' ? '\n   No passage in the collected sources matches this claim.' : ''));
-  const summary = `${rows.filter(row => row.verdict === 'supported').length} supported, ` +
-    `${rows.filter(row => row.verdict === 'unclear').length} unclear, ` +
-    `${rows.filter(row => row.verdict === 'unsupported').length} not found in the sources.`;
+  const verdictText = { supported: 'Supported', unclear: 'Unclear', unsupported: 'Not found', contradicted: 'Contradicted', mixed: 'Conflicting evidence' };
+  const points = rows.map((row, index) => [
+    String(index + 1) + '. ' + verdictText[row.verdict] + ' · “' + row.claim + '”',
+    ...row.passages.map(hit => '   “' + hit.quote + '”' + citation(evidence, hit.url)),
+    ...(row.verdict === 'unsupported' ? ['   No matching passage in the collected sources.'] : []),
+  ].join('\n'));
+  const total = verdict => rows.filter(row => row.verdict === verdict).length;
+  const summary = [
+    total('supported') + ' supported', total('unclear') + ' unclear', total('unsupported') + ' not found',
+    ...(total('contradicted') ? [total('contradicted') + ' contradicted'] : []),
+    ...(total('mixed') ? [total('mixed') + ' with conflicting evidence'] : []),
+  ].join(', ') + ' in the sources.';
   const notes = [
     summary,
     'A shared wording match is not a proof. Open the cited passage to confirm the meaning.',
@@ -222,7 +212,7 @@ export function factCheckClaims(claims, sources, { topic = '' } = {}) {
   ].filter(Boolean);
   return {
     kind: 'digest', label: 'FactCheck', heading: 'Fact check' + (topic ? ' · ' + topic : ''), points,
-    sources: evidence, citations: rows.map(row => row.source).filter(Boolean),
+    sources: evidence, citations: rows.map(row => row.source || null),
     caveat: notes.join(' '), factcheck: { rows, summary, conflicts },
     text: ['Fact check' + (topic ? ' · ' + topic : ''), ...points, ...notes].join('\n\n'),
   };

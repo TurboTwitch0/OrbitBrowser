@@ -1,0 +1,797 @@
+{
+  "scope": "Offline rule and workflow checks using synthetic passages. No model or live network. Not a general accuracy estimate.",
+  "passed": 32,
+  "total": 94,
+  "networkCalls": 0,
+  "groups": {
+    "claim": {
+      "passed": 12,
+      "total": 26
+    },
+    "factCheck": {
+      "passed": 4,
+      "total": 10
+    },
+    "measurement": {
+      "passed": 7,
+      "total": 13
+    },
+    "arithmetic": {
+      "passed": 4,
+      "total": 17
+    },
+    "followup": {
+      "passed": 1,
+      "total": 7
+    },
+    "writing": {
+      "passed": 0,
+      "total": 4
+    },
+    "coding": {
+      "passed": 4,
+      "total": 10
+    },
+    "learning": {
+      "passed": 0,
+      "total": 7
+    }
+  },
+  "results": [
+    {
+      "category": "claim",
+      "question": "Does the River Line stop at Central?",
+      "pass": true,
+      "target": "yes",
+      "actual": "yes",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Is mercury a liquid at room temperature?",
+      "pass": true,
+      "target": "yes",
+      "actual": "yes",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Does the museum open on Mondays?",
+      "pass": true,
+      "target": "no",
+      "actual": "no",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Are dogs allowed in the library?",
+      "pass": true,
+      "target": "no",
+      "actual": "no",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Is the north gate closed?",
+      "pass": true,
+      "target": "no",
+      "actual": "no",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Is the north gate open?",
+      "pass": false,
+      "target": "yes",
+      "actual": "no",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Is the library free?",
+      "pass": false,
+      "target": "uncertain",
+      "actual": "no",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Is it true that the train runs daily?",
+      "pass": true,
+      "target": "yes",
+      "actual": "yes",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Is the train free?",
+      "pass": false,
+      "target": "uncertain",
+      "actual": "no",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Is Earth flat?",
+      "pass": false,
+      "target": "uncertain",
+      "actual": "no",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Do whales breathe air?",
+      "pass": false,
+      "target": "mixed",
+      "actual": "yes",
+      "anchored": false,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Does the red route run on weekdays?",
+      "pass": false,
+      "target": "uncertain",
+      "actual": "no",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Did the Tigers beat the Lions?",
+      "pass": false,
+      "target": "uncertain",
+      "actual": "yes",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Is the bridge 30 metres long?",
+      "pass": false,
+      "target": "uncertain",
+      "actual": "yes",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Does the stamp cost 25 cents?",
+      "pass": true,
+      "target": "no",
+      "actual": "no",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Did the station open in 1995?",
+      "pass": true,
+      "target": "no",
+      "actual": "no",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Does the castle have three towers?",
+      "pass": true,
+      "target": "no",
+      "actual": "no",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Is Saturn the largest planet?",
+      "pass": true,
+      "target": "no",
+      "actual": "no",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Is Saturn the largest planet?",
+      "pass": false,
+      "target": "uncertain",
+      "actual": "yes",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Does solar generation increase in summer?",
+      "pass": false,
+      "target": "uncertain",
+      "actual": "yes",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Do penguins fly?",
+      "pass": false,
+      "target": "no",
+      "actual": "yes",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Is the ferry not operating?",
+      "pass": true,
+      "target": "yes",
+      "actual": "yes",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Does the hotel have a pool?",
+      "pass": true,
+      "target": "yes",
+      "actual": "yes",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Are all buses electric?",
+      "pass": false,
+      "target": "uncertain",
+      "actual": "yes",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Is the laboratory closed today?",
+      "pass": false,
+      "target": "uncertain",
+      "actual": "no",
+      "anchored": true,
+      "relevant": true
+    },
+    {
+      "category": "claim",
+      "question": "Is the shuttle free?",
+      "pass": false,
+      "target": "yes",
+      "actual": "no",
+      "anchored": true,
+      "relevant": false
+    },
+    {
+      "category": "factCheck",
+      "question": "The ferry runs on Sundays.",
+      "pass": false,
+      "target": "contradicted",
+      "actual": "supported"
+    },
+    {
+      "category": "factCheck",
+      "question": "The ferry does not run on Sundays.",
+      "pass": false,
+      "target": "contradicted",
+      "actual": "supported"
+    },
+    {
+      "category": "factCheck",
+      "question": "The ferry runs on Sundays.",
+      "pass": true,
+      "target": "supported",
+      "actual": "supported"
+    },
+    {
+      "category": "factCheck",
+      "question": "The ferry runs on Sundays.",
+      "pass": false,
+      "target": "mixed",
+      "actual": "supported"
+    },
+    {
+      "category": "factCheck",
+      "question": "Saturn has 10 moons.",
+      "pass": true,
+      "target": "unclear",
+      "actual": "unclear"
+    },
+    {
+      "category": "factCheck",
+      "question": "Ridge has 12 classrooms.",
+      "pass": false,
+      "target": "contradicted",
+      "actual": "unclear"
+    },
+    {
+      "category": "factCheck",
+      "question": "Solar panels generate electricity.",
+      "pass": true,
+      "target": "unclear",
+      "actual": "unclear"
+    },
+    {
+      "category": "factCheck",
+      "question": "Tea is more expensive than coffee.",
+      "pass": false,
+      "target": "unclear",
+      "actual": "supported"
+    },
+    {
+      "category": "factCheck",
+      "question": "Birds migrate in winter.",
+      "pass": false,
+      "target": "unclear",
+      "actual": "supported"
+    },
+    {
+      "category": "factCheck",
+      "question": "The city hosts the games.",
+      "pass": true,
+      "target": "unsupported",
+      "actual": "unsupported"
+    },
+    {
+      "category": "measurement",
+      "question": [
+        "How much caffeine is in a cup of coffee?",
+        "A cup of coffee has 95 mg of caffeine.",
+        "A cup of coffee has 0.095 grams of caffeine."
+      ],
+      "pass": true,
+      "target": false,
+      "actual": false
+    },
+    {
+      "category": "measurement",
+      "question": [
+        "How much caffeine is in a cup of coffee?",
+        "A cup of coffee has 95 mg of caffeine.",
+        "A cup of coffee has 0.14 g of caffeine."
+      ],
+      "pass": true,
+      "target": true,
+      "actual": true
+    },
+    {
+      "category": "measurement",
+      "question": [
+        "How tall is the lookout?",
+        "The lookout is 0.33 km high.",
+        "The lookout is 330 metres tall."
+      ],
+      "pass": true,
+      "target": false,
+      "actual": false
+    },
+    {
+      "category": "measurement",
+      "question": [
+        "What is the temperature of the bath?",
+        "The bath is at 20 °C.",
+        "The bath is at 68 °F."
+      ],
+      "pass": false,
+      "target": false,
+      "actual": true
+    },
+    {
+      "category": "measurement",
+      "question": [
+        "What is the temperature of the bath?",
+        "The bath is at 20 °C.",
+        "The bath is at 20 °F."
+      ],
+      "pass": false,
+      "target": true,
+      "actual": false
+    },
+    {
+      "category": "measurement",
+      "question": [
+        "How tall is Alder Tower?",
+        "Alder Tower is 65 metres tall.",
+        "Maple Tower is 31 metres tall."
+      ],
+      "pass": false,
+      "target": false,
+      "actual": true
+    },
+    {
+      "category": "measurement",
+      "question": [
+        "How tall is Alder Tower?",
+        "Alder Tower is 65 metres tall.",
+        "Alder Tower is 31 metres wide."
+      ],
+      "pass": false,
+      "target": false,
+      "actual": true
+    },
+    {
+      "category": "measurement",
+      "question": [
+        "What is the population of Rill?",
+        "In 1990 Rill had a population of 18,000.",
+        "In 2020 Rill had a population of 19,000."
+      ],
+      "pass": false,
+      "target": false,
+      "actual": true
+    },
+    {
+      "category": "measurement",
+      "question": [
+        "What is the population of Rill?",
+        "Rill has 1.2 million residents.",
+        "Rill has a population of 1,200,000."
+      ],
+      "pass": true,
+      "target": false,
+      "actual": false
+    },
+    {
+      "category": "measurement",
+      "question": [
+        "What is the population of Rill?",
+        "Rill has 1.2 million residents.",
+        "Rill has 1.3 million residents."
+      ],
+      "pass": true,
+      "target": true,
+      "actual": true
+    },
+    {
+      "category": "measurement",
+      "question": [
+        "How tall is the lighthouse?",
+        "The lighthouse is 100 feet tall.",
+        "The lighthouse is 30.48 m tall."
+      ],
+      "pass": true,
+      "target": false,
+      "actual": false
+    },
+    {
+      "category": "measurement",
+      "question": [
+        "How long is the new tunnel?",
+        "The new tunnel is 2 kilometres long.",
+        "The new tunnel is 2100 metres long."
+      ],
+      "pass": false,
+      "target": true,
+      "actual": false
+    },
+    {
+      "category": "measurement",
+      "question": [
+        "How tall is the mast?",
+        "The mast is 40 metres tall.",
+        "The mast is 48 metres tall."
+      ],
+      "pass": true,
+      "target": true,
+      "actual": true
+    },
+    {
+      "category": "arithmetic",
+      "question": "Calculate 15% of 240 then add 12.",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "arithmetic",
+      "question": "What is 18 times 7 minus 9?",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "arithmetic",
+      "question": "Divide 144 by 12 and then multiply by 5.",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "arithmetic",
+      "question": "What is 3/4 + 2/3 as a fraction?",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "arithmetic",
+      "question": "What is one half of 48?",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "arithmetic",
+      "question": "What is the percentage change from 120 to 90?",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "arithmetic",
+      "question": "A coat is $80 with 25% off and then 8% sales tax. What is the total?",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "arithmetic",
+      "question": "Split a $96 restaurant bill with a 20% tip between 4 people.",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "arithmetic",
+      "question": "If 5 rolls cost $7.50, how much do 12 rolls cost?",
+      "pass": true,
+      "matched": 1,
+      "required": 1,
+      "answer": "Answer: $18.00\n\nStep 1: Find the cost of one rolls: $7.50 ÷ 5 = $1.50\nStep 2: Multiply by 12: $1.50 × 12 = $18.00\nCheck: 12 rolls at $1.50 each costs $18.00."
+    },
+    {
+      "category": "arithmetic",
+      "question": "A train travels 150 km in 90 minutes. What is the average speed?",
+      "pass": true,
+      "matched": 1,
+      "required": 1,
+      "answer": "Average speed: 100 km/h\n\nStep 1: Use speed = distance ÷ time.\nStep 2: 150 ÷ 1.5 = 100 km/h (90 minutes = 1.5 hours).\nCheck: 100 km/h × 1.5 h = 150."
+    },
+    {
+      "category": "arithmetic",
+      "question": "A rectangle is 8 cm long and 3 cm wide. Find its area and perimeter.",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "arithmetic",
+      "question": "Solve 3(x - 2) = 2x + 7 and show the steps.",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "arithmetic",
+      "question": "What is the median of 10, 2, 6, and 20?",
+      "pass": true,
+      "matched": 1,
+      "required": 1,
+      "answer": "Median: 8\n\nStep 1: Sort the values: 2, 6, 10, 20\nStep 2: Take the middle value (the average of the two middle values): 8"
+    },
+    {
+      "category": "arithmetic",
+      "question": "Find the mean, median and range of 2, 5, 6, 7, 20.",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "arithmetic",
+      "question": "How long from 11:40 pm to 1:15 am?",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "arithmetic",
+      "question": "Calculate 8 divided by zero.",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "arithmetic",
+      "question": "Calculate (2 + 3) * 7",
+      "pass": true,
+      "matched": 1,
+      "required": 1,
+      "answer": "Calculator\n\n35\n(2 + 3) * 7"
+    },
+    {
+      "category": "followup",
+      "question": [
+        "What is 12 times 8?",
+        "Now divide that by 4."
+      ],
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "followup",
+      "question": [
+        "What is 90 - 28?",
+        "What is 20% of it?"
+      ],
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "followup",
+      "question": [
+        "What is 15% of 80?",
+        "Double it, then add 3."
+      ],
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "followup",
+      "question": [
+        "What is 6 * 8?",
+        "Why? Show your working."
+      ],
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "followup",
+      "question": [
+        "What is 10 + 2?",
+        "Multiply it by 3",
+        "Subtract 8 from that."
+      ],
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "followup",
+      "question": "How big is it?",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "followup",
+      "question": "Compare them.",
+      "pass": true,
+      "matched": 1,
+      "required": 1,
+      "answer": "Which two things should I compare? Name both, for example “Compare Earth and Mars”."
+    },
+    {
+      "category": "writing",
+      "question": "Rewrite this request politely: Send me the notes now.",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "writing",
+      "question": "Make this more polite: Close the window.",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "writing",
+      "question": "Turn this into a checklist: buy tea; call Mina; pick up the parcel",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "writing",
+      "question": "Sort these words alphabetically: pear, apple, lime",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "coding",
+      "question": "Explain the difference between a list and a tuple in Python.",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "coding",
+      "question": "Explain map vs filter in JavaScript with an example.",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "coding",
+      "question": "Write a JavaScript function to remove duplicates from an array.",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "coding",
+      "question": "Write a Python function to remove duplicates from a list while keeping order.",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "coding",
+      "question": "Why do I get KeyError in Python and how can I fix it?",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "coding",
+      "question": "How do I use an SQL LEFT JOIN?",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "coding",
+      "question": "Explain this code: const a = [2,4,6].map(n => n * 2)",
+      "pass": true,
+      "matched": 1,
+      "required": 1,
+      "answer": "This code creates a new array by multiplying each number by 2.\n\nThe method `.map()` calls the arrow function once for every item. It does not change the original array.\n\nInput: [2, 4, 6]\nOutput: [4, 8, 12]\n\nSo a is [4, 8, 12]."
+    },
+    {
+      "category": "coding",
+      "question": "What does TypeError: Cannot read properties of undefined mean?",
+      "pass": true,
+      "matched": 2,
+      "required": 2,
+      "answer": "This error means you tried to use a property or method on something that is undefined. For example, calling .map() on items before items has a value.\n\nHow to fix it:\n- Check that the variable is set before you use it.\n- Use optional chaining: items?.map(...).\n- Default to an empty array: (items ?? []).map(...).\n- In React, check the data has loaded before rendering the list.\n\nThis is general guidance. Check the exact line named in your error message."
+    },
+    {
+      "category": "coding",
+      "question": "Format this JSON: {\"port\":443,\"secure\":true}",
+      "pass": true,
+      "matched": 2,
+      "required": 2,
+      "answer": "```json\n{\n  \"port\": 443,\n  \"secure\": true\n}\n```\n\nFormatted on this device. Indentation is 2 spaces."
+    },
+    {
+      "category": "coding",
+      "question": "Is this JSON valid: {\"a\":1,}",
+      "pass": true,
+      "matched": 1,
+      "required": 1,
+      "answer": "This is not valid JSON. Error: Expected double-quoted property name in JSON at position 7 (line 1 column 8)\n\nCommon fixes: use double quotes for keys and strings, remove trailing commas, and close every bracket."
+    },
+    {
+      "category": "learning",
+      "question": "Explain photosynthesis in simple terms.",
+      "pass": false,
+      "matched": 3,
+      "required": 4,
+      "answer": "photosynthesis\n\nphotosynthesis: The process by which plants, algae and some bacteria use light to make sugars from carbon dioxide and water."
+    },
+    {
+      "category": "learning",
+      "question": "Explain evaporation with an everyday example.",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "learning",
+      "question": "What is the difference between weather and climate?",
+      "pass": false,
+      "matched": 0,
+      "required": 2,
+      "answer": "I can’t check live weather on this device, and I won’t guess a forecast. Open a weather site or search the web for the current conditions."
+    },
+    {
+      "category": "learning",
+      "question": "Explain mean vs median with an example.",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "learning",
+      "question": "Why do animals need oxygen?",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "learning",
+      "question": "What is recursion? Include a base case.",
+      "pass": false,
+      "error": "Request needs an installed model"
+    },
+    {
+      "category": "learning",
+      "question": "Teach me the Pythagorean theorem with an example.",
+      "pass": false,
+      "error": "Request needs an installed model"
+    }
+  ]
+}

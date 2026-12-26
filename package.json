@@ -9,6 +9,7 @@
     "preview": "vite preview --host 0.0.0.0 --port 3000 --strictPort",
     "test": "node --test server/*.test.js",
     "test:eval": "node scripts/eval-intelligence.mjs --out evals/latest.json",
+    "test:reliability": "node scripts/eval-reliability.mjs",
     "test:search-bench": "node scripts/benchmark-search.mjs",
     "perf:audit": "node scripts/perf-audit.mjs",
     "perf:compare": "node scripts/perf-compare.mjs",

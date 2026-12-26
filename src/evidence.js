@@ -1,3 +1,4 @@
+import { digest } from './evidence-digest.js';
 import { bestReferencePassage } from './turbo-search.js';
 import { keySentences } from './workspace-answers.js';
 import { fold } from './match.js';
@@ -24,16 +25,7 @@ function similar(left, right) {
   return overlap / Math.max(a.size, b.size) >= .82;
 }
 
-export function digest(label, heading, points, sources, extra = {}) {
-  const citations = extra.citations || points.map(point => sources.find(source => source.excerpt?.includes(point))?.url);
-  const lines = points.map((point, i) => {
-    const number = sources.findIndex(source => source.url === citations[i]) + 1;
-    return (points.length > 1 ? '- ' : '') + point + (number ? ' [' + number + ']' : '');
-  });
-  const credits = sources.map((source, i) => '[' + (i + 1) + '] ' + source.title + ' · ' + source.url);
-  return { kind: 'digest', label, heading, points, sources, citations,
-    text: [heading, lines.join('\n'), extra.caveat, credits.join('\n')].filter(Boolean).join('\n\n'), ...extra };
-}
+export { digest } from './evidence-digest.js';
 
 const subject = value => fold(value).replace(/^(?:the|an?) /, '');
 const sameName = (a, b) => a === b || a === b + 's' || a + 's' === b;
@@ -111,9 +103,10 @@ export function referenceAnswer(sources, topic, question, label) {
   const requested = comparisonTopics(question);
   const pair = requested.length ? requested : comparisonTopics(topic);
   if (pair.length) return comparisonAnswer(pair, sources, topic, label);
-  sources = topicReferences(topic, sources);
   const verified = verifyClaim(question, sources, label, topic);
   if (verified) return verified;
+  sources = topicReferences(topic, sources);
+  if (!sources.length) return { kind: 'unavailable', label, text: 'No readable reference matched this topic. Try a more specific name.', sources: [] };
   const best = bestReferencePassage(question, topic, sources);
   const lead = best?.source || sources[0];
   const points = [];

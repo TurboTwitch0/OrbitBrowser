@@ -397,10 +397,11 @@ function Answer({ result, sources, onOpenSource }) {
     const url = result.citations?.[index] || result.citation;
     const number = sources.findIndex(source => source.url === url);
     const source = sources[number];
+    const quote = result.citationQuotes?.[index] || text;
     return <>
       {result.pointTitles?.[index] && <strong className="or-point-title">{result.pointTitles[index]}</strong>}
       {result.instant === 'snippet' ? <code>{text.split('\n')[0]}</code> : text}
-      {source && <> <SourceLink className="or-footnote" source={{ ...source, quote: source.excerpt.includes(text) ? text : undefined }} onOpenSource={onOpenSource}
+      {source && <> <SourceLink className="or-footnote" source={{ ...source, quote: source.excerpt?.includes(quote) ? quote : undefined }} onOpenSource={onOpenSource}
         aria-label={'Open citation ' + (number + 1) + ' · ' + source.title} title={source.title}>{number + 1}</SourceLink></>}
       {result.instant === 'snippet' && <span className="or-snippet-label">{text.split('\n').slice(1).join(' ')}</span>}
     </>;

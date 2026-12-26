@@ -1,5 +1,6 @@
+import { lengthFromPassage } from './measurement-evidence.js';
 import { fold, matchScore } from './match.js';
-import { keywords, rankPassages } from './passages.js';
+import { keywords, rankPassages, subjectStrength } from './passages.js';
 import { comparisonSource, digest } from './evidence.js';
 
 // Follow-up reasoning over cited public sources. Every statement comes from a
@@ -17,16 +18,17 @@ const quantityPattern = new RegExp(
   'gi',
 );
 const dimensions = [
-  [/\b(?:tall|taller|tallest|high|higher|highest|height)\b/i, 'height'],
+  [/\b(?:tall|taller|tallest|shorter|high|higher|highest|height)\b/i, 'height'],
   [/\b(?:wide|wider|widest|width|broad|broader|breadth|diameter)\b/i, 'width'],
-  [/\b(?:old|older|oldest|age)\b/i, 'age'],
+  [/\b(?:old|older|oldest|younger|age)\b/i, 'age'],
   [/\b(?:long|longer|longest|length)\b/i, 'length'],
   [/\b(?:deep|deeper|deepest|depth)\b/i, 'depth'],
   [/\b(?:fast|faster|fastest|speed|quick|quicker)\b/i, 'speed'],
-  [/\b(?:big|bigger|biggest|large|larger|largest|size|mass|massive)\b/i, 'size'],
-  [/\b(?:heavy|heavier|heaviest|weight)\b/i, 'mass'],
+  [/\b(?:big|bigger|biggest|large|larger|largest|smaller|size)\b/i, 'size'],
+  [/\b(?:mass|massive|heavy|heavier|heaviest|lighter|weight)\b/i, 'mass'],
   [/\b(?:far|farther|further|furthest|distance)\b/i, 'distance'],
 ];
+const dimensionFor = attribute => dimensions.find(([pattern]) => pattern.test(attribute))?.[1];
 const focusFor = attribute => {
   const found = dimensions.find(([pattern]) => pattern.test(attribute))?.[1];
   switch (found) {
@@ -37,36 +39,18 @@ const focusFor = attribute => {
     case 'depth': return 'How deep is it?';
     case 'speed': return 'How fast is it?';
     case 'distance': return 'How far is it?';
-    case 'size':
-    case 'mass': return 'How large is it?';
+    case 'size': return 'What is its diameter?';
+    case 'mass': return 'How heavy is it?';
     default: return null;
   }
 };
 
 // Convert common units to a common scale so numbers with different units
 // can still be compared without inventing a conversion.
-const unitScales = [
-  [/\b(?:km|kilomet(?:er|re)s?)\b/i, 'length', 1000],
-  [/\b(?:m|met(?:er|re)s?)\b/i, 'length', 1],
-  [/\b(?:cm|centimet(?:er|re)s?)\b/i, 'length', 0.01],
-  [/\b(?:mm|millimet(?:er|re)s?)\b/i, 'length', 0.001],
-  [/\b(?:mi|miles?)\b/i, 'length', 1609.344],
-  [/\b(?:ft|feet|foot)\b/i, 'length', 0.3048],
-  [/\b(?:in|inch|inches)\b/i, 'length', 0.0254],
-  [/\b(?:kg|kilograms?)\b/i, 'mass', 1],
-  [/\b(?:g|grams?)\b/i, 'mass', 0.001],
-  [/\b(?:lb|lbs|pounds?)\b/i, 'mass', 0.45359237],
-  [/\b(?:years?|yr|yrs)\b/i, 'time', 1],
-  [/\b(?:centur(?:y|ies))\b/i, 'time', 100],
-  [/\b(?:km\/h|kph)\b/i, 'speed', 1],
-  [/\b(?:mph|mi\/h)\b/i, 'speed', 1.609344],
-  [/\b(?:m\/s)\b/i, 'speed', 3.6],
-];
-
 function numberFrom(token) {
   if (!token) return NaN;
   const clean = token.toLowerCase().trim();
-  if (/^\d/.test(clean)) {
+  if (/^-?\d/.test(clean)) {
     const parts = clean.split(/\s+/);
     const base = Number(parts[0].replaceAll(',', ''));
     const scale = numberWords[parts[1]] ?? 1;
@@ -81,53 +65,49 @@ function firstQuantity(quote, targets) {
     .map(match => ({ token: match[0], value: numberFrom(match[0]), index: match.index }));
   const valid = matches.filter(match => Number.isFinite(match.value));
   if (!valid.length) return null;
-  if (targets?.length) {
-    const line = fold(text);
-    const target = targets.find(word => line.includes(fold(word)));
-    if (target) {
-      const near = valid.find(match => {
-        const after = line.slice(match.index + match.token.length, match.index + match.token.length + 42);
-        return after.includes(fold(target));
-      });
-      if (near) return near;
-    }
+  if (!targets?.length) return valid[0];
+  // Require the actual count noun, never an unrelated year or population.
+  for (const match of valid) {
+    const after = text.slice(match.index + match.token.length, match.index + match.token.length + 52)
+      .split(/[,;.!?]|\band\b|\d/)[0];
+    const nouns = keywords(after.replace(/\bnatural satellites?\b/ig, 'moons'));
+    if (targets.some(word => nouns.includes(word))) return match;
   }
-  return valid[0];
+  return null;
 }
+
+const standardUnits = [
+  ['age', /^years?\b|^yrs?\b/i, 1, 'years'], ['age', /^centur(?:y|ies)\b/i, 100, 'years'],
+  ['speed', /^(?:km\/h|kph|kilomet(?:er|re)s? per hour)\b/i, 1, 'km/h'],
+  ['speed', /^(?:mi\/h|mph|miles? per hour)\b/i, 1.609344, 'km/h'],
+  ['speed', /^(?:m\/s|met(?:er|re)s? per second)\b/i, 3.6, 'km/h'],
+  ['mass', /^(?:kg|kilograms?)\b/i, 1, 'kg'], ['mass', /^(?:g|grams?)\b/i, 0.001, 'kg'],
+  ['mass', /^(?:lb|lbs|pounds?)\b/i, 0.45359237, 'kg'],
+];
 
 function measurementValue(quote, attribute) {
   const text = String(quote || '').replaceAll('§', '');
-  const dimension = dimensions.find(([pattern]) => pattern.test(attribute))?.[1] || 'value';
-  const dimensionPattern = dimensions.find(([pattern]) => pattern.test(attribute))?.[0];
-  const family = ['height', 'width', 'length', 'depth', 'distance'].includes(dimension) ? 'length' :
-    dimension === 'size' ? '' : dimension;
-  const amountPattern = /(\d[\d,]*(?:\.\d+)?)\s*(thousand|million|billion)?\s*([a-z°/][a-z°/ -]{0,18})?/gi;
-  const candidates = [];
-  for (const amount of text.matchAll(amountPattern)) {
-    const raw = Number(amount[1].replaceAll(',', '')) * (numberWords[(amount[2] || '').toLowerCase()] ?? 1);
+  const dimension = dimensionFor(attribute);
+  const length = lengthFromPassage(text, dimension);
+  if (length) return length;
+  for (const amount of text.matchAll(quantityPattern)) {
+    const raw = numberFrom(amount[0]);
     if (!Number.isFinite(raw)) continue;
-    const unitText = (amount[3] || '').trim();
-    const unit = unitScales.find(([pattern]) => pattern.test(unitText));
-    if (unit && family && unit[1] !== family && !(dimension === 'size' && ['length', 'mass'].includes(unit[1]))) continue;
-    const start = amount.index;
-    const end = start + amount[0].length;
-    const before = text.slice(Math.max(0, start - 24), start);
-    const after = text.slice(end, end + 26);
-    let score = 0;
-    if (dimensionPattern && dimensionPattern.test(after)) score += 3;
-    if (dimensionPattern && dimensionPattern.test(before)) score += 2;
-    if (dimension !== 'value' && unit) score += 1;
-    if (/[([]\s*$/.test(before) || /^\s*[)\]]/.test(after)) score -= 2;
-    const matchedUnit = unit ? (unitText.match(unit[0])?.[0] || '') : '';
-    const display = (amount[1] + (amount[2] ? ' ' + amount[2] : '') + (matchedUnit ? ' ' + matchedUnit : '')).trim() || amount[0].trim();
-    candidates.push({ value: unit ? raw * unit[2] : raw, raw, unit: unitText, display, kind: unit?.[1] || dimension, score, index: start });
+    const after = text.slice(amount.index + amount[0].length).trimStart();
+    const unit = standardUnits.find(([family, pattern]) => dimension === family && pattern.test(after));
+    if (unit) return { value: raw * unit[2], unit: unit[3], display: amount[0] + ' ' + after.match(unit[1])[0], score: 3 };
   }
-  if (!candidates.length) return null;
-  return candidates.sort((a, b) => b.score - a.score || a.index - b.index)[0];
+  return null;
 }
 
 export function comparisonState(result) {
-  if (!result || !Array.isArray(result.pointTitles) || !Array.isArray(result.sources)) return null;
+  if (!result || !Array.isArray(result.sources)) return null;
+  if (result.comparison?.entries?.length >= 2) {
+    const entries = result.comparison.entries;
+    const matching = entries.map(row => result.sources.find(item => item.url === row.url));
+    if (matching.every(item => item?.excerpt)) return { titles: entries.map(row => row.title), sources: matching };
+  }
+  if (!Array.isArray(result.pointTitles)) return null;
   const { pointTitles, sources } = result;
   if (pointTitles.length < 2 || pointTitles.length !== sources.length) return null;
   if (sources.some(source => !source?.url || typeof source.excerpt !== 'string')) return null;
@@ -148,16 +128,27 @@ async function evidenceFor(state, attribute, { readMore }) {
     let source = state.sources[index];
     const find = candidate => {
       const question = countQuestion ? `How many ${attribute.replace(/[?.!]+$/, '')} does it have?` : focus;
-      const rows = rankPassages([sourceDoc(title, candidate)], question)
+      const document = sourceDoc(title, candidate);
+      // The same subject check applies to fallback measurements. Units and
+      // dimensions alone can match a completely different object on the page.
+      const rows = rankPassages([document], question)
+        .filter(row => subjectStrength(document, row.quote, row.index, dimensionFor(attribute) === 'speed'))
         .filter(row => /[.!?][”’"')\]]*$/.test(row.quote));
       const direct = rows.filter(row => row.direct);
-      if (direct.length) return direct[0];
+      const measuredDirect = direct.find(row => countQuestion ? firstQuantity(row.quote, targets) : measurementValue(row.quote, attribute));
+      if (measuredDirect) return measuredDirect;
       const measured = rows.find(row => {
         if (countQuestion) return firstQuantity(row.quote, targets);
         const value = measurementValue(row.quote, attribute);
         return value && value.score >= 2;
       });
-      return measured || null;
+      if (measured) return measured;
+      if (dimensionFor(attribute) === 'size') {
+        const quote = String(candidate.excerpt || '').split(/(?<=[.!?])\s+/).find((text, index) =>
+          subjectStrength(document, text, index) && /\b(?:radius|diameter)\b/i.test(text) && /[.!?]$/.test(text) && measurementValue(text, attribute));
+        if (quote) return { quote };
+      }
+      return null;
     };
     let row = find(source);
     if (!row && readMore && !source.expanded) {
@@ -193,9 +184,14 @@ function describe(entry) {
   return entry.quote ? '“' + entry.quote + '”' : 'No verified passage';
 }
 
+// Normalizing e.g. 12 in and 0.3048 m can introduce a floating-point rounding error.
+const equivalent = (a, b) => Math.abs(a - b) <= Number.EPSILON * 4 * Math.max(Math.abs(a), Math.abs(b));
+
 function compareEvidence(evidence, question, label) {
   const { attribute, rows } = evidence;
-  const noun = attribute.replace(/[?.!]+$/, '').trim();
+  const dim = dimensionFor(attribute);
+  const noun = dim === 'size' ? 'diameter' : dim || attribute.replace(/[?.!]+$/, '').trim();
+  const lower = /\b(?:smaller|shorter|younger|lighter|closer|fewer|less|fewest)\b/i.test(question);
   const found = rows.filter(row => !row.missing);
   if (found.length < 2) {
     const missing = rows.filter(row => row.missing).map(row => row.title);
@@ -209,9 +205,9 @@ function compareEvidence(evidence, question, label) {
       }),
     };
   }
-  const sorted = [...found].sort((a, b) => numeric(b.value) - numeric(a.value));
+  const sorted = [...found].sort((a, b) => (lower ? -1 : 1) * (numeric(b.value) - numeric(a.value)));
   const best = sorted[0];
-  const tied = sorted.filter(row => row.value === best.value);
+  const tied = sorted.filter(row => equivalent(row.value, best.value));
   const units = isCountNoun(noun);
   const singular = word => word.replace(/ies$/, 'y').replace(/([^s])s$/, '$1');
   const displayFor = row => {
@@ -226,17 +222,18 @@ function compareEvidence(evidence, question, label) {
   } else {
     const runner = sorted[1];
     summary = units
-      ? `${best.title} has more ${noun}: ${displayFor(best)}, compared with ${displayFor(runner)} for ${runner.title}.`
-      : `${best.title} has the larger ${noun}: ${displayFor(best)}, compared with ${displayFor(runner)} for ${runner.title}.`;
+      ? `${best.title} has ${lower ? 'fewer' : 'more'} ${noun}: ${displayFor(best)}, compared with ${displayFor(runner)} for ${runner.title}.`
+      : `${best.title} has the ${lower ? 'smaller' : 'larger'} ${noun}: ${displayFor(best)}, compared with ${displayFor(runner)} for ${runner.title}.`;
   }
   const sources = sorted.map(row => row.source);
   const points = [
     summary,
     ...sorted.map(row => `${row.title}: ${describe(row)}`),
   ];
-  const citations = [best.source.url, ...sorted.filter(row => row !== best).map(row => row.source.url)];
-  const result = digest(label, 'Which has more ' + noun + '?', points, sources, {
-    query: question, agent: 'browser', citations,
+  // Each source follows its own quotation, even when rows are reordered.
+  const citations = [best.source.url, ...sorted.map(row => row.source.url)];
+  const result = digest(label, units ? 'Which has ' + (lower ? 'fewer ' : 'more ') + noun + '?' : 'Comparing ' + noun, points, sources, {
+    query: question, agent: 'browser', citations, citationQuotes: [null, ...sorted.map(row => row.quote)],
     comparison: {
       attribute: noun, entries: sorted.map(row => ({
         title: row.title, value: row.value, display: displayFor(row), unit: row.unit, url: row.source.url, quote: row.quote,
@@ -261,13 +258,24 @@ function differenceAnswer(last, question, label) {
   const sorted = [...comparison.entries].filter(entry => Number.isFinite(entry.value)).sort((a, b) => b.value - a.value);
   if (sorted.length < 2) return null;
   const [best, runner] = sorted;
-  const gap = best.value - runner.value;
+  if (best.unit !== runner.unit) return null;
+  const gap = equivalent(best.value, runner.value) ? 0 : best.value - runner.value;
   const gapDisplay = Number.isInteger(gap) ? String(gap) : String(Number(gap.toPrecision(6)));
   if (gap === 0) {
     return digest(label, 'Difference', [`${best.title} and ${runner.title} have the same ${comparison.attribute}.`],
-      last.sources?.filter(source => source.url === best.url) || [], {
+      last.sources?.filter(source => source.url === best.url || source.url === runner.url) || [], {
         query: question, agent: 'browser', citations: [best.url], comparison,
       });
+  }
+  if (best.unit) {
+    const sources = [best, runner].map(entry => last.sources?.find(item => item.url === entry.url)).filter(Boolean);
+    const difference = best.unit === 'm' && gap >= 1000
+      ? (gap / 1000).toLocaleString('en-US', { maximumFractionDigits: 6 }) + ' km'
+      : gapDisplay + ' ' + best.unit;
+    return digest(label, 'Difference in ' + comparison.attribute, [
+      best.title + ' and ' + runner.title + ' differ by ' + difference + '.',
+      best.display + ' − ' + runner.display + ' = ' + difference + '.',
+    ], sources, { query: question, agent: 'browser', citations: [best.url, runner.url], comparison });
   }
   const noun = Math.abs(gap) === 1 ? comparison.attribute.replace(/ies$/, 'y').replace(/([^s])s$/, '$1') : comparison.attribute;
   const text = `${best.title} has ${gapDisplay} more ${noun} than ${runner.title} (${best.display} vs. ${runner.display}).`;
@@ -348,9 +356,10 @@ const sentenceWith = (text, pattern) => String(text || '').split(/(?<=[.!?])\s+/
 const tableRequest = /\b(?:comparison|compare)\s+table\b|\b(?:put|make|turn|create|give|show)\b.*\btable\b|\btable\b.*\b(?:all three|them|these|those|them all)\b/i;
 const moreOfRequest = /^(?:and\s+)?which\s+(?:one|of them|of the (?:two|three|four))?\s*(?:has|have|had|contains?|holds?)\s+(more|the most|fewer|less|the fewest)\s+(.+?)[?.!]*$/i;
 const dimensionRequest = /^(?:and\s+)?which\s+(?:one|of them|of the (?:two|three|four))?\s*(?:is|was|are|were)\s+(taller|higher|bigger|larger|smaller|older|younger|longer|shorter|wider|deeper|faster|heavier|lighter|closer|farther|further)(?:\s+(.+?))?[?.!]*$/i;
-const differenceRequest = /^(?:and\s+)?(?:how many|how much)\s+more(?:\s+(.+?))?[?.!]*$|^(?:what(?:'s| is) the )?difference(?:\s+between them)?[?.!]*$/i;
+const differenceRequest = /^by how much[?.!]*$|^(?:and\s+)?(?:how many|how much)\s+more(?:\s+(.+?))?[?.!]*$|^(?:what(?:'s| is) the )?difference(?:\s+between them)?[?.!]*$/i;
 const moreCountRequest = /^how many more\s+(.+?)\s+(?:does|do|has|have)\s+(.+?)\s+have(?:\s+than\s+(.+?))?[?.!]*$/i;
 const aboutRequest = /^(?:and\s+)?what about\s+(?:the\s+)?(.+?)[?.!]*$/i;
+const comparative = /^(?:and )?is (?:it|this|that|the first one) (bigger|larger|smaller|taller|higher|wider|longer|deeper|heavier|lighter|faster|older|younger|shorter) than (?:the )?([\p{L}\p{N}][\p{L}\p{N} ’'()-]{1,78})[?.!]*$/iu;
 const compareAttributeRequest = /^compare\s+(?:its|it'?s|the|that)\s+(height|width|age|length|depth|speed|size|mass|weight|population|area|distance)\s+(?:with|to|and)\s+(.+?)[?.!]*$/i;
 
 export async function followUpAnswer(question, { last, browse = 'auto', signal, onStep = () => {}, lookUp, readMore } = {}) {
@@ -373,14 +382,17 @@ export async function followUpAnswer(question, { last, browse = 'auto', signal, 
   const state = comparisonState(last);
   const trimmed = question.trim();
 
-  if (compareAttributeRequest.test(trimmed) && last.sources?.length >= 1) {
-    const [, attribute, other] = compareAttributeRequest.exec(trimmed);
-    if (last.pointTitles?.length >= 2) return null;
-    const first = last.sources[0];
-    if (!lookUp) return null;
-    onStep?.('Looking up the other measurement');
+  const request = compareAttributeRequest.exec(trimmed) || comparative.exec(trimmed);
+  if (request && last.sources?.length && (!last.private || last.publicEvidence)) {
+    const [, attribute, other] = request;
+    if (last.pointTitles?.length >= 2 && !/the first one/i.test(trimmed)) return null;
+    const first = last.sources.find(item => item.url === last.citations?.[0]) || last.sources[0];
+    const saved = comparisonSource(other, last.sources);
+    if (!saved && !lookUp) return { kind: 'unavailable', label, sources: [],
+      text: 'I only have a passage about ' + first.title + '. Add a source for ' + other + ' to compare them.' };
+    onStep?.(saved ? 'Using the cited measurements' : 'Looking up the other measurement');
     try {
-      const others = await lookUp(other);
+      const others = saved ? [saved] : await lookUp(other);
       signal?.throwIfAborted();
       const second = comparisonSource(other, others);
       if (!second || second.url === first.url) {
@@ -393,37 +405,22 @@ export async function followUpAnswer(question, { last, browse = 'auto', signal, 
       signal?.throwIfAborted();
       if (evidence.rows.some(row => !row.missing)) {
         const result = compareEvidence(evidence, question, label);
-        const orderedRows = [...evidence.rows].sort((a, b) => (Number.isFinite(b.value) ? b.value : -Infinity) - (Number.isFinite(a.value) ? a.value : -Infinity));
-        const table = buildTable({ titles: orderedRows.map(row => row.title), sources: orderedRows.map(row => row.source),
-          entries: orderedRows.map(row => ({ title: row.title, display: row.display || row.quote, url: row.source.url })) }, label, question);
+        if (evidence.rows.some(row => row.missing)) return { ...result, partial: true };
+        const entries = result.comparison.entries;
+        const table = buildTable({ titles: entries.map(row => row.title), sources: result.sources, entries }, label, question);
         result.table = table;
-        result.pointTitles = orderedRows.map(row => row.title);
-        result.sources = orderedRows.map(row => row.source);
-        result.citations = orderedRows.map(row => row.source.url);
-        result.comparison = { attribute, entries: orderedRows.map(row => ({
-          title: row.title, value: row.value, display: row.display || row.quote, url: row.source.url, quote: row.quote,
-        })) };
-        result.text = [result.heading, ...result.points, tableText(table),
-          ...result.sources.map((source, i) => `[${i + 1}] ${source.title} · ${source.url}`)].join('\n\n');
+        result.text += '\n\n' + tableText(table);
         return result;
       }
       // Fall back to a general comparison when the requested dimension is absent.
       const general = multiCompare([first.title, second.title], [first, second], question, label);
-      return general || null;
+      if (!general) return null;
+      const caveat = 'I could not find comparable measurements for ' + first.title + ' and ' + second.title + '.';
+      return { ...general, partial: true, caveat, text: caveat + '\n\n' + general.text };
     } catch (error) {
       if (signal?.aborted || error?.name === 'AbortError') throw error;
       return { kind: 'unavailable', label, agent: 'browser', query: other, sources: [],
         text: 'I couldn’t look up that comparison right now. Try again in a moment.' };
-    }
-  }
-
-  if (!state && last.comparison?.entries?.length >= 2) {
-    // After a comparison follow-up, keep the recorded entries as a state.
-    const titles = last.comparison.entries.map(entry => entry.title);
-    const sources = titles.map(title => last.sources?.find(source => source.url ===
-      last.comparison.entries.find(entry => entry.title === title)?.url)).filter(Boolean);
-    if (sources.length === titles.length) {
-      // Only use the compact table when no source excerpts are needed.
     }
   }
 

@@ -118,10 +118,12 @@ async function measurementAnswer(fact, { signal, onStep, previous, label }) {
   const citation = points.length ? { ...source, excerpt: points.join(' '), expanded: false } : source;
   const { findContradictions, contradictionNote } = await import('./verify.js');
   const matching = (articles || []).filter(item => item?.excerpt && comparisonSource(fact.subject, [item]));
-  const conflicts = findContradictions(matching.length >= 2 ? matching : [source], fact.focus);
+  const conflicts = findContradictions(matching.length >= 2 ? matching : [source], fact.focus.replace(/\bit\b/, fact.subject));
   const caveat = !points.length ? 'I couldn’t verify that measurement from this article. Open the source to check it directly.' : contradictionNote(conflicts);
   onStep('Linking evidence');
-  const answer = digest(label, source.title, points, [citation], {
+  const conflicting = new Set(conflicts.flatMap(group => group.values.map(row => row.url)));
+  const cited = [citation, ...matching.filter(item => item.url !== source.url && conflicting.has(item.url))];
+  const answer = digest(label, source.title, points, cited, {
     agent: 'browser', query: source.title, citations: points.map(() => source.url),
     ...(caveat ? { caveat } : {}), ...(conflicts.length ? { contradictions: conflicts } : {}),
   });
@@ -251,6 +253,7 @@ function documentationTopic(question) {
 async function codeAnswer(question, { signal, onStep, onSources, onIssue, answerLocal, browse, localReady }) {
   const useLocal = browse === 'off' || privateMaterial.test(question) || localReady;
   if (useLocal) {
+    if (!answerLocal) return failure('A local model is needed for this code question. Load Lite or ask about a specific error.', 'Code');
     onStep('Working through the code on this device');
     const text = await answerLocal(question, { signal, agent: 'build' });
     return { ...localResult(text, 'Code'), label: 'Code', private: true };
@@ -427,7 +430,7 @@ async function runWorkflowCore(question, {
     if (last && !['tabs', 'code', 'write', 'math'].includes(workflow)) {
       const reasoning = await followUpAnswer(question, {
         last, browse, signal, onStep, readMore,
-        lookUp: browse === 'auto' && !privateMaterial.test(question)
+        lookUp: browse === 'auto' && !privateMaterial.test(question) && publicSources.length
           ? topic => streamSources(topic, { signal, onStep }) : undefined,
       });
       signal.throwIfAborted();
@@ -507,6 +510,7 @@ async function runWorkflowCore(question, {
     return { ...studyResult(route, [cited]), label: 'Study', private: browse === 'off' || Boolean(last.private), quiet: browse === 'off' };
   }
   if (browse === 'off' || !route.address && (workflow === 'ask' && localReady || privateMaterial.test(question))) {
+    if (!answerLocal) return failure('This question needs a local model. Load Lite to keep working on this device.', name);
     onStep('Answering on this device');
     const answer = await answerLocal(question, { signal, agent: route.agent });
     return { ...localResult(answer), label: name, private: true, onDevice: true };
@@ -547,6 +551,15 @@ async function runWorkflowCore(question, {
 // honest freshness checks, contextual follow-ups, advanced math/offline code
 // tools, and response style on top of the core multi-agent workflow.
 export async function runWorkflow(question, options = {}) {
+  if (!options.signal) options = { ...options, signal: new AbortController().signal };
+  const prior = options.previous?.result;
+  if (prior && (prior.error || prior.partial || prior.limitation || prior.kind === 'unavailable' || prior.coordinator?.failed)) {
+    // Preserve a private selection across an empty lookup. Only references
+    // are carried forward, so a refinement cannot spill into a web search.
+    const scope = prior.private && prior.references?.length
+      ? { result: { private: true, references: prior.references, sources: [], agent: 'tabs' } } : undefined;
+    options = { ...options, previous: scope };
+  }
   const { workflow = 'auto', context, previous, source, browse = 'auto', signal, pageScope,
     semantic, answerLocal, localReady, skipCoordinator = false,
     onStep = () => {}, onPartial = () => {} } = options;
@@ -652,12 +665,13 @@ export async function runWorkflow(question, options = {}) {
   const workspaceFollow = last && (last.kind === 'workspace' || last.agent === 'tabs' || Array.isArray(last.items) && !last.sources?.length);
   const hasEvidence = Boolean(last?.sources?.length || last?.citations?.length || last?.references?.length);
   const keepForCore = legacyFollowup
+    || /^is (?:it|that|this|the first one) \w+ than\b/i.test(text)
     || /^compare\b/i.test(text)
     || /^how (?:many|much) .{0,40}\b(?:does|do|did)\s+(?:it|that|this)\b/i.test(text)
     || last?.references?.length && /\b(?:it|its|they|their|them)\b/i.test(text)
       && /^(?:does|do|is|are|was|were|can|could|did|will|would|has|have)\b/i.test(text)
     || comparisonContext && /^what about\b/i.test(text);
-  if (!source && !pageScope && last && hasEvidence && !workspaceFollow && !keepForCore) {
+  if (!source && !pageScope && last && (!last.private || last.publicEvidence) && hasEvidence && !workspaceFollow && !keepForCore) {
     const rewritten = resolveFollowupQuestion(text, previous);
     if (rewritten) {
       resolved = normalizeQuestion(rewritten);

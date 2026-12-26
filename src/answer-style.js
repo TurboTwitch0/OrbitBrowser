@@ -123,6 +123,7 @@ function cleanPoint(point) {
 
 export function applyAnswerStyle(result, originalQuestion) {
   if (!result || typeof result !== 'object' || typeof result.text !== 'string') return result;
+  if (result.verified || result.factcheck || result.contradictions?.length || result.comparison) return result;
   if (!['digest', 'reference', 'local'].includes(result.kind)) return result;
   if (result.clarify || result.fresh || result.instant || result.kind === 'local' && result.agent !== 'general') return result;
   if (result.kind === 'local' && !result.sources?.length && !result.points?.length) return result;
@@ -297,6 +298,7 @@ export function followUpFromResult(previous, heading, text) {
 // Apply opt-in memory preferences (short answers, bullet points) to a result.
 export function applyMemoryStyle(result, preferences) {
   if (!result || !preferences || typeof result.text !== 'string') return result;
+  if (result.verified || result.factcheck || result.contradictions?.length || result.comparison) return result;
   if (!['digest', 'reference', 'local'].includes(result.kind) || result.clarify || result.fresh) return result;
   if (result.kind === 'local' && !result.sources?.length && !result.points?.length) return result;
   if (!preferences.concise && !preferences.bullets) return result;
