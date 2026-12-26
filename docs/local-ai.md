@@ -32,6 +32,8 @@ WebKit can report “Context is stopped” if the browser tears down the page du
 
 The same 32 reloads on WebKit 27.2 passed both with and without instrumentation. Both partial downloads remained removable. The full offline checks passed twice. Run `npm run build` and then `ORBIT_TEST_BROWSER=webkit node scripts/verify-model-reloads.mjs` to repeat this with an isolated profile and synthetic partial downloads.
 
+A later reload run exposed a separate dashboard stylesheet failure. Blocking just the dashboard CSS reproduced the stalled loading screen in both Chromium and WebKit. The production bundler had placed the import rejection handler inside the stylesheet preload. The dashboard now awaits the complete import in a try/catch, so a failed stylesheet reaches the existing error screen. The same check now also blocks the stylesheet in a fresh profile, goes back to the workspace, restores the resource and opens the AI input after a reload.
+
 ### Updates to installed models
 
 After a shell update, Orbit checks that the installed manifest contains the current page's JavaScript entry. When only the CPU worker changes and the previous runtime and an ONNX weight are present, Orbit requests just the updated worker script from the same site. The service worker checks its release digest before caching it. A first visit, an empty cache, offline mode or the browser's Data Saver flag skips this background request. No model weights are fetched. If this step cannot finish, use **Load saved model** while online to refresh the runtime.
@@ -174,3 +176,23 @@ We then tried the six earlier production questions without `/model` on copies of
 | Polite rewrite | Could you please close the window? |
 | Saturday book club | Please join us for our book club on Saturday! |
 | Metal spoon in hot tea | In thermal conduction, heat moves by direct contact from the warmer tea to the cooler metal spoon. |
+
+### Installed copies and cold offline launch
+
+On the public site at `0f56dde` a fresh Standard CPU installation recovered from an interrupted file and deliberate corruption in an isolated Chromium profile. The app opened offline. Stopping a running generation brought back the draft in 157 ms. A subsequent six-token answer began after 3.032 s. The dashboard also generated offline, and removal succeeded.
+
+After the writing and dashboard recovery changes in `e57d443` and `f250db6`, both models repeated their 20 direct answers word for word on build `index-CHkT1Mv5.js`. Under concurrent testing on this host it took 4.76 s to load Lite and 21.96 s to load Standard on CPU from disk. Model loading is separate from time to first text. For each model we also launched Chromium already disconnected, using a copy of its installed profile. Both chats produced new token records with the shared settings, no external requests and no POSTs. These CPU checks do not establish WebGPU compatibility.
+
+### Switching recipients in a single conversation
+
+On production build `0f56dde`, a request for a greeting about gardens brought back the neighborhood from a previous greeting. The history selector had counted the shared writing format as a subject. It now discounts format and tone words when matching a new writing request. A follow-up such as “make it shorter” or “write another greeting for him” can still use the preceding turn.
+
+We rechecked the change in Chromium after an offline reload with five stored Lite files. One new chat received these requests in order, each prefixed with `/model`. The worker emitted text and completed each turn. No model files were downloaded and no POST requests were made.
+
+| Request | Offline Lite reply |
+| --- | --- |
+| Write a short greeting to a new neighbor. | Welcome to our community! |
+| Write a single short greeting to a friend who likes gardens. | Hi, have you been enjoying gardening lately? |
+| Write a short greeting for someone who enjoys chess. | Hi, have you been enjoying chess lately? |
+
+The short examples help preserve the interest. They can also produce repetitive phrasing. The examples apply only to a narrow form of informal greeting. A named recipient, language instruction, additional task or attached material should retain its own instructions.
