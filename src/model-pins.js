@@ -1,6 +1,12 @@
-// Bytes and SHA-256 for the immutable revisions in turbo-ai-model and lite-files.
+// Bytes and SHA-256 for immutable revisions in turbo-ai-model, lite-files and meaning-files.
 // LFS objects use their published SHA-256. JSON and WASM are hashed after decoding.
 export const modelPins = {
+  meaning: {
+    'config.json': [650, '7135149f7cffa1a573466c6e4d8423ed73b62fd2332c575bf738a0d033f70df7'],
+    'tokenizer.json': [711661, 'da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0'],
+    'tokenizer_config.json': [366, '9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3'],
+    'onnx/model_quantized.onnx': [22972370, 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1'],
+  },
   lite: {
     'config.json': [861, '8eb740e8bbe4cff95ea7b4588d17a2432deb16e8075bc5828ff7ba9be94d982a'],
     'generation_config.json': [132, '87b916edaaab66b3899b9d0dd0752727dff6666686da0504d89ae0a6e055a013'],

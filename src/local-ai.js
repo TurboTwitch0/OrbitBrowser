@@ -24,7 +24,7 @@ export const LOCAL_MODELS = {
 
 export const meaningModel = {
   key: 'meaning', name: 'all-MiniLM-L6-v2', parameters: '22M',
-  license: 'Apache-2.0', runtime: 'WebAssembly', downloadMB: 25, workMB: 90,
+  license: 'Apache-2.0', runtime: 'WebAssembly', downloadMB: 47, workMB: 90,
   speed: 'Ranks saved notes by meaning. No chat.',
 };
 

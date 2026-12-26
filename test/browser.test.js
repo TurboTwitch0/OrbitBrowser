@@ -1476,7 +1476,7 @@ test('on a phone, a Reader quiz gets the full screen and can resume its page wit
   assert.equal(await page.locator('.orbit-split').getAttribute('data-dock'), 'false');
   assert.equal(await page.locator('.orbit-agent-shell').evaluate(el => el.scrollWidth), 320);
   await button('Semantic search').click();
-  await button('Enable · up to 46 MB').waitFor();
+  await button('Enable · up to 47 MB').waitFor();
   assert.equal(await page.evaluate(() => localStorage.getItem('orbit.search-by-meaning.v1')), null);
   await page.keyboard.press('Escape');
   assert.equal(await button('Semantic search').getAttribute('aria-expanded'), 'false');

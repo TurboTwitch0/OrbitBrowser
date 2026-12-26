@@ -108,7 +108,7 @@ Ask Turbo AI and the standalone Turbo AI chat keep conversations on this device.
 
 ### Optional semantic search
 
-Choose **Semantic search** in Ask Turbo AI and enable it while online. The first setup downloads up to 46 MB, including the shared runtime and a quantized [MiniLM model](https://huggingface.co/Xenova/all-MiniLM-L6-v2) at a pinned revision. This is separate from loading the general chat model.
+Choose **Semantic search** in Ask Turbo AI and enable it while online. The first setup downloads up to 47 MB, including the shared runtime and a quantized [MiniLM model](https://huggingface.co/Xenova/all-MiniLM-L6-v2) at a pinned revision. This is separate from loading the general chat model.
 
 Try **What do my notes say about travel costs?** or **is:note travel costs** to find a note about train fares. Matches are suggestions, so check the highlighted passage. The model compares up to 48 candidate snippets per query. The lookup runs in a worker on the device. Model files can be cached for offline use. The worker discards its in-memory vectors after three minutes of inactivity. **Turn off and remove model** clears the search model cache and leaves the shared runtime available for local chat.
 

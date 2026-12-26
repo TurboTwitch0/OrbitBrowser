@@ -2,21 +2,25 @@ import { prepareRuntime } from './turbo-lite.js';
 import { fold } from './match.js';
 import { passages } from './passages.js';
 
-const config = {
-  modelId: 'Xenova/all-MiniLM-L6-v2',
-  revision: '751bff37182d3f1213fa05d7196b954e230abad9',
-  cacheName: 'orbit-minilm-v1', matching: true,
-};
-const modelFiles = ['config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/model_quantized.onnx'];
-export async function meaningCached() {
+import { semanticModel as config, expectedMeaningFiles } from './meaning-files.js';
+import { inspectModelFiles, repairModelFiles } from './model-cache.js';
+import { removeModelCaches } from './turbo-ai.js';
+import { quota, withCacheLock } from './local-model.js';
+import { meaningModel, storageMessage, storagePlan } from './local-ai.js';
+
+export async function meaningStatus() {
   try {
-    if (!globalThis.caches || !await caches.has(config.cacheName)) return false;
-    const cache = await caches.open(config.cacheName);
-    const urls = new Set((await cache.keys()).map(key => key.url));
-    const base = 'https://huggingface.co/' + config.modelId + '/resolve/' + config.revision + '/';
-    return modelFiles.every(file => urls.has(base + file));
-  } catch { return false; }
+    if (!globalThis.caches || !globalThis.crypto?.subtle) throw new Error('Storage unavailable');
+    const files = expectedMeaningFiles();
+    const [inspection, storage] = await Promise.all([inspectModelFiles(files, { full: true }), quota()]);
+    const plan = storagePlan(meaningModel, { ...storage, savedBytes: inspection.validBytes, cached: inspection.complete });
+    const hasFiles = inspection.entries.length > 0 || await caches.has(config.cacheName)
+      && (await (await caches.open(config.cacheName)).keys()).length > 0;
+    return { complete: inspection.complete, partial: hasFiles && !inspection.complete, hasFiles,
+      damaged: inspection.health.damagedCount > 0, present: inspection.present, expected: files.length, plan };
+  } catch { return { blocked: true, complete: false }; }
 }
+
 export { meaningKey } from './semantic.js';
 
 // Don't teach the embedding that words like "find" are the subject of the
@@ -102,9 +106,7 @@ export function createMatcher(onProgress) {
   }
   async function load(signal, cachedOnly = true) {
     if (loaded) return;
-    if (cachedOnly) {
-      if (!await meaningCached()) throw new Error('The search model is no longer cached.');
-    } else await prepareRuntime();
+    if (!cachedOnly) await prepareRuntime();
     signal?.throwIfAborted();
     if (operation) throw new Error('The matching model is busy.');
     const next = new Worker(new URL('./turbo-lite.worker.js', import.meta.url), { type: 'module', name: 'orbit-meaning' });
@@ -112,7 +114,7 @@ export function createMatcher(onProgress) {
     next.onmessage = ({ data: { id, kind, value } }) => {
       if (worker !== next || operation?.id !== id) return;
       if (kind === 'progress') return onProgress(value.progress);
-      if (kind === 'error') return unload(new Error(value.message));
+      if (kind === 'error') return unload(Object.assign(new Error(value.message), { code: value.code }));
       if (kind === 'done') loaded = true;
       finish(null, value);
       idle = setTimeout(stop, 180000);
@@ -125,7 +127,19 @@ export function createMatcher(onProgress) {
 
   return {
     stop,
-    async enable(signal) { await load(signal, false); },
+    async enable(signal, { cachedOnly = false } = {}) {
+      return withCacheLock('meaning', async () => {
+        signal?.throwIfAborted();
+        const status = await meaningStatus();
+        signal?.throwIfAborted();
+        if (status.blocked) throw new Error('Allow site storage before enabling semantic search.');
+        if (cachedOnly && !status.complete) throw new Error('The search model needs a connection to finish setup.');
+        if (!status.plan.ok) throw new Error(storageMessage(meaningModel, status.plan));
+        if (status.damaged) await repairModelFiles(expectedMeaningFiles());
+        signal?.throwIfAborted();
+        await load(signal, cachedOnly);
+      });
+    },
     async rank(docs, question, lexical, signal) {
       const candidates = candidatesFor(docs, lexical);
       if (!candidates.length || !question.trim()) return lexical;
@@ -137,7 +151,7 @@ export function createMatcher(onProgress) {
     },
     async remove() {
       stop();
-      if (globalThis.caches) await caches.delete(config.cacheName);
+      await withCacheLock('meaning', () => removeModelCaches([config.cacheName]));
     },
   };
 }

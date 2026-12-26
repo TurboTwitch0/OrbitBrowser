@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { preview } from 'vite';
 import { chromium } from 'playwright';
+import { expectedMeaningFiles } from '../src/meaning-files.js';
 import { waitForBrowserCheck, waitForOfflineShell } from './browser-checks.mjs';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, strictPort: false }, logLevel: 'error' });
@@ -18,10 +19,15 @@ try {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, proxy });
   const session = await browser.newContext({ reducedMotion: 'reduce' });
   const page = await session.newPage();
+  const files = expectedMeaningFiles();
+  const config = files.find(file => file.url.endsWith('/config.json'));
+  const weights = files.find(file => file.url.endsWith('.onnx'));
+  const downloads = [];
   const apiRequests = [];
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   session.on('request', request => {
+    if (files.some(file => file.url === request.url())) downloads.push(request.url());
     const { origin: host, pathname } = new URL(request.url());
     if (host === origin && pathname.startsWith('/api/')) apiRequests.push(pathname);
   });
@@ -35,9 +41,39 @@ try {
   await page.goto(origin + '/#orbit-dashboard');
   await waitForOfflineShell(page);
   await button('Semantic search').click();
-  await button('Enable · up to 46 MB').click();
-  await page.locator('.or-local-state, .or-meaning [role=alert]').first().waitFor({ timeout: 135000 });
-  assert.equal(await page.locator('.or-local-state').count(), 1, await page.locator('.or-meaning section').innerText());
+  // Fail the final file once. The next attempt must keep the three verified files.
+  await session.route(weights.url, route => route.fulfill({
+    status: 503, headers: { 'Access-Control-Allow-Origin': '*' }, body: 'Interrupted',
+  }), { times: 1 });
+  await button('Enable · up to 47 MB').click();
+  await button('Resume search download').waitFor({ timeout: 135000 });
+  assert.match(await page.locator('.or-meaning section').innerText(), /3 of 4 files verified/);
+  assert.ok(await button('Remove search files').isVisible());
+  downloads.length = 0;
+  await button('Resume search download').click();
+  await page.locator('.or-local-state').waitFor({ timeout: 135000 });
+  assert.deepEqual(downloads, [weights.url]);
+
+  // Same-length corruption must be caught offline. Reconnecting should only
+  // fetch the bad config, never the much larger weights.
+  await page.evaluate(async file => {
+    const cache = await caches.open(file.cache);
+    const data = new Uint8Array(await (await cache.match(file.url)).arrayBuffer());
+    data[0] ^= 1;
+    await cache.put(file.url, new Response(data));
+  }, config);
+  downloads.length = 0;
+  await session.setOffline(true);
+  await page.reload();
+  await button('Semantic search').click();
+  await page.locator('.or-meaning [role=alert]').filter({ hasText: 'damaged' }).waitFor();
+  assert.ok(await button('Remove search files').isVisible());
+  assert.equal(await page.locator('.or-local-state').count(), 0);
+  assert.deepEqual(downloads, []);
+  await session.setOffline(false);
+  await button('Repair search model').click();
+  await page.locator('.or-local-state').waitFor({ timeout: 135000 });
+  assert.deepEqual(downloads, [config.url]);
   await button('Semantic search').click();
 
   const ask = async text => {
@@ -78,7 +114,7 @@ try {
   await waitForBrowserCheck(page, async () => !await caches.has('orbit-minilm-v1'), 'the semantic model cache to be removed');
   assert.deepEqual(errors, []);
   assert.deepEqual(apiRequests, []);
-  console.log('Verified semantic lookup, offline reload, both search fields, highlighting and model removal.');
+  console.log('Verified interrupted download, selective repair, semantic lookup, offline reload, both search fields, highlighting and model removal.');
 } finally {
   await browser?.close();
   await server.close();

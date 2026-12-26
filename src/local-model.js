@@ -24,7 +24,7 @@ function preferred() {
   catch { return 'lite'; }
 }
 
-async function quota() {
+export async function quota() {
   try {
     const estimate = await globalThis.navigator.storage.estimate();
     return { quotaBytes: estimate.quota, usageBytes: estimate.usage };
@@ -33,7 +33,7 @@ async function quota() {
 
 // The lock is released automatically if a tab closes during a download.
 // An interrupted tab can still reuse each complete file on the next attempt.
-function withCacheLock(kind, task) {
+export function withCacheLock(kind, task) {
   if (!globalThis.navigator?.locks?.request) return task();
   return navigator.locks.request('orbit.model.' + kind, { ifAvailable: true }, lock => {
     if (!lock) throw new TurboAIError('busy', 'Another Orbit window is changing this download. Try again when it finishes.');
