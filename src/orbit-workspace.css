@@ -281,6 +281,8 @@
 
 .orbit-turbo-wait { margin: 0; padding: 36px; color: #d6c5db; text-align: center; }
 @container (max-height: 490px) {
+  .orbit-agent-question { margin-bottom: 8px; padding: 5px 10px; }
+  .orbit-agent-turn + .orbit-agent-turn { padding-top: 8px; }
   .orbit-agent-privacy { margin-top: 5px; }
   .orbit-agent-welcome h1 { font-size: 35px; margin-bottom: 12px; }
   .orbit-agent-footer { padding-block: 4px; }
@@ -289,6 +291,12 @@
   .orbit-agent-input:has([data-agent-pill]:not([hidden])) { flex-direction: row; }
   .orbit-agent-input:has([data-agent-pill]:not([hidden])) textarea::placeholder { font-size: 13px; }
   .orbit-agent-form-controls { margin: 0; }
+}
+@container (max-height: 490px) and (max-width: 500px) {
+  /* Let navigation share the logo row when a keyboard takes half the screen. */
+  .orbit-agent-header { padding: 4px 8px; justify-content: flex-start; gap: 4px; }
+  .orbit-agent-brand strong, .orbit-agent-brand small { display: none; }
+  .orbit-agent-navigation { display: contents; }
 }
 @container (max-height: 368px) {
   .orbit-agent-privacy { display: none; }

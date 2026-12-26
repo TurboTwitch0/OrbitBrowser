@@ -6,11 +6,9 @@
 // Chromium needs the same LD_LIBRARY_PATH setup as the other browser scripts.
 
 import { chromium } from 'playwright';
-import { spawn } from 'node:child_process';
+import { preview } from 'vite';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
-const PORT = 4174;
-const BASE = 'http://127.0.0.1:' + PORT;
 const SIZES = [
   { width: 320, height: 568, name: '320 phone' },
   { width: 360, height: 640, name: '360 phone' },
@@ -20,27 +18,17 @@ const SIZES = [
   { width: 430, height: 932, name: '430 phone' },
   { width: 768, height: 1024, name: '768 tablet' },
   { width: 1024, height: 768, name: '1024 tablet landscape' },
+  { width: 1440, height: 900, name: '1440 desktop' },
+  { width: 1920, height: 1080, name: '1920 desktop' },
 ];
 const SHORT = [
+  { width: 568, height: 320, name: '568 landscape' },
+  { width: 390, height: 370, name: '390 keyboard height' },
   { width: 390, height: 420, name: '390 short height' },
   { width: 844, height: 390, name: '844 landscape' },
   { width: 932, height: 430, name: '932 landscape' },
   { width: 1024, height: 600, name: '1024 short landscape' },
 ];
-
-let server;
-async function preview() {
-  server = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'],
-    { cwd: process.cwd(), stdio: 'ignore' });
-  for (let attempt = 0; attempt < 60; attempt++) {
-    try {
-      const response = await fetch(BASE + '/');
-      if (response.ok) return;
-    } catch { /* still starting */ }
-    await new Promise(resolve => setTimeout(resolve, 500));
-  }
-  throw new Error('vite preview did not start');
-}
 
 // Runs inside the page. Returns only real, visible defects.
 function scanPage() {
@@ -129,6 +117,7 @@ const longNote = {
 };
 
 async function audit(browser, size) {
+  console.log('Checking ' + size.name);
   const context = await browser.newContext({
     viewport: { width: size.width, height: size.height },
     hasTouch: true, isMobile: size.width <= 430, deviceScaleFactor: 1,
@@ -185,7 +174,7 @@ async function audit(browser, size) {
 
   // Virtual keyboard: narrow height, focused field, bottom bar hidden.
   if (await page.locator('.sidebar.sidebar-open').count()) { await page.keyboard.press('Escape'); await page.waitForTimeout(150); }
-  await page.locator('#command').focus();
+  await page.locator('#command-input').focus();
   // A real phone keyboard changes visualViewport. Headless Chromium has no
   // keyboard, so set the same class and variable the keyboard listener sets.
   await page.evaluate(() => {
@@ -198,13 +187,18 @@ async function audit(browser, size) {
     const rect = field.getBoundingClientRect();
     const nav = document.querySelector('.orbit-bottom-nav');
     return { navHidden: !nav || getComputedStyle(nav).display === 'none',
-      visible: rect.top >= 0 && rect.bottom <= window.innerHeight + 1, rect: [Math.round(rect.top), Math.round(rect.bottom)] };
+      visible: field.id === 'command-input' && rect.top >= 0 && rect.bottom <= window.innerHeight + 1, rect: [Math.round(rect.top), Math.round(rect.bottom)] };
   });
   results.push({ size: size.name, step: 'keyboard', ok: keyboard.navHidden && keyboard.visible,
     problems: [keyboard.navHidden ? '' : 'bottom navigation covers the keyboard space',
       keyboard.visible ? '' : 'focused field is not visible at ' + keyboard.rect.join('-')].filter(Boolean) });
   await page.evaluate(() => { document.documentElement.classList.remove('kb-open'); document.documentElement.style.removeProperty('--orbit-vv-height'); });
   if (await page.locator('.sidebar.sidebar-open').count()) await toggle.click();
+
+  // Opening the real input also opens its suggestion list. Dismiss it
+  // with the keyboard before trying to use the bottom navigation again.
+  await page.keyboard.press('Escape');
+  await page.locator('#command-input-suggestions').waitFor({ state: 'hidden' });
 
   // Large text at 200%.
   await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
@@ -213,7 +207,7 @@ async function audit(browser, size) {
 
   // Canvas.
   await page.locator('#canvas-toggle:visible, [data-mobile="canvas"]:visible').first().click();
-  await page.waitForTimeout(1200);
+  await page.getByRole('button', { name: 'Tabs view' }).waitFor();
   record(size, 'canvas', await page.evaluate(scanPage));
 
   await context.close();
@@ -325,21 +319,21 @@ async function auditLargeNote(browser, size) {
   }, longNote);
   const page = await context.newPage();
   await page.goto(BASE + '/', { waitUntil: 'networkidle' });
-  await page.waitForTimeout(1200);
+  await page.getByRole('textbox', { name: 'Note text' }).waitFor();
   record(size, 'large note', await page.evaluate(scanPage));
   const textarea = page.locator('.ns-textarea, textarea[aria-label="Note text"]').first();
-  if (await textarea.count()) {
-    await textarea.focus();
-    await page.evaluate(() => { document.documentElement.classList.add('kb-open'); });
-    record(size, 'large note keyboard', await page.evaluate(scanPage));
-  }
+  await textarea.focus();
+  await page.evaluate(() => { document.documentElement.classList.add('kb-open'); });
+  record(size, 'large note keyboard', await page.evaluate(scanPage));
   await context.close();
 }
 
-await preview();
 mkdirSync('evals', { recursive: true });
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
+const server = await preview({ preview: { host: '127.0.0.1', port: 0, strictPort: false }, logLevel: 'error' });
+const BASE = 'http://127.0.0.1:' + server.httpServer.address().port;
+let browser;
 try {
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
   for (const size of SIZES) await audit(browser, size);
   for (const size of SHORT) await audit(browser, size);
   for (const size of [{ width: 320, height: 568, name: '320 phone' }, { width: 390, height: 844, name: '390 phone' }, { width: 768, height: 1024, name: '768 tablet' }]) {
@@ -350,8 +344,8 @@ try {
   await auditDraft(browser, { width: 320, height: 568, name: '320 phone' });
   await auditSwipe(browser);
 } finally {
-  await browser.close();
-  server?.kill();
+  await browser?.close();
+  await server.close();
 }
 
 const failures = results.filter(item => !item.ok);

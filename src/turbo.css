@@ -279,6 +279,8 @@
 .turbo-top #turbo-search svg { color: #a5e0cf; }
 .turbo-chip {
   display: inline-flex;
+  flex-shrink: 0;
+  white-space: nowrap;
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -735,7 +737,8 @@
 .turbo-model .turbo-model-copy { flex: 1 1 170px; min-width: min(100%, 160px); }
 .turbo-model .turbo-model-tuning {
   display: flex;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  max-width: 100%;
   flex-wrap: wrap;
   gap: 5px 8px;
 }
@@ -1288,7 +1291,7 @@
 /* A keyboard, a split pane or landscape rotation can leave only a few
    hundred pixels for the chat. Keep model settings reachable on demand. */
 #turbo-setup { display: none; }
-@container turbo (max-height: 446px) {
+@container turbo (max-height: 520px) {
   .turbo-top { min-height: 46px; padding-block: 4px; }
   .turbo-bottom { min-width: 0; padding-block: 4px; }
   #turbo-setup {

@@ -14,7 +14,7 @@
   width: 100%;
   min-width: 0;
   height: 100%;
-  min-height: 430px;
+  min-height: 0;
   color: var(--cb-text);
   background: var(--cb-bg);
   font-family: var(--font-sans, Inter, system-ui, sans-serif);
@@ -306,6 +306,33 @@
   .cb-action { min-height: 40px; }
   .cb-card-link, .cb-card-add { min-height: 34px; }
   .cb-tasks label { min-height: 26px; }
+}
+@media (min-width: 641px) {
+  .cb-root.has-inspector .cb-hud { right: 300px; }
+  .cb-root .cb-inspector { grid-area: 2 / 1; top: 0; }
+}
+/* Three wrapped toolbar rows and a 430px minimum used to push the
+   entire board and zoom controls behind the landscape navigation. */
+@media (max-height: 530px) {
+  .cb-toolbar {
+    padding: 3px 6px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+  .cb-toolbar-group { flex: none; flex-wrap: nowrap; max-width: none; overflow: visible; }
+  .cb-board-switcher { flex-basis: auto; }
+  .cb-title-input { width: 110px; }
+  .cb-tools { order: 0; padding: 0; }
+  .cb-actions { margin-left: 0; }
+  .cb-minimap { display: none; }
+  .cb-hud { flex-direction: row; flex-wrap: nowrap; align-items: center; padding: 2px 6px; }
+  .cb-hud-copy { width: auto; min-width: 0; font-size: 10px; }
+  .cb-zoom { flex-shrink: 0; width: auto; }
+  .cb-zoom button { height: 36px; min-width: 36px; }
+  .cb-inspector { top: 53px; max-height: none; }
+  .cb-inspector header { padding-block: 3px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .cb-tool, .cb-icon, .cb-action, .cb-zoom button, .cb-card { transition: none; }

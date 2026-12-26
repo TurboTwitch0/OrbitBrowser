@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-22T00:54:29.262Z",
+  "date": "2026-12-26T01:51:19.231Z",
   "results": [
     {
       "size": "320 phone",
@@ -327,6 +327,162 @@
     },
     {
       "size": "1024 tablet landscape",
+      "step": "canvas",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1440 desktop",
+      "step": "home",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1440 desktop",
+      "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1440 desktop",
+      "step": "bottom nav",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1440 desktop",
+      "step": "keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1440 desktop",
+      "step": "text 200%",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1440 desktop",
+      "step": "canvas",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1920 desktop",
+      "step": "home",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1920 desktop",
+      "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1920 desktop",
+      "step": "bottom nav",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1920 desktop",
+      "step": "keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1920 desktop",
+      "step": "text 200%",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "1920 desktop",
+      "step": "canvas",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "568 landscape",
+      "step": "home",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "568 landscape",
+      "step": "spaces drawer",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "568 landscape",
+      "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "568 landscape",
+      "step": "long-press menu",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "568 landscape",
+      "step": "keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "568 landscape",
+      "step": "text 200%",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "568 landscape",
+      "step": "canvas",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 keyboard height",
+      "step": "home",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 keyboard height",
+      "step": "spaces drawer",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 keyboard height",
+      "step": "settings dialog",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 keyboard height",
+      "step": "long-press menu",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 keyboard height",
+      "step": "keyboard",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 keyboard height",
+      "step": "text 200%",
+      "ok": true,
+      "problems": []
+    },
+    {
+      "size": "390 keyboard height",
       "step": "canvas",
       "ok": true,
       "problems": []

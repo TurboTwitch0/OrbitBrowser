@@ -3312,6 +3312,36 @@ test('reload during regeneration preserves the previous complete chat', async t 
   assert.equal(await page.locator('#turbo-stream').count(), 0);
 });
 
+test('the dashboard reveals the actual answer with the keyboard open and keeps the draft', async t => {
+  const { page, enter } = await launch(t, '/#orbit-dashboard', {
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+  });
+  const input = page.locator('#orbit-dashboard-query');
+  await enter('#orbit-dashboard-query', 'What is 21 × 2?');
+  const turns = page.locator('.orbit-agent-turn[data-turn]');
+  await turns.first().waitFor();
+  const visibleAnswer = () => page.waitForFunction(() => {
+    const pane = document.querySelector('.orbit-agent-scroll').getBoundingClientRect();
+    const p = [...document.querySelectorAll('.orbit-agent-turn[data-turn]')].at(-1)?.querySelector('.or-formatted p');
+    if (!p || !p.textContent.includes('42')) return false;
+    const line = p.getBoundingClientRect();
+    return line.top >= pane.top && line.top + 21 <= Math.min(pane.bottom, innerHeight)
+      && p.contains(document.elementFromPoint(line.left + 6, line.top + 10));
+  });
+  await input.fill('Keep this unsent draft');
+  await page.setViewportSize({ width: 390, height: 370 });
+  await visibleAnswer();
+  assert.equal(await input.inputValue(), 'Keep this unsent draft');
+  for (const [width, height] of [[390, 370], [320, 360], [568, 320], [375, 667]]) {
+    await page.setViewportSize({ width, height });
+    const count = await turns.count();
+    await enter('#orbit-dashboard-query', 'What is 6 × 7?');
+    await turns.nth(count).waitFor();
+    await visibleAnswer();
+    assert.ok(await input.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+  }
+});
+
 test('short screens show the reply above the composer and let users expand model settings', async t => {
   const { page, enter, button } = await launch(t, '/#turbo-ai', {
     viewport: { width: 568, height: 320 }, isMobile: true, hasTouch: true,
@@ -3321,7 +3351,7 @@ test('short screens show the reply above the composer and let users expand model
   const answer = page.locator('.turbo-message[data-role=assistant] p').first();
   const input = page.locator('#turbo-input');
   const models = page.locator('#turbo-model-select');
-  for (const [width, height] of [[568, 320], [390, 370], [844, 390]]) {
+  for (const [width, height] of [[568, 320], [390, 370], [844, 390], [320, 568]]) {
     await page.setViewportSize({ width, height });
     await enter('#turbo-input', 'What is 21 × 2?');
     await answer.waitFor();
@@ -3340,6 +3370,7 @@ test('short screens show the reply above the composer and let users expand model
     await setup.click();
     assert.equal(await setup.getAttribute('aria-expanded'), 'true');
     await models.focus();
+    assert.ok(await page.locator('#turbo-options').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     await page.keyboard.press('Escape');
     assert.equal(await setup.getAttribute('aria-expanded'), 'false');
     assert.ok(await setup.evaluate(node => node === document.activeElement));
@@ -4191,4 +4222,61 @@ test('tab manager remains keyboard and touch accessible in a small private windo
   await panel.waitFor({ state: 'hidden' });
   assert.deepEqual(await storedDock(page), initial);
   assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes('Transient garden')), false);
+});
+
+test('tablet history and agent controls do not overlap search or adjacent actions', async t => {
+  const { page } = await launch(t, '/#turbo-ai', { viewport: { width: 768, height: 1024 }, hasTouch: true });
+  await page.locator('#turbo-agent').waitFor();
+  for (const width of [768, 844, 960, 1024, 1100, 1240, 1440]) {
+    await page.setViewportSize({ width, height: 768 });
+    const measures = await page.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const select = rect('#turbo-agent');
+      const chip = document.querySelector('.turbo-chip');
+      return {
+        history: rect('#command').left >= rect('.history-controls button:last-child').right,
+        agent: select.width >= 76 && select.right <= rect('#turbo-search').left,
+        badge: !chip.offsetWidth || (chip.scrollWidth <= chip.clientWidth + 1
+          && chip.getBoundingClientRect().right <= rect('#turbo-search').left && select.right <= chip.getBoundingClientRect().left),
+      };
+    });
+    assert.deepEqual(measures, { history: true, agent: true, badge: true }, width + 'px ' + JSON.stringify(measures));
+  }
+});
+
+test('landscape Canvas leaves cards, zoom and the last menu item reachable above navigation', async t => {
+  const { page, button } = await launch(t, '/', { viewport: { width: 568, height: 320 }, isMobile: true, hasTouch: true });
+  await page.locator('[data-mobile=canvas]').click();
+  const zoom = button('Zoom in');
+  await zoom.waitFor();
+  const visible = el => {
+    const r = el.getBoundingClientRect();
+    return r.bottom <= innerHeight && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  };
+  assert.ok(await zoom.evaluate(visible));
+  assert.ok((await page.locator('.cb-viewport').boundingBox()).height >= 140);
+  await page.waitForFunction(() => [...document.querySelectorAll('.cb-card')].some(el => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + 24));
+  }));
+  await zoom.click();
+  await button('Templates').click();
+  const menu = page.getByRole('menu', { name: 'Canvas templates' });
+  const last = menu.getByRole('menuitem').last();
+  await last.scrollIntoViewIfNeeded();
+  assert.ok(await last.evaluate(visible));
+  await last.focus();
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+  assert.ok(await button('Templates').evaluate(el => el === document.activeElement));
+  await button('Export').click();
+  const markdown = page.getByRole('menuitem', { name: /Markdown outline/ });
+  await markdown.scrollIntoViewIfNeeded();
+  assert.ok(await markdown.evaluate(visible));
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.reload();
+  await zoom.waitFor();
+  assert.ok(await zoom.evaluate(visible));
+  assert.ok(await button('Snap to grid').evaluate(visible));
 });

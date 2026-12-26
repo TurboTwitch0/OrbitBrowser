@@ -171,16 +171,22 @@ export function CanvasBoard({
   const selectedId = selection.length === 1 ? selection[0] : '';
   const selectedNode = useMemo(() => board.nodes.find(node => node.id === selectedId) || null, [board.nodes, selectedId]);
   const selectedEdgeNode = useMemo(() => board.edges.find(edge => edge.id === selectedEdge) || null, [board.edges, selectedEdge]);
+  // A dock or tablet sidebar can leave a wide window with a narrow board.
+  // Show help only when it fits. Selecting a card still opens its editor.
+  const showInspector = inspectorOpen && (selectedNode || selectedEdgeNode || selection.length > 1
+    || (size.width >= 900 && size.height >= 400));
   const counts = useMemo(() => taskCounts(board), [board]);
   const frameList = useMemo(() => board.nodes.filter(node => node.kind === 'frame'), [board.nodes]);
 
   function showMenu(name, element) {
     if (menu === name) { setMenu(''); return; }
     const rect = element?.getBoundingClientRect?.();
-    const width = Math.min(268, (globalThis.innerWidth || 1280) - 24);
+    const workspace = rootRef.current.getBoundingClientRect();
+    const width = Math.min(268, workspace.width - 16);
+    const top = Math.round(Math.min(rect.bottom + 6, Math.max(workspace.top + 4, workspace.bottom - 165)));
     setMenuPos({
-      left: Math.round(clamp((rect?.right || 280) - width, 8, (globalThis.innerWidth || 1280) - width - 8)),
-      top: Math.round((rect?.bottom || 60) + 6),
+      left: Math.round(clamp(rect.right - width, workspace.left + 8, workspace.right - width - 8)),
+      top, width, maxHeight: Math.max(64, workspace.bottom - top - 4), overflowY: 'auto',
     });
     setMenu(name);
   }
@@ -269,7 +275,7 @@ export function CanvasBoard({
       setView({ x: viewport.clientWidth / 2, y: viewport.clientHeight / 2, zoom: 1 });
       return;
     }
-    const bounds = boardBounds(80);
+    const bounds = boardBounds(readable && viewport.clientHeight < 300 ? 12 : 80);
     let zoom = clamp(Math.min((viewport.clientWidth - 48) / Math.max(1, bounds.width), (viewport.clientHeight - 48) / Math.max(1, bounds.height)), MIN_ZOOM, 1.4);
     // A full fit on a phone makes card text unreadable. Start readable and
     // let the user pan; the Fit button still shows the whole board.
@@ -785,7 +791,9 @@ export function CanvasBoard({
   // ------------------------------------------------------------------ keyboard
 
   function onKeyDown(event) {
+    if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]')) return;
     const target = event.target;
+    if (event.key === ' ' && target.closest?.('button')) return;
     const typing = target instanceof HTMLElement && (target.matches('input, textarea, select') || target.isContentEditable);
     const meta = event.metaKey || event.ctrlKey;
     if (meta && event.key.toLowerCase() === 'z') {
@@ -968,8 +976,13 @@ export function CanvasBoard({
     ['connect', 'Connect (C)', ICONS.connect],
   ];
 
-  return <section className={`cb-root${inspectorOpen ? ' has-inspector' : ''}`} ref={rootRef} tabIndex={-1} aria-label="Orbit Canvas visual workspace">
-    <header className="cb-toolbar">
+  return <section className={`cb-root${showInspector ? ' has-inspector' : ''}`} ref={rootRef} tabIndex={-1} aria-label="Orbit Canvas visual workspace">
+    <header className="cb-toolbar" onKeyDown={event => {
+      if (event.key !== 'Escape' || !menu) return;
+      event.preventDefault();
+      event.currentTarget.querySelector('[aria-expanded="true"]')?.focus();
+      setMenu('');
+    }}>
       <div className="cb-toolbar-group cb-board-switcher">
         <span className="cb-brand"><Icon name="frame" size={15} />Canvas</span>
         <label className="cb-board-select">
@@ -996,7 +1009,7 @@ export function CanvasBoard({
       </div>
       <div className="cb-toolbar-group cb-actions">
         <div className="cb-menu-wrap">
-          <button type="button" className="cb-action" onClick={event => showMenu('templates', event.currentTarget)} aria-expanded={menu === 'templates'} aria-haspopup="menu"><Icon name="template" /><span>Templates</span></button>
+          <button type="button" className="cb-action" aria-label="Templates" onClick={event => showMenu('templates', event.currentTarget)} aria-expanded={menu === 'templates'} aria-haspopup="menu"><Icon name="template" /><span>Templates</span></button>
           {menu === 'templates' && <div className="cb-menu" role="menu" aria-label="Canvas templates" style={menuPos}>
             <p className="cb-menu-title">New board from template</p>
             {BOARD_TEMPLATES.map(template => <button key={template.id} type="button" role="menuitem" onClick={() => createBoardFromTemplate(template.id)}>
@@ -1004,13 +1017,13 @@ export function CanvasBoard({
             </button>)}
           </div>}
         </div>
-        <button type="button" className="cb-action" onClick={tidy} title="Tidy layout (reduces overlap and crossings)"><Icon name="tidy" /><span>Tidy</span></button>
+        <button type="button" className="cb-action" aria-label="Tidy" onClick={tidy} title="Tidy layout (reduces overlap and crossings)"><Icon name="tidy" /><span>Tidy</span></button>
         <div className="cb-history-buttons" role="group" aria-label="Canvas history">
           <button type="button" className="cb-icon" onClick={undo} disabled={!historyInfo.canUndo} aria-label="Undo canvas change" title="Undo (Ctrl+Z)"><Icon name="undo" /></button>
           <button type="button" className="cb-icon" onClick={redo} disabled={!historyInfo.canRedo} aria-label="Redo canvas change" title="Redo (Ctrl+Shift+Z)"><Icon name="redo" /></button>
         </div>
         <div className="cb-menu-wrap">
-          <button type="button" className="cb-action" onClick={event => showMenu('export', event.currentTarget)} aria-expanded={menu === 'export'} aria-haspopup="menu"><Icon name="export" /><span>Export</span><Icon name="chevron" size={11} /></button>
+          <button type="button" className="cb-action" aria-label="Export" onClick={event => showMenu('export', event.currentTarget)} aria-expanded={menu === 'export'} aria-haspopup="menu"><Icon name="export" /><span>Export</span><Icon name="chevron" size={11} /></button>
           {menu === 'export' && <div className="cb-menu cb-export-menu" role="menu" aria-label="Export board" style={menuPos}>
             <button type="button" role="menuitem" onClick={exportPng}><strong>PNG image</strong><small>Raster image for slides and chat.</small></button>
             <button type="button" role="menuitem" onClick={exportSvg}><strong>SVG vector</strong><small>Sharp at every size. Always supported.</small></button>
@@ -1103,7 +1116,7 @@ export function CanvasBoard({
       </div>
     </div>
 
-    {inspectorOpen && <aside className="cb-inspector" aria-label="Card settings">
+    {showInspector && <aside className="cb-inspector" aria-label="Card settings">
       <header>
         <strong>{selectedEdge ? 'Connection' : selection.length > 1 ? selection.length + ' cards' : selectedNode ? KIND_LABEL[selectedNode.kind] : 'Canvas'}</strong>
         <button type="button" className="cb-icon" onClick={() => setInspectorOpen(false)} aria-label="Close card settings"><Icon name="close" size={14} /></button>

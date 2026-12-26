@@ -291,7 +291,9 @@
 }
 .turbo-computer-action-controls #turbo-computer-cancel:hover { background: #ffffff1c; }
 
-@container (max-width: 690px) {
+/* The chat history rail reappears at 731px and takes up to 236px.
+   Keep the agent picker and device badge clear of all five actions. */
+@container turbo (max-width: 1000px) {
   .turbo-top :is(#turbo-search, #turbo-screen, #turbo-tools, #turbo-computer) {
     min-width: 38px;
     min-height: 40px;

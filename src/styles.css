@@ -46,7 +46,7 @@ button, a { touch-action: manipulation; }
 .brand-period { color: var(--accent); }
 .toolbar {
   display: grid;
-  grid-template-columns: 116px minmax(0, 600px) minmax(96px, 116px);
+  grid-template-columns: minmax(max-content, 116px) minmax(0, 600px) minmax(96px, 116px);
   justify-content: space-between;
   align-items: center;
   gap: 16px;
@@ -212,7 +212,7 @@ dialog::backdrop { background: #07080bb5; backdrop-filter: blur(5px); }
 }
 @container (max-width: 960px) {
   :root { --rail: 198px; }
-  .toolbar { padding-inline: 14px; gap: 10px; grid-template-columns: 103px minmax(0, 1fr) auto; }
+  .toolbar { padding-inline: 14px; gap: 10px; grid-template-columns: max-content minmax(0, 1fr) auto; }
   .sidebar-scroll { padding-inline: 10px; }
   .sidebar-bottom { padding-inline: 10px; }
 }

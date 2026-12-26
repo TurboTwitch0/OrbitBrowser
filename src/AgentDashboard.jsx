@@ -308,11 +308,17 @@ export function AgentDashboard({
     firstLayout.current = false;
     const target = saved && !request && Number.isFinite(saved.offset)
       ? Array.from(panel.querySelectorAll('[data-turn]')).find(turn => turn.dataset.turn === saved.id) : null;
-    // A new source pane reflows every earlier answer. Keep the question visible
-    // during that transition, but stop following once the user starts scrolling.
+    // Preserve a saved position. For a fresh turn, leave room for the first
+    // lines of the answer even if the keyboard or a source pane shrinks the
+    // viewport. Stop following once the user starts scrolling.
     function align() {
-      const difference = (target || newest).getBoundingClientRect().top - panel.getBoundingClientRect().top +
-        (target ? saved.offset : -8);
+      const bounds = panel.getBoundingClientRect();
+      let difference = (target || newest).getBoundingClientRect().top - bounds.top + (target ? saved.offset : -8);
+      const result = !target && newest.querySelector('.orbit-results');
+      if (result) {
+        const space = Math.min(120, Math.max(0, bounds.height - 8));
+        difference = Math.max(difference, result.getBoundingClientRect().top - bounds.bottom + space);
+      }
       if (Math.abs(difference) > 1) panel.scrollTop += difference;
     }
     align();
