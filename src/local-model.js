@@ -33,12 +33,17 @@ export async function quota() {
 
 // The lock is released automatically if a tab closes during a download.
 // An interrupted tab can still reuse each complete file on the next attempt.
-export function withCacheLock(kind, task) {
+export async function withCacheLock(kind, task) {
   if (!globalThis.navigator?.locks?.request) return task();
-  return navigator.locks.request('orbit.model.' + kind, { ifAvailable: true }, lock => {
-    if (!lock) throw new TurboAIError('busy', 'Another Orbit window is changing this download. Try again when it finishes.');
-    return task();
+  // Firefox reports a rejected Web Locks callback as a page error even when
+  // the request is caught. Propagate the same error after releasing the lock.
+  const result = await navigator.locks.request('orbit.model.' + kind, { ifAvailable: true }, async lock => {
+    if (!lock) return { error: new TurboAIError('busy', 'Another Orbit window is changing this download. Try again when it finishes.') };
+    try { return { value: await task() }; }
+    catch (error) { return { error }; }
   });
+  if (Object.hasOwn(result, 'error')) throw result.error;
+  return result.value;
 }
 
 export function modelPresentation(state) {

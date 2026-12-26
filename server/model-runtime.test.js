@@ -4,7 +4,7 @@ import { detectDevice, graphicsLimits } from '../src/graphics.js';
 import { createTurboAI } from '../src/turbo-ai.js';
 import { createTurboLite } from '../src/turbo-lite.js';
 import { classifyDevice, recommendModel, storagePlan, LOCAL_MODELS, speedLabel, writeLocalSettings, readLocalSettings } from '../src/local-ai.js';
-import { createLocalModel, modelPresentation } from '../src/local-model.js';
+import { createLocalModel, modelPresentation, withCacheLock } from '../src/local-model.js';
 import { localPrompt, selectLocalHistory, wantsWorkspace } from '../src/local-prompt.js';
 import { currentInfo } from '../src/freshness.js';
 import { formatReply, formattedEnd, requestedFormat } from '../src/reply-format.js';
@@ -181,6 +181,33 @@ test('unavailable storage does not discard in-memory preferences or claim that t
   session.configure({ length: 'long' });
   assert.equal(session.snapshot().settings.length, 'long');
   assert.match(modelPresentation(session.snapshot()).details, /current visit/);
+});
+
+test('model errors reach the caller after the cache lock is released without rejecting the lock callback', async t => {
+  let available = true;
+  let held = false;
+  let rejectedCallbacks = 0;
+  globalValue(t, 'navigator', { locks: {
+    async request(name, options, callback) {
+      assert.equal(name, 'orbit.model.lite');
+      assert.equal(options.ifAvailable, true);
+      held = available;
+      try { return await callback(available ? { name } : null); }
+      catch (error) { rejectedCallbacks++; throw error; }
+      finally { held = false; }
+    },
+  } });
+  const denied = new DOMException('Storage full', 'QuotaExceededError');
+  await assert.rejects(withCacheLock('lite', async () => {
+    await Promise.resolve();
+    assert.ok(held);
+    throw denied;
+  }), error => error === denied);
+  assert.equal(held, false);
+  assert.equal(await withCacheLock('lite', () => false), false);
+  available = false;
+  await assert.rejects(withCacheLock('lite', () => assert.fail('busy lock cannot run the task')), { code: 'busy' });
+  assert.equal(rejectedCallbacks, 0);
 });
 
 test('shared model selection aborts unresolved loading without a stale worker or automatic download', async t => {
