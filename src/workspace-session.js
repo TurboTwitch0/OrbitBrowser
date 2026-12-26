@@ -42,7 +42,12 @@ export function offset(value) {
 export function restorePosition(panel, value, { observe = panel } = {}) {
   if (!panel || !offset(value)) return () => {};
   const events = new AbortController();
+  let timer;
   const apply = () => {
+    // A closed phone drawer has no layout. Start the restoration window
+    // on first reveal. Leaving this view disconnects the observer too.
+    if (!panel.clientHeight) return;
+    timer ??= setTimeout(stop, 750);
     if (Math.abs(panel.scrollTop - value) > 1) panel.scrollTop = offset(value);
   };
   const observer = new ResizeObserver(apply);
@@ -51,7 +56,6 @@ export function restorePosition(panel, value, { observe = panel } = {}) {
     events.abort();
     clearTimeout(timer);
   };
-  const timer = setTimeout(stop, 750);
   for (const name of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
     panel.addEventListener(name, stop, { signal: events.signal, passive: true });
   }

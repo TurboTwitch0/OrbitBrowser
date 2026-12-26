@@ -314,8 +314,11 @@ export function mountMobile({ app, actions }) {
     const height = viewport ? viewport.height : window.innerHeight;
     const inset = viewport ? Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop)) : 0;
     const keyboard = inset > 120 && innerWidth <= 900;
-    document.documentElement.style.setProperty('--orbit-vv-height', Math.round(height) + 'px');
-    document.documentElement.style.setProperty('--orbit-keyboard-inset', inset + 'px');
+    // Keep 100dvh when the visual viewport already fills the layout.
+    // Setting an inherited property here would restyle the entire page.
+    const style = document.documentElement.style;
+    if (Math.round(height) === window.innerHeight) style.removeProperty('--orbit-vv-height');
+    else style.setProperty('--orbit-vv-height', Math.round(height) + 'px');
     document.documentElement.classList.toggle('kb-open', keyboard);
   }
 

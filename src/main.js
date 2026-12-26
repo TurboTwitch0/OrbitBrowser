@@ -119,6 +119,9 @@ const entry = (spaceId, tabId) => ({ spaceId, tabId });
 
 const orbitWorkspace = mountOrbitApp(document.querySelector('#orbit-root'), {
   snapshot: workspaceSnapshot,
+  // Headers and simple commands need only the active space identity. The
+  // full snapshot also extracts built-in readings and scans saved tabs.
+  activeSpace: () => SPACES.find(space => space.id === current().spaceId),
   capture() {
     return { ...current(), canvas, drawer: mobileSidebar, filter: tabFilter, scroll: tracker.capture(),
       view: canvas ? objectFromStorage('orbit-canvas-view-v1') : undefined };
@@ -1433,7 +1436,10 @@ function toggleCanvas() {
 
 function syncDrawerControls() {
   app.querySelector('.shell').classList.toggle('drawer-open', mobileSidebar);
-  app.querySelector('.sidebar').classList.toggle('sidebar-open', mobileSidebar);
+  const sidebar = app.querySelector('.sidebar');
+  sidebar.classList.toggle('sidebar-open', mobileSidebar);
+  // During its exit animation a closing drawer is still painted.
+  sidebar.inert = drawerLayout && !mobileSidebar;
   app.querySelector('#workspace').inert = mobileSidebar;
   for (const control of app.querySelectorAll('[aria-controls="workspace-sidebar"]')) {
     if (drawerLayout) control.setAttribute('aria-expanded', String(mobileSidebar));
@@ -1465,8 +1471,9 @@ new ResizeObserver(([entry]) => {
     mobileSidebar = false;
     persistNavigation();
   }
+  const moveFocus = drawerLayout && app.querySelector('.sidebar').contains(document.activeElement);
   syncDrawerControls();
-  if (drawerLayout && app.querySelector('.sidebar').contains(document.activeElement)) {
+  if (moveFocus) {
     app.querySelector('#sidebar-toggle').focus({ preventScroll: true });
   }
 }).observe(app.closest('.orbit-split-primary'));

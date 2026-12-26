@@ -184,7 +184,7 @@ export function App({ workspace, bridge, split, legacy }) {
     return { ...context, webTabs, page: webTabs.find(tab => tab.active) };
   }
 
-  function openMany(values, spaceId = workspace.snapshot().spaceId) {
+  function openMany(values, spaceId = workspace.activeSpace().id) {
     const { state, skipped } = addSourceTabs(dockRef.current, values, spaceId);
     if (skipped) workspace.notify('Close a source tab to make room for more pages.', 'error');
     if (state === dockRef.current) return false;
@@ -498,7 +498,7 @@ export function App({ workspace, bridge, split, legacy }) {
       for (const done of readyWaiters.current.splice(0)) done();
     }}>
       <DashboardPanel controller={dashboardRef} active={dashboard} onOpenSource={openSource} openMany={openMany} preparePage={preparePage}
-        onWorkspace={showWorkspace} hasSession={hasSession} onReopen={reopen} snapshot={snapshot} onReady={dashboardReady}
+        onWorkspace={showWorkspace} hasSession={hasSession} onReopen={reopen} snapshot={snapshot} activeSpace={workspace.activeSpace} onReady={dashboardReady}
         onTab={openWorkspaceTab} onSelectSource={selectSource} saveNote={workspace.saveNote} notify={workspace.notify} />
     </DashboardBoundary>}
     {manager && createPortal(<manager.Panel dock={dock} currentDock={() => withViews(dockRef.current)}
@@ -511,7 +511,7 @@ export function App({ workspace, bridge, split, legacy }) {
         {(dock.visible || retained && dock.tabs.length > 0) && <RemoteView dock={dock} singlePane={singlePane} readerRequest={readerRequest} onSelect={selectSource} onManage={() => openManager()} restorePage={restorePage}
           passage={passage} onLocated={() => setPassage(null)}
           onAskPage={selection => {
-            const current = snapshot().page;
+            const current = sources().find(tab => tab.active);
             if (!current) return;
             showDashboard('auto');
             callDashboard('attachPage', current, selection);

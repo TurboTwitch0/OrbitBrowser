@@ -990,6 +990,29 @@ test('typos jump to a note or bookmark, and each Orbit Today keeps its own recen
   assert.match(await first.innerText(), /Little observations/);
 });
 
+test('opening Ask reflects the selected space without reading Canvas positions until a workspace question', async t => {
+  const { page, enter } = await launch(t, '/', {
+    init: () => {
+      const get = Storage.prototype.getItem;
+      window.positionReads = 0;
+      Storage.prototype.getItem = function (key) {
+        if (key === 'orbit-canvas-positions-v1') window.positionReads++;
+        return get.call(this, key);
+      };
+    },
+  });
+  await page.locator('.space-button[data-space="study"]').click();
+  const before = await page.evaluate(() => window.positionReads);
+  await page.locator('#open-turbo-ai').click();
+  await page.locator('#orbit-dashboard-query').waitFor();
+  assert.equal(await page.locator('.orbit-agent-brand small').innerText(), 'Study');
+  assert.equal(await page.evaluate(() => window.positionReads), before);
+  await enter('#orbit-dashboard-query', 'Summarize what I have open in Study');
+  await page.locator('.or-workspace').waitFor();
+  assert.match(await page.locator('.or-workspace').innerText(), /particles bump/);
+  assert.equal(await page.evaluate(() => window.positionReads), before + 1);
+});
+
 test('workspace prompts use current records, link tasks to real tabs and save a distinct answer tab', async t => {
   const { page, enter, calls, button } = await launch(t);
   await enter('#hero-search-input', 'Summarize what I have open in Study');
@@ -4416,6 +4439,23 @@ test('standalone chat follows the answer after expanding and then shrinking the 
   await page.setViewportSize({width: 375, height: 360});
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   assert.equal(await pane.evaluate(element => element.scrollTop), 0);
+});
+
+test('the closed phone drawer skips layout and restores a late first open without losing its scroll', async t => {
+  const { page } = await launch(t, '/', {
+    viewport: { width: 375, height: 530 }, isMobile: true, hasTouch: true,
+    init: () => localStorage.setItem('orbit.workspace-positions.v1', JSON.stringify({ 'home/today': { '.sidebar-scroll': 72 } })),
+  });
+  const drawer = page.locator('#workspace-sidebar');
+  await drawer.waitFor({ state: 'attached' });
+  assert.ok(await drawer.evaluate(el => el.inert && el.getClientRects().length === 0));
+  await page.waitForTimeout(850); // Longer than the usual 750 ms scroll restoration window.
+  await page.locator('#sidebar-toggle').click();
+  await page.waitForFunction(() => document.querySelector('.sidebar-scroll').scrollTop === 72);
+  assert.equal(await drawer.evaluate(el => el.inert), false);
+  await page.keyboard.press('Escape');
+  await drawer.waitFor({ state: 'hidden' });
+  assert.ok(await drawer.evaluate(el => el.inert));
 });
 
 test('rotating with Spaces open restores the workspace and keeps both drawer controls accessible', async t => {

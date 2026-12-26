@@ -12,7 +12,7 @@ import { explainMistake } from './mistake-explainer.js';
 import { reviewSession } from './review-session.js';
 import { noteSearchAnswer } from './note-search.js';
 import { noteAiAnswer } from './note-ai.js';
-import { boardAiAnswer } from './board-ai.js';
+import { boardAiAnswer, boardAiRequest } from './board-ai.js';
 import { studyReportAnswer } from './study-report.js';
 import { helpAnswer } from './help.js';
 import { highlightQuiz, highlightRecallAnswer } from './highlight-recall.js';
@@ -133,7 +133,7 @@ const FinishedTurn = React.memo(function FinishedTurn({ turn, browse, actions })
 });
 
 export function AgentDashboard({
-  active, controller, snapshot, onOpenSource, openMany, onTab, onSelectSource, saveNote, notify,
+  active, controller, snapshot, activeSpace, onOpenSource, openMany, onTab, onSelectSource, saveNote, notify,
   onWorkspace, onReopen, hasSession, preparePage, onReady,
 }) {
   const [storage] = useState(() => chatStorage(DASHBOARD_STORAGE, normalizeDashboard));
@@ -149,7 +149,6 @@ export function AgentDashboard({
   const [request, setRequest] = useState(null);
   const [partial, setPartial] = useState(null);
   const [notice, setNotice] = useState('');
-  const [spaceLabel, setSpaceLabel] = useState('');
   const [pageScope, setPageScope] = useState(null);
   const savedDraft = useRef(null);
   const form = useRef(null);
@@ -253,11 +252,9 @@ export function AgentDashboard({
       setNeedsModel(false);
       return;
     }
-    const context = snapshot();
     // Prepare the question engine only when the user opens the dashboard.
     // A later submit can retry if the connection drops during this preload.
     void import('./workflows.js').catch(() => {});
-    setSpaceLabel(context.spaces.find(space => space.id === context.spaceId)?.label || '');
     void localModel.refresh();
   }, [active]);
   useEffect(() => () => pending.current?.abort(), []);
@@ -437,7 +434,7 @@ export function AgentDashboard({
     const privateAnswer = memoryCommandAnswer(question) ?? recallAnswer(question);
     if (privateAnswer) {
       pending.current?.abort();
-      finishLocalTurn({ question, workflow, spaceId: snapshot().spaceId, result: privateAnswer, fromComposer });
+      finishLocalTurn({ question, workflow, spaceId: activeSpace().id, result: privateAnswer, fromComposer });
       if (privateAnswer.label === 'Memory') window.dispatchEvent(new Event('orbit-memory-change'));
       return;
     }
@@ -448,22 +445,22 @@ export function AgentDashboard({
       ? studyCoachAnswer(question) ?? learningCommand(question, { previousSources: prior?.result?.sources || [] }) : null;
     if (learningAnswer) {
       pending.current?.abort();
-      finishLocalTurn({ question, workflow: 'study', spaceId: snapshot().spaceId, result: learningAnswer, fromComposer });
+      finishLocalTurn({ question, workflow: 'study', spaceId: activeSpace().id, result: learningAnswer, fromComposer });
       return;
     }
     if (/^teach me\b/i.test(question)) requested = 'teach';
     // Local answers from saved data: Canvas boards, chat recall and study
     // coaching. With search by meaning on, note topic questions use the
     // workspace ranker.
-    const boardContext = direct === null && !scope && !pageScope ? snapshot() : null;
-    const boardAnswer = boardContext ? boardAiAnswer(question, {
-      spaces: Array.isArray(boardContext.spaces) ? boardContext.spaces : [], previousTurn: prior,
+    const localRequest = direct === null && !scope && !pageScope;
+    const board = localRequest && boardAiRequest(question);
+    const boardAnswer = board ? boardAiAnswer(question, {
+      spaces: board.mode === 'tabs' ? snapshot().spaces : [], previousTurn: prior,
     }) : null;
-    const localAssistant = direct === null && !scope && !pageScope ? boardAnswer ?? helpAnswer(question) ?? noteAiAnswer(question) ?? highlightRecallAnswer(question) ?? noteQuiz(question) ?? highlightQuiz(question) ?? reviewSession(question) ?? explainMistake(question) ?? noteSearchAnswer(question, { semantic: meaning.enabled }) ?? studyReportAnswer(question) : null;
+    const localAssistant = localRequest ? boardAnswer ?? helpAnswer(question) ?? noteAiAnswer(question) ?? highlightRecallAnswer(question) ?? noteQuiz(question) ?? highlightQuiz(question) ?? reviewSession(question) ?? explainMistake(question) ?? noteSearchAnswer(question, { semantic: meaning.enabled }) ?? studyReportAnswer(question) : null;
     if (localAssistant) {
       pending.current?.abort();
-      const recallContext = boardContext || snapshot();
-      finishLocalTurn({ question, workflow: 'auto', spaceId: recallContext.spaceId, result: localAssistant, fromComposer });
+      finishLocalTurn({ question, workflow: 'auto', spaceId: activeSpace().id, result: localAssistant, fromComposer });
       if (localAssistant.boardId) {
         onWorkspace?.();
         setTimeout(() => window.dispatchEvent(new CustomEvent('orbit-open-board', { detail: { id: localAssistant.boardId } })), 40);
@@ -487,8 +484,7 @@ export function AgentDashboard({
               (destination === 'canvas' ? ' Open Canvas to arrange the cards.' : ' Open Notes to read or edit it.') }
         : { kind: 'unavailable', label: place, agent: 'tabs', heading: 'Nothing to save yet', private: true, sources: [],
             text: 'Ask for a plan or answer first, then say “Save that plan to Canvas” or “Save that to Notes”.' };
-      const saveContext = snapshot();
-      finishLocalTurn({ question, workflow: 'tabs', spaceId: priorTurn?.spaceId || saveContext.spaceId, result: confirmation, fromComposer });
+      finishLocalTurn({ question, workflow: 'tabs', spaceId: priorTurn?.spaceId || activeSpace().id, result: confirmation, fromComposer });
       if (saved && destination === 'canvas') onWorkspace?.();
       return;
     }
@@ -676,7 +672,7 @@ export function AgentDashboard({
   return <section className="orbit-agent-shell" id="orbit-dashboard" hidden={!active} aria-label="Orbit AI Dashboard">
     <header className="orbit-agent-header">
       <div className="orbit-agent-brand"><span aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon('orbit', 19) }} />
-        <strong>Orbit</strong><small>{spaceLabel}</small></div>
+        <strong>Orbit</strong><small>{activeSpace().label}</small></div>
       <div className="orbit-agent-navigation">
         {selectedAgent && <span className="orbit-agent-mode" data-agent={selectedAgent.id}>{selectedAgent.tools?.[0] || selectedAgent.detail}</span>}
         <MeaningControl state={meaning} browse={browse} active={active} />

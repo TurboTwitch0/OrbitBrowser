@@ -140,18 +140,24 @@ button:not(:disabled):active { scale: .97; }
 @media (max-width: 730px) {
   .topbar { backdrop-filter: none; }
   .hero::after { background-position: 62% center; }
+  /* Leave the closed drawer out of layout. A discrete display transition
+     keeps the drawer mounted during its exit on supporting browsers. */
   .sidebar {
-    display: flex;
-    visibility: hidden;
+    display: none;
     opacity: 0;
     transform: translate3d(-105%, 0, 0);
-    transition: transform 350ms var(--orbit-spring), opacity 250ms ease-out, visibility 0s linear 350ms;
+    transition: transform 350ms var(--orbit-spring), opacity 250ms ease-out, display 350ms allow-discrete;
   }
   .sidebar.sidebar-open, .shell.drawer-open .sidebar {
-    visibility: visible;
+    display: flex;
     opacity: 1;
     transform: translate3d(0, 0, 0);
-    transition-delay: 0s;
+  }
+  @starting-style {
+    .sidebar.sidebar-open, .shell.drawer-open .sidebar {
+      opacity: 0;
+      transform: translate3d(-105%, 0, 0);
+    }
   }
   .shell.drawer-open .mobile-scrim { animation: orbit-fade-in 230ms ease-out both; }
 }

@@ -1,4 +1,6 @@
-// Compare the local production build with an optional second Orbit dist directory.
+// Compare the local production build with other Orbit dist directories.
+// ORBIT_TRIALS=16 node scripts/measure-home.mjs path/to/baseline [path/to/other]
+// Choose --drawer or --search to measure either as the first interaction.
 // No performance threshold is enforced. Use the same machine and browser for both.
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -6,9 +8,21 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
 
-const trials = 8;
-const builds = [{ name: 'current', dir: fileURLToPath(new URL('../dist/', import.meta.url)), rows: [] }];
-if (process.argv[2]) builds.unshift({ name: 'baseline', dir: resolve(process.argv[2]), rows: [] });
+const trials = Number(process.env.ORBIT_TRIALS ?? 8);
+if (!Number.isInteger(trials) || trials < 1 || trials > 100) throw new Error('Choose 1 to 100 trials.');
+const interaction = process.argv.includes('--drawer') ? 'drawer' : process.argv.includes('--search') ? 'search' : 'dashboard';
+const motion = process.argv.includes('--motion') ? 'no-preference' : 'reduce';
+const builds = process.argv.slice(2).filter(arg => !arg.startsWith('--')).map((dir, index) => ({
+  name: index ? 'comparison' + index : 'baseline', dir: resolve(dir), rows: [],
+}));
+builds.push({ name: 'current', dir: fileURLToPath(new URL('../dist/', import.meta.url)), rows: [] });
+
+// Alternate two builds. For three or more, give each a turn at every position.
+function order(trial) {
+  const offset = trial % builds.length;
+  const group = [...builds.slice(offset), ...builds.slice(0, offset)];
+  return builds.length > 2 && Math.floor(trial / builds.length) % 2 ? group.reverse() : group;
+}
 
 function median(values) {
   const ordered = [...values].sort((a, b) => a - b);
@@ -19,7 +33,7 @@ function median(values) {
 async function coldStart(browser, origin) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
-    serviceWorkers: 'block', reducedMotion: 'reduce',
+    serviceWorkers: 'block', reducedMotion: motion,
   });
   try {
     const page = await context.newPage();
@@ -33,23 +47,43 @@ async function coldStart(browser, origin) {
     await page.goto(origin, { waitUntil: 'commit' });
     await page.waitForFunction(() => Boolean(document.querySelector('#hero-search-input') &&
       performance.getEntriesByName('first-contentful-paint').length));
-    return await page.evaluate(async () => {
+    return await page.evaluate(async target => {
       const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
       await frame();
       const paint = performance.getEntriesByName('first-contentful-paint')[0].startTime;
       // An immediate click avoids giving one build extra time to preload on hover.
       const start = performance.now();
-      document.querySelector('#open-turbo-ai').click();
+      let available;
+      if (target === 'drawer') {
+        document.querySelector('#sidebar-toggle').click();
+        available = () => {
+          const drawer = document.querySelector('#workspace-sidebar');
+          return drawer?.getClientRects().length && getComputedStyle(drawer).visibility === 'visible' &&
+            drawer.getBoundingClientRect().left >= -1 && Number(getComputedStyle(drawer).opacity) >= .99;
+        };
+      } else if (target === 'search') {
+        const search = document.querySelector('#hero-search-input');
+        search.focus();
+        search.value = '2 + 2';
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+        available = () => document.querySelector('#hero-search-input-suggestions [data-instant]')?.getClientRects().length;
+      } else {
+        document.querySelector('#open-turbo-ai').click();
+        available = () => document.querySelector('#orbit-dashboard-query')?.getClientRects().length;
+      }
       do {
-        if (performance.now() - start > 15000) throw new Error('Dashboard input did not appear.');
+        if (performance.now() - start > 15000) throw new Error('Timed out waiting for ' + target);
         await frame();
-      } while (!document.querySelector('#orbit-dashboard-query')?.getClientRects().length);
+      } while (!available());
       await frame();
       const ready = performance.now();
+      if (target !== 'dashboard') {
+        return { firstPaintMs: Math.round(paint), interactionMs: Math.round(ready - start), navigationToResultMs: Math.round(ready) };
+      }
       return {
         firstPaintMs: Math.round(paint), clickToInputMs: Math.round(ready - start), navigationToInputMs: Math.round(ready),
       };
-    });
+    }, interaction);
   } finally {
     await context.close();
   }
@@ -106,8 +140,9 @@ try {
   }
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined });
   console.log('Chromium', browser.version(), '· 390 × 844 · 4× CPU slowdown · 80 ms latency · 10 Mbit/s download');
+  console.log('First interaction', interaction, '· reduced motion', motion);
   for (let trial = 0; trial < trials; trial++) {
-    for (const build of trial % 2 ? [...builds].reverse() : builds) {
+    for (const build of order(trial)) {
       const result = await coldStart(browser, build.origin);
       build.rows.push(result);
       console.log(build.name, trial + 1, result);
@@ -115,6 +150,10 @@ try {
   }
   for (const build of builds) {
     const times = Object.fromEntries(Object.keys(build.rows[0]).map(k => [k, median(build.rows.map(row => row[k]))]));
+    if (interaction !== 'dashboard') {
+      console.log(build.name, 'medians', times);
+      continue;
+    }
     const search = await readingSearch(browser, build.origin);
     console.log(build.name, 'medians', times, '· unthrottled search', search);
   }
