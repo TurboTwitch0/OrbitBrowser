@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   BOARD_TEMPLATES, GRID, NODE_COLORS, activateBoard, addNode, applyTemplate, boardFileName,
   boardToMarkdown, boardToSvg, connectNodes, createTask, duplicateSelection, edgeCrossings,
-  emptyBoard, frameChildren, groupNodes, historyFor, intelligentLayout, loadBoardState, loadView,
+  emptyBoard, fitBoardView, frameChildren, groupNodes, historyFor, intelligentLayout, loadBoardState, loadView,
   moveNodes, nodeBounds, overlapScore, redoBoard, recordHistory, removeEdges, removeNodes,
   saveBoardState, saveView, taskCounts, undoBoard, ungroupNodes, updateEdge, updateNode, upsertBoard,
 } from './board-system.js';
@@ -156,6 +156,7 @@ export function CanvasBoard({
 
   const rootRef = useRef(null);
   const viewportRef = useRef(null);
+  const inspectorRef = useRef(null);
   const worldRef = useRef(null);
   const nodeEls = useRef(new Map());
   const gesture = useRef(null);
@@ -271,21 +272,13 @@ export function CanvasBoard({
   const fitView = useCallback((animate = false, readable = false) => {
     const viewport = viewportRef.current;
     if (!viewport) return;
-    if (!boardRef.current.nodes.length) {
-      setView({ x: viewport.clientWidth / 2, y: viewport.clientHeight / 2, zoom: 1 });
-      return;
-    }
-    const bounds = boardBounds(readable && viewport.clientHeight < 300 ? 12 : 80);
-    let zoom = clamp(Math.min((viewport.clientWidth - 48) / Math.max(1, bounds.width), (viewport.clientHeight - 48) / Math.max(1, bounds.height)), MIN_ZOOM, 1.4);
-    // A full fit on a phone makes card text unreadable. Start readable and
-    // let the user pan; the Fit button still shows the whole board.
-    if (readable && viewport.clientWidth < 640) zoom = Math.max(zoom, 0.72);
-    const narrow = viewport.clientWidth < 640;
-    setView({
-      zoom,
-      x: readable && narrow ? 8 - bounds.left * zoom : viewport.clientWidth / 2 - (bounds.left + bounds.width / 2) * zoom,
-      y: readable && narrow ? 8 - bounds.top * zoom : viewport.clientHeight / 2 - (bounds.top + bounds.height / 2) * zoom,
-    });
+    // Read the mounted panel here, including in callbacks scheduled before
+    // React committed a board switch or a resize.
+    setView(fitBoardView(boardRef.current.nodes, {
+      width: viewport.clientWidth, height: viewport.clientHeight, readable,
+      inspectorWidth: inspectorRef.current?.offsetWidth || 0,
+      sidePanel: window.matchMedia('(min-width: 641px)').matches,
+    }));
     if (!animate) setZoomNotice('Fit to view');
   }, []);
 
@@ -328,24 +321,30 @@ export function CanvasBoard({
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
-    let prior = { width: viewport.clientWidth, height: viewport.clientHeight };
+    let priorWidth = viewport.clientWidth;
+    let priorHeight = viewport.clientHeight;
+    let frame;
     const update = () => {
       const width = viewport.clientWidth;
       const height = viewport.clientHeight;
+      if (!width || !height) return;
       setSize({ width, height });
-      // Rotation or a large window change can leave the board off screen.
-      if (prior.width && Math.abs(width - prior.width) > 80 && boardRef.current.nodes.length) {
-        requestAnimationFrame(() => fitView(false, true));
+      if (width === priorWidth && height === priorHeight) return;
+      // Fit once per frame, even during gradual window resizing. A software
+      // keyboard changing only the phone's height should not reset a pan.
+      const refit = width !== priorWidth || width > 640;
+      priorWidth = width;
+      priorHeight = height;
+      if (refit && boardRef.current.nodes.length) {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => fitView(false, true));
       }
-      prior = { width, height };
     };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(viewport);
-    return () => observer.disconnect();
-    // fitView is stable; the board stays mounted across resizes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+  }, [fitView]);
 
   useEffect(() => {
     const saved = loadView(boot.board.id);
@@ -1116,7 +1115,7 @@ export function CanvasBoard({
       </div>
     </div>
 
-    {showInspector && <aside className="cb-inspector" aria-label="Card settings">
+    {showInspector && <aside ref={inspectorRef} className="cb-inspector" aria-label="Card settings">
       <header>
         <strong>{selectedEdge ? 'Connection' : selection.length > 1 ? selection.length + ' cards' : selectedNode ? KIND_LABEL[selectedNode.kind] : 'Canvas'}</strong>
         <button type="button" className="cb-icon" onClick={() => setInspectorOpen(false)} aria-label="Close card settings"><Icon name="close" size={14} /></button>

@@ -4,11 +4,45 @@ import {
   BOARD_STORE, BOARD_HISTORY_STORE, BOARD_TEMPLATES, GRID, addNode, applyTemplate,
   boardFileName, boardFromNotes, boardFromSources, boardFromTabs, boardToMarkdown, boardToSvg,
   connectNodes, createNode, createTask, declutter, duplicateSelection, edgeCrossings, emptyBoard,
-  flowLayout, groupNodes, historyFor, intelligentLayout, loadBoardState, mindMapLayout, moveNodes,
+  fitBoardView, flowLayout, groupNodes, historyFor, intelligentLayout, loadBoardState, mindMapLayout, moveNodes,
   nodeBounds, normalizeBoard, overlapScore, recordHistory, redoBoard, removeNodes, saveBoardState,
   undoBoard, updateNode, upsertBoard,
 } from '../src/board-system.js';
 import { boardAiAnswer, boardAiRequest } from '../src/board-ai.js';
+
+test('Fit uses the visible area to the left of the inspector and centers empty boards', () => {
+  const nodes = [
+    { x: -200, y: -80, w: 200, h: 150 },
+    { x: 800, y: 120, w: 200, h: 160 },
+  ];
+  const area = { width: 1024, height: 640, inspectorWidth: 300 };
+  const view = fitBoardView(nodes, area);
+  const left = view.x - 200 * view.zoom;
+  const right = view.x + 1000 * view.zoom;
+  assert.ok(left >= 24 && right <= 724 - 24);
+  assert.ok(Math.abs((left + right) / 2 - 362) < 0.001);
+  assert.equal(view.y + 100 * view.zoom, 320);
+  const full = fitBoardView(nodes, { ...area, inspectorWidth: 0 });
+  assert.ok(full.zoom > view.zoom);
+  assert.equal(full.x + 400 * full.zoom, 512);
+  assert.deepEqual(fitBoardView([], area), { x: 362, y: 320, zoom: 1 });
+});
+
+test('phone fit ignores a bottom sheet and keeps the first cards readable until explicit Fit', () => {
+  const nodes = [{ x: 10, y: 20, w: 1200, h: 500 }];
+  for (const width of [320, 568, 640]) {
+    const viewport = { width, height: 240, inspectorWidth: width, readable: true };
+    const start = fitBoardView(nodes, viewport);
+    assert.equal(start.zoom, 0.72);
+    assert.deepEqual(start, fitBoardView(nodes, { ...viewport, inspectorWidth: 0 }));
+    const fit = fitBoardView(nodes, { ...viewport, readable: false });
+    assert.ok(fit.zoom < start.zoom);
+    assert.ok(fit.x + 1210 * fit.zoom <= width);
+  }
+  // A desktop sidebar can leave a narrow board even in a wide window.
+  const split = fitBoardView(nodes, { width: 600, height: 600, sidePanel: true, inspectorWidth: 300, readable: true });
+  assert.equal(split.x + 610 * split.zoom, 150);
+});
 
 function memoryStorage(seed = {}) {
   const map = new Map(Object.entries(seed));

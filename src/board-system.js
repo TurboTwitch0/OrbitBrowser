@@ -337,6 +337,31 @@ export function nodeBounds(nodes, { includeFrames = true } = {}) {
   return { left, top, right, bottom, width: right - left, height: bottom - top };
 }
 
+// The inspector overlays the viewport. Only a side panel reduces the
+// horizontal area. A phone's bottom sheet must not shift the board left.
+export function fitBoardView(nodes, {
+  width, height, inspectorWidth = 0, sidePanel = width > 640, readable = false,
+}) {
+  const available = Math.max(1, width - (sidePanel ? Math.max(0, inspectorWidth) : 0));
+  const center = { x: available / 2, y: height / 2 };
+  if (!nodes?.length) return { ...center, zoom: 1 };
+
+  const bounds = nodeBounds(nodes);
+  const padding = readable && height < 300 ? 12 : 80;
+  const fit = Math.min(
+    (available - 48) / (bounds.width + padding * 2),
+    (height - 48) / (bounds.height + padding * 2),
+  );
+  // Start a small screen at the first cards. Explicit Fit still shows the board.
+  const startAtCorner = readable && width <= 640 && !(sidePanel && inspectorWidth);
+  const zoom = clamp(fit, startAtCorner ? 0.72 : 0.12, 1.4);
+  return {
+    zoom,
+    x: startAtCorner ? 8 - (bounds.left - padding) * zoom : center.x - (bounds.left + bounds.width / 2) * zoom,
+    y: startAtCorner ? 8 - (bounds.top - padding) * zoom : center.y - (bounds.top + bounds.height / 2) * zoom,
+  };
+}
+
 export function nodeCenter(node) {
   return { x: node.x + node.w / 2, y: node.y + node.h / 2 };
 }
