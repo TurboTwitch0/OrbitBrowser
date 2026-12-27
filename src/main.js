@@ -32,6 +32,7 @@ import { ACCENTS, AMBIENT_MOODS, CONTRASTS, applyAccent, applyContrast, normaliz
 import { deviceCacheSummary, deviceData, deviceSummary } from './device-data.js';
 import { mountMobile } from './mobile.js';
 import { setPrivacyNotifier, applyPrivacyIndicator } from './privacy.js';
+import { downloadText, downloadWorkspaceBackup } from './backup-download.js';
 import './design-system.css';
 import './mobile.css';
 import './privacy.css';
@@ -637,6 +638,18 @@ function dialogs() {
       </section>
       <section class="settings-group" aria-labelledby="settings-group-data">
         <h3 id="settings-group-data">Data and backup</h3>
+        <div class="settings-backup">
+          <span>Full workspace backup</span>
+          <p class="dialog-copy">Saved on this device only. Orbit does not sync your work to a cloud account.</p>
+          <p class="dialog-copy" id="full-backup-info">Includes saved chats, notes, boards and settings. Private activity, session drafts and downloaded models are excluded. Keep this unencrypted file safe.</p>
+          <div>
+            <button type="button" class="utility-button" id="export-workspace" aria-describedby="full-backup-info">Download full backup</button>
+            <button type="button" class="utility-button" id="restore-workspace" aria-describedby="restore-workspace-info">Restore full backup</button>
+          </div>
+          <input type="file" accept=".json,application/json" id="restore-workspace-file" hidden aria-label="Choose a full workspace backup">
+          <p class="dialog-copy" id="restore-workspace-info">Choose a file to review in Privacy Center. Nothing changes until you confirm.</p>
+          <p id="workspace-backup-status" class="dialog-copy" role="status"></p>
+        </div>
         <div class="settings-backup"><span>Notes backup</span><div><button type="button" class="utility-button" id="export-notes">Export notes</button><button type="button" class="utility-button" id="import-notes">Import notes</button></div><input id="import-notes-file" type="file" accept=".json,application/json" hidden aria-label="Import notes file"><p id="notes-backup-status" class="dialog-copy" role="status"></p></div>
         <div class="settings-backup"><span>Study progress</span><div><button type="button" class="utility-button" id="clear-study-progress">Reset study progress</button></div><p id="study-progress-status" class="dialog-copy" role="status"></p></div>
         <div class="settings-backup"><span>Browsing sessions</span><div><button type="button" class="utility-button" id="open-tab-manager">Manage source tabs</button></div><p class="dialog-copy">Group pages, reopen recently closed tabs or save a set of sources.</p></div>
@@ -985,8 +998,7 @@ function syncSettingsForm() {
     const field = form.querySelector('#settings-' + key);
     if (field) field.value = settings[key];
   }
-  const notesStatus = form.querySelector('#notes-backup-status');
-  if (notesStatus) notesStatus.textContent = '';
+  for (const status of form.querySelectorAll('#notes-backup-status, #workspace-backup-status')) status.textContent = '';
   disarmReset(form);
   const panel = form.querySelector('#device-data');
   if (!panel) return;
@@ -995,22 +1007,26 @@ function syncSettingsForm() {
   panel.open = open;
 }
 
-function openPrivacyCenter() {
+function openPrivacyCenter(backupFile) {
   ensureDialogs();
   const dialog = app.querySelector('#privacy-dialog');
   if (!dialog) return;
   closeDialog(app.querySelector('#settings-dialog'));
+  if (app.querySelector('#settings-dialog[open]')) return;
+  dialog.showModal();
+  const ready = () => {
+    if (backupFile) void privacyCenter.reviewBackup(backupFile);
+    else dialog.querySelector('[data-privacy-close]')?.focus({ preventScroll: true });
+  };
   if (privacyCenter) {
-    dialog.showModal();
-    privacyCenter.refresh?.();
-    dialog.querySelector('[data-privacy-close]')?.focus({ preventScroll: true });
+    privacyCenter.refresh();
+    ready();
     return;
   }
-  dialog.showModal();
   import('./privacy-center.js').then(({ mountPrivacyCenter }) => {
     if (!dialog.isConnected || !dialog.open || privacyCenter) return;
     privacyCenter = mountPrivacyCenter(dialog.querySelector('#privacy-center'), { notify: showToast });
-    dialog.querySelector('[data-privacy-close]')?.focus({ preventScroll: true });
+    ready();
   }).catch(() => {
     dialog.querySelector('#privacy-center').innerHTML = '<p class="dialog-copy" role="alert">The Privacy Center could not open. Reload Orbit and try again.</p>';
   });
@@ -1261,16 +1277,8 @@ function exportNotesFile() {
   const status = app.querySelector('#notes-backup-status');
   try {
     const backup = notesForBackup(notes);
-    const blob = new Blob([exportNotesJson(backup)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'orbit-notes.json';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    if (status) status.textContent = 'Exported ' + backup.length + (backup.length === 1 ? ' note.' : ' notes.');
+    downloadText('orbit-notes.json', exportNotesJson(backup));
+    if (status) status.textContent = 'Download requested for ' + backup.length + (backup.length === 1 ? ' note.' : ' notes.') + ' Nothing was uploaded.';
   } catch {
     if (status) status.textContent = 'Could not export notes in this browser.';
   }
@@ -1545,6 +1553,10 @@ app.addEventListener('click', async event => {
     closeDialog(app.querySelector('#settings-dialog'));
     orbitWorkspace.manageTabs();
   }
+  else if (control.id === 'export-workspace') {
+    app.querySelector('#workspace-backup-status').textContent = downloadWorkspaceBackup();
+  }
+  else if (control.id === 'restore-workspace') app.querySelector('#restore-workspace-file')?.click();
   else if (control.id === 'export-notes') exportNotesFile();
   else if (control.id === 'import-notes') app.querySelector('#import-notes-file')?.click();
   else if (control.id === 'clear-study-progress') resetStudyProgress();
@@ -1569,6 +1581,11 @@ app.addEventListener('cancel', event => {
 
 app.addEventListener('change', event => {
   if (event.target.id === 'note-template') applyNoteTemplate(event.target.value);
+  else if (event.target.id === 'restore-workspace-file') {
+    const selected = event.target.files?.[0];
+    event.target.value = '';
+    if (selected) openPrivacyCenter(selected);
+  }
   else if (event.target.id === 'import-notes-file') {
     const file = event.target.files?.[0];
     event.target.value = '';

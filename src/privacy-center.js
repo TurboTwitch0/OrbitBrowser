@@ -1,10 +1,11 @@
 import {
   DATA_GROUPS, escapePrivacy as escape, setFeature, isPrivateSession,
-  setPrivateSession, endPrivateSession, needsPrivacyReload, privacyFeatures, storageReport, quotaStatus, createBackup,
+  setPrivateSession, endPrivateSession, needsPrivacyReload, privacyFeatures, storageReport, quotaStatus,
   validateBackup, restoreBackup, undoLastRestore, restoreStatus, clearStorage,
   MAX_WORKSPACE_BYTES, workspaceNeedsReload,
   trashEntries, restoreClear, deleteTrashEntry, clearCaches,
 } from './privacy.js';
+import { downloadWorkspaceBackup } from './backup-download.js';
 import './privacy.css';
 
 const NOTICE_KEY = 'orbit.privacy.notice';
@@ -75,8 +76,8 @@ export function mountPrivacyCenter(root, { notify } = {}) {
       '<div class="pc-meter" id="pc-quota-meter" role="status"><span>Checking browser storage…</span></div>' +
       '<div class="pc-meter-bar" aria-hidden="true"><i id="pc-quota-fill"></i></div></section>' +
 
-      '<section class="pc-section" aria-labelledby="pc-backup-title"><div class="pc-section-head"><h3 id="pc-backup-title">Complete workspace backup</h3></div>' +
-      '<p>The backup includes saved chats, notes, memory, settings, tabs, research, boards, highlights and study progress. Cached models, private activity and session drafts are excluded. This file is unencrypted. Keep it safe.</p>' +
+      '<section class="pc-section" aria-labelledby="pc-backup-title"><div class="pc-section-head"><h3 id="pc-backup-title">Device backup</h3><span class="pc-pill">Not cloud sync</span></div>' +
+      '<p>Saved on this device only. Orbit does not sync your work to a cloud account. The backup includes saved chats, notes, memory, settings, tabs, research, boards, highlights and study progress. Cached models, private activity and session drafts are excluded. This file is unencrypted. Keep it safe.</p>' +
       '<div class="pc-actions">' + button('Download backup', 'data-backup', 'pc-primary') +
       '<label class="pc-file">' + button('Choose backup file', 'data-pick-backup', 'pc-quiet') +
       '<input type="file" accept="application/json,.json" data-backup-file hidden></label></div>' +
@@ -154,6 +155,7 @@ export function mountPrivacyCenter(root, { notify } = {}) {
     if (target.dataset.privateToggle !== undefined) {
       if (isPrivateSession()) return endPrivateSession();
       if (!setPrivateSession(true)) return refresh('This browser could not start a private session. Private session is still off.');
+      selection++;
       pending = null;
       refresh('Private session is on. Ending it reloads Orbit and discards unsaved activity in this tab.');
       root.querySelector('[data-private-toggle]')?.focus();
@@ -180,23 +182,7 @@ export function mountPrivacyCenter(root, { notify } = {}) {
       refresh(result.ok ? 'Cached files were cleared.' : result.error);
       return;
     }
-    if (target.dataset.backup !== undefined) {
-      const backup = createBackup();
-      if (!backup.count) return refresh('No workspace records are saved in this browser yet.');
-      const check = validateBackup(backup.json);
-      const blob = new Blob([backup.json], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'orbit-workspace-' + new Date().toISOString().slice(0, 10) + '.json';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      refresh(check.ok ? 'Requested download of ' + backup.count + ' records (' + backup.text + ').' :
-        'Downloaded a recovery copy. Automatic restore is unavailable for this file. ' + check.error);
-      return;
-    }
+    if (target.dataset.backup !== undefined) return refresh(downloadWorkspaceBackup());
     if (target.dataset.pickBackup !== undefined) {
       root.querySelector('[data-backup-file]')?.click();
       return;
@@ -247,24 +233,32 @@ export function mountPrivacyCenter(root, { notify } = {}) {
       return;
     }
     const file = event.target.closest('[data-backup-file]');
-    if (file?.files?.[0]) {
-      const selected = file.files[0];
-      const token = ++selection;
-      file.value = '';
-      pending = null;
-      refresh('Checking the selected file…');
-      if (selected.size > MAX_WORKSPACE_BYTES) { refresh('Keep the backup file under 32 MiB.'); return; }
-      let text;
-      try { text = await selected.text(); } catch { if (token === selection) refresh('That file could not be read.'); return; }
-      if (selection !== token || !root.isConnected) return;
-      const checked = validateBackup(text);
-      if (!checked.ok) { pending = null; refresh(checked.error); return; }
-      pending = checked;
-      refresh('Backup checked. Review the details, then restore.');
-      root.querySelector('[data-confirm-restore]')?.focus();
-    }
+    if (!file?.files?.[0]) return;
+    const selected = file.files[0];
+    file.value = '';
+    await reviewBackup(selected);
   });
 
+  // Both entry points use the same preview, stale-write check and undo journal.
+  async function reviewBackup(selected) {
+    const token = ++selection;
+    pending = null;
+    if (isPrivateSession()) return refresh('End the private session before restoring a backup.');
+    if (selected.size > MAX_WORKSPACE_BYTES) return refresh('Keep the backup file under 32 MiB.');
+    refresh('Checking the selected file…');
+    let text;
+    try { text = await selected.text(); } catch {
+      if (selection === token && root.isConnected) refresh('That file could not be read.');
+      return;
+    }
+    if (selection !== token || !root.isConnected || isPrivateSession()) return;
+    const checked = validateBackup(text);
+    if (!checked.ok) return refresh(checked.error);
+    pending = checked;
+    refresh('Backup checked. Review the details, then restore.');
+    root.querySelector('[data-confirm-restore]')?.focus();
+  }
+
   render();
-  return { refresh };
+  return { refresh, reviewBackup };
 }

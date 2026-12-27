@@ -1,3 +1,4 @@
+import { downloadText } from './backup-download.js';
 import { read, save } from './state.js';
 import { sourceEntry } from './browser-tabs.js';
 import { icon } from './icons.js';
@@ -122,18 +123,6 @@ export function notesForBackup(notes) {
   const current = Array.isArray(stored) ? loadAnswerNotes(stored) : notes;
   const localCopies = [...notes.filter(note => unsaved.has(note)), ...[...recovery.values()].map(item => item.note)];
   return [...current, ...localCopies.map(note => ({ ...note, id: 'note-' + crypto.randomUUID() }))];
-}
-
-function downloadText(name, text, type) {
-  const blob = new Blob([text], { type });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function noteEditor(workspace, note, { onChange, onRemove, onOpen, onJump, notify }) {
@@ -272,8 +261,8 @@ export function noteEditor(workspace, note, { onChange, onRemove, onOpen, onJump
       try {
         const name = (note.title || 'orbit-note').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'orbit-note';
         downloadText(name + '.md', noteToMarkdown(note), 'text/markdown');
-        status.textContent = 'Note exported as Markdown.';
-        notify?.('Note exported as Markdown.');
+        status.textContent = 'Markdown download requested. Nothing was uploaded.';
+        notify?.(status.textContent);
       } catch {
         status.textContent = 'Could not export this note in this browser.';
       }

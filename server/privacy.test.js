@@ -490,3 +490,19 @@ test('a large note collection round trips without an arbitrary 2 MiB limit or pe
   assert.equal(restoreClear(cleared.entry.id).restored, 1);
   assert.equal(localStorage.getItem('orbit.answer-notes.v1'), raw);
 });
+
+test('an unreadable workspace record cannot produce a seemingly complete export', () => {
+  useStorage();
+  seed({ 'orbit.settings': '{"name":"Saved"}', 'orbit.extra': 'notes' });
+  const original = localStorage.getItem;
+  localStorage.getItem = key => {
+    if (key === 'orbit.extra') throw new Error('Storage blocked');
+    return original.call(localStorage, key);
+  };
+  try {
+    assert.throws(() => createBackup(), /Storage blocked/);
+  } finally {
+    delete localStorage.getItem;
+  }
+  assert.equal(createBackup().keys['orbit.extra'], 'notes');
+});

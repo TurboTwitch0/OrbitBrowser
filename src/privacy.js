@@ -635,23 +635,22 @@ function checksum(keys) {
   return 'fnv1a-' + hash.toString(16).padStart(8, '0');
 }
 
-function backupKeys() {
-  const local = LOCAL();
-  const keys = [];
-  try {
-    for (let index = 0; index < (local?.length || 0); index++) {
-      const key = local.key(index);
-      if (backupKey(key)) keys.push(key);
-    }
-  } catch { /* storage can be unavailable */ }
-  return keys.sort();
-}
-
+// A skipped read would produce a valid checksum for an incomplete backup.
+// Fail the export instead of presenting the remaining items as a full copy.
 export function createBackup(now = new Date()) {
+  const local = LOCAL();
+  if (!local) throw new Error('Browser storage is unavailable.');
+  const names = [];
+  const length = local.length;
+  for (let index = 0; index < length; index++) {
+    const key = local.key(index);
+    if (key == null) throw new Error('Storage changed while collecting records.');
+    if (backupKey(key)) names.push(key);
+  }
   const keys = {};
-  for (const key of backupKeys()) {
-    const value = readRaw(LOCAL(), key);
-    if (value == null) continue;
+  for (const key of names.sort()) {
+    const value = local.getItem(key);
+    if (value == null) throw new Error('Storage changed while reading records.');
     keys[key] = value;
   }
   const backup = {
