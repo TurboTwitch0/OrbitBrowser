@@ -1,6 +1,10 @@
 import chrome from '@sparticuz/chromium';
 import { spawnSync } from 'node:child_process';
 process.env.CHROMIUM_EXECUTABLE_PATH = await chrome.executablePath();
-
-const offline = spawnSync('npm', ['run','test:offline'], { stdio: 'inherit' });
-process.exitCode = offline.status ?? 1;
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const runEvidence = spawnSync('npm', ['run','test:reliability','--','--out','.orbit-browser-qa/reliability.json'], {stdio: 'inherit'});
+assert.equal(runEvidence.status,0);
+const report = JSON.parse(readFileSync('.orbit-browser-qa/reliability.json','utf8'));
+assert.deepEqual([report.passed,report.total,report.networkCalls],[94,94,0]);
+await import('./widths.mjs');
