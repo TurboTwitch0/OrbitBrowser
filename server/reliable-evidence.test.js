@@ -4,6 +4,8 @@ import { assertions, passageChecks, measurements } from '../evals/reliability.mj
 import { verifyClaim, findContradictions, contradictionNote } from '../src/verify.js';
 import { explainConfidence } from '../src/confidence.js';
 import { factCheckClaims } from '../src/agent-tools.js';
+import { pointCitation } from '../src/evidence-digest.js';
+import { applyAnswerStyle, applyMemoryStyle } from '../src/answer-style.js';
 import { followUpAnswer } from '../src/reasoning.js';
 import { runWorkflow } from '../src/workflows.js';
 import { replyAnnouncement } from '../src/reply-state.js';
@@ -48,6 +50,53 @@ test('coordinated FactCheck uses ordered claims with distinct source citations a
   const result = factCheckClaims(['Apples grow on trees.', sources[0].excerpt], sources);
   assert.deepEqual(result.citations, [null, sources[0].url]);
   assert.equal(explainConfidence(result).confidence.level, 'low');
+});
+
+test('a weak match between two supported claims has no quote, link or shifted citation', () => {
+  const first = 'A bus stops at three stations.';
+  const last = 'Solar power uses sunlight to make electricity.';
+  const sources = docs(first, last);
+  const checked = factCheckClaims([first, 'A bus crosses remote mountain passes during thunderstorms.', last], sources);
+  const rows = checked.factcheck.rows;
+  assert.deepEqual(rows.map(row => row.verdict), ['supported', 'unsupported', 'supported']);
+  assert.equal(rows[1].quote, '');
+  assert.equal(rows[1].source, '');
+  assert.deepEqual(rows[1].passages, []);
+  assert.deepEqual(checked.citations, [sources[0].url, null, sources[1].url]);
+  assert.deepEqual(checked.citationQuotes, [first, null, last]);
+  // Older saved answers sometimes had their empty slots removed.
+  const old = { ...checked, citations: checked.citations.filter(Boolean) };
+  assert.deepEqual(old.points.map((_, index) => pointCitation(old, index)), checked.citations);
+});
+
+test('only a single-point answer can use a legacy citation and explicit empty slots win', () => {
+  const citation = 'https://example.org/paper-0';
+  const answer = { points: ['One', 'Two'], citation };
+  assert.equal(pointCitation(answer, 0), null);
+  assert.equal(pointCitation(answer, 1), null);
+  assert.equal(pointCitation({ ...answer, points: ['One'] }, 0), citation);
+  assert.equal(pointCitation({ ...answer, points: ['One'], citations: [null] }, 0), null);
+  assert.equal(pointCitation({ ...answer, citations: [null, citation] }, 1), citation);
+});
+
+test('reformatting or extending a response keeps each quote and title with its own point', () => {
+  const first = 'The bus has three stops.';
+  const second = 'The train has five stops.';
+  const sources = docs(first, second);
+  const [a, b] = sources.map(source => source.url);
+  const result = {
+    kind: 'digest', text: 'Transit', points: [first, first, 'Unknown route.', second], sources,
+    citations: [a, a, null, b], citationQuotes: [first, first, null, second], pointTitles: ['Bus', 'Bus', '', 'Rail'],
+  };
+  for (const shown of [applyAnswerStyle(result, 'Give me 3 bullet points'), applyMemoryStyle(result, { bullets: true })]) {
+    assert.deepEqual(shown.points, [first, 'Unknown route.', second]);
+    assert.deepEqual(shown.citations, [a, null, b]);
+    assert.deepEqual(shown.citationQuotes, [first, null, second]);
+    assert.deepEqual(shown.pointTitles, ['Bus', '', 'Rail']);
+  }
+  const extra = applyAnswerStyle({ kind: 'reference', text: first, sources }, 'Give me 2 bullet points');
+  assert.deepEqual(extra.citations, [a, b]);
+  assert.deepEqual(extra.citationQuotes, [first, second]);
 });
 
 test('quantitative conflicts compare units and scopes, preserving source units for display', () => {

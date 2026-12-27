@@ -213,6 +213,7 @@ export function factCheckClaims(claims, sources, { topic = '' } = {}) {
   return {
     kind: 'digest', label: 'FactCheck', heading: 'Fact check' + (topic ? ' · ' + topic : ''), points,
     sources: evidence, citations: rows.map(row => row.source || null),
+    citationQuotes: rows.map(row => row.quote || null),
     caveat: notes.join(' '), factcheck: { rows, summary, conflicts },
     text: ['Fact check' + (topic ? ' · ' + topic : ''), ...points, ...notes].join('\n\n'),
   };

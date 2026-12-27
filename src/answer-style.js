@@ -5,6 +5,7 @@ import { normalizeQuestion } from './language.js';
 import { fold } from './match.js';
 import { keywords } from './passages.js';
 import { digest } from './evidence.js';
+import { pointCitation } from './evidence-digest.js';
 
 export function topicFrom(previous) {
   const result = previous?.result;
@@ -107,14 +108,32 @@ function sentencesOf(text) {
   return parts.filter(item => item.length >= 12 && item.length <= 420 && !/^\s*\[[^\]]+\]\s*https?:/i.test(item));
 }
 
-function sourceSentences(sources) {
-  const out = [];
-  for (const source of Array.isArray(sources) ? sources : []) {
-    for (const sentence of sentencesOf(source?.excerpt)) {
-      if (!out.some(existing => existing.toLowerCase() === sentence.toLowerCase())) out.push(sentence);
-    }
+// Every style takes a prefix of the same pool. Keep the supporting link,
+// quotation and heading with their text during filtering and deduplication.
+function stylePool(result) {
+  const rows = new Map();
+  function add(text, url, quote, title) {
+    const key = text.toLowerCase();
+    if (text && !rows.has(key)) rows.set(key, { text, url, quote, title });
   }
-  return out;
+  for (const [i, point] of (result.points || []).entries()) {
+    add(cleanPoint(point), pointCitation(result, i), result.citationQuotes?.[i], result.pointTitles?.[i]);
+  }
+  for (const source of Array.isArray(result.sources) ? result.sources : []) {
+    for (const sentence of sentencesOf(source?.excerpt)) add(sentence, source.url, sentence);
+  }
+  const items = Array.from(rows.values());
+  const pool = items.map(row => row.text);
+  function styled(style, points, text) {
+    const shown = items.slice(0, points.length);
+    return {
+      ...result, styled: style, points, text,
+      citations: shown.map(row => row.url || null),
+      citationQuotes: shown.map(row => row.quote || null),
+      ...(result.pointTitles ? { pointTitles: shown.map(row => row.title || '') } : {}),
+    };
+  }
+  return { pool, styled };
 }
 
 function cleanPoint(point) {
@@ -129,37 +148,34 @@ export function applyAnswerStyle(result, originalQuestion) {
   if (result.kind === 'local' && !result.sources?.length && !result.points?.length) return result;
   const style = styleRequest(originalQuestion);
   if (!style.simple && !style.oneSentence && !style.concise && !style.count && !style.bullets && !style.steps && !style.detailed) return result;
-  const points = (result.points || []).map(cleanPoint).filter(Boolean);
-  const fromSources = sourceSentences(result.sources);
-  const pool = [...points, ...fromSources].filter((item, index, list) => item && list.findIndex(other => other.toLowerCase() === item.toLowerCase()) === index);
+  const { pool, styled } = stylePool(result);
   if (!pool.length) return result;
   const heading = result.heading || result.sources?.[0]?.title || 'Answer';
-  const citationNote = result.sources?.length ? '' : '';
   if (style.simple) {
     const first = pool[0];
     const simple = first.replace(/\((?:[^()]{0,60})\)/g, '').replace(/\s+/g, ' ').trim();
-    return { ...result, styled: 'simple', text: `${heading}\n\nIn simple words: ${simple}${citationNote}`, points: [simple] };
+    return styled('simple', [simple], `${heading}\n\nIn simple words: ${simple}`);
   }
   if (style.oneSentence) {
     const first = sentencesOf(pool[0])[0] || pool[0];
-    return { ...result, styled: 'one-sentence', text: `${heading}\n\n${first}`, points: [first] };
+    return styled('one-sentence', [first], `${heading}\n\n${first}`);
   }
   if (style.steps) {
     const chosen = pool.slice(0, Math.min(5, Math.max(2, style.count || 4)));
-    return { ...result, styled: 'steps', text: `${heading}\n\nStep by step:\n${chosen.map((item, index) => `${index + 1}. ${item}`).join('\n')}`, points: chosen };
+    return styled('steps', chosen, `${heading}\n\nStep by step:\n${chosen.map((item, index) => `${index + 1}. ${item}`).join('\n')}`);
   }
   if (style.bullets || style.count) {
     const wanted = style.count || Math.min(3, pool.length);
     const chosen = pool.slice(0, Math.max(2, wanted));
-    return { ...result, styled: 'bullets', text: `${heading}\n\n${chosen.map(item => '- ' + item).join('\n')}`, points: chosen };
+    return styled('bullets', chosen, `${heading}\n\n${chosen.map(item => '- ' + item).join('\n')}`);
   }
   if (style.concise) {
     const chosen = pool.slice(0, 1);
-    return { ...result, styled: 'concise', text: `${heading}\n\n- ${chosen[0]}`, points: chosen };
+    return styled('concise', chosen, `${heading}\n\n- ${chosen[0]}`);
   }
   if (style.detailed) {
     const chosen = pool.slice(0, Math.min(4, Math.max(2, pool.length)));
-    return { ...result, styled: 'detailed', text: `${heading}\n\n${chosen.map(item => '- ' + item).join('\n')}`, points: chosen };
+    return styled('detailed', chosen, `${heading}\n\n${chosen.map(item => '- ' + item).join('\n')}`);
   }
   return result;
 }
@@ -322,15 +338,13 @@ export function applyMemoryStyle(result, preferences) {
   if (!['digest', 'reference', 'local'].includes(result.kind) || result.clarify || result.fresh) return result;
   if (result.kind === 'local' && !result.sources?.length && !result.points?.length) return result;
   if (!preferences.concise && !preferences.bullets) return result;
-  const points = (result.points || []).map(cleanPoint).filter(Boolean);
-  const pool = [...points, ...sourceSentences(result.sources)]
-    .filter((item, index, list) => item && list.findIndex(other => other.toLowerCase() === item.toLowerCase()) === index);
+  const { pool, styled } = stylePool(result);
   if (!pool.length) return result;
   const heading = result.heading || result.sources?.[0]?.title || 'Answer';
   const caveat = result.caveat ? '\n\n' + result.caveat : '';
   if (preferences.concise) {
-    return { ...result, styled: 'memory-concise', points: [pool[0]], text: `${heading}\n\n- ${pool[0]}${caveat}` };
+    return styled('memory-concise', [pool[0]], `${heading}\n\n- ${pool[0]}${caveat}`);
   }
   const chosen = pool.slice(0, Math.min(3, pool.length));
-  return { ...result, styled: 'memory-bullets', points: chosen, text: `${heading}\n\n${chosen.map(item => '- ' + item).join('\n')}${caveat}` };
+  return styled('memory-bullets', chosen, `${heading}\n\n${chosen.map(item => '- ' + item).join('\n')}${caveat}`);
 }

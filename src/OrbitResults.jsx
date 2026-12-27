@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import { publicAddress } from './state.js';
+import { pointCitation } from './evidence-digest.js';
 import { followUps } from './follow-ups.js';
 import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
 import { copyAnswer } from './copy-answer.js';
@@ -393,16 +394,33 @@ function FormattedText({ text }) {
 }
 
 function Answer({ result, sources, onOpenSource }) {
-  function point(text, index) {
-    const url = result.citations?.[index] || result.citation;
+  function footnote(address, quote) {
+    const url = safeUrl(address);
+    if (!url) return null;
     const number = sources.findIndex(source => source.url === url);
     const source = sources[number];
-    const quote = result.citationQuotes?.[index] || text;
+    if (!source) return null;
+    const passage = typeof quote === 'string' && source.excerpt.includes(quote) ? quote : undefined;
+    return <SourceLink className="or-footnote" source={{ ...source, quote: passage }} onOpenSource={onOpenSource}
+      aria-label={'Open citation ' + (number + 1) + ' · ' + source.title} title={source.title}>{number + 1}</SourceLink>;
+  }
+
+  function point(text, index) {
+    const row = result.factcheck?.rows?.[index];
+    // Old saved results may have compacted citation lists. Each passage
+    // carries its own source, including the opposing side of a mixed verdict.
+    if (row?.verdict === 'unsupported') return <>{text.split('\n')[0]}<br />No matching passage in the collected sources.</>;
+    if (Array.isArray(row?.passages) && row.passages.length) {
+      return <>{text.split('\n')[0]}{row.passages.map((hit, i) =>
+        typeof hit?.quote === 'string' && <React.Fragment key={i}>
+          <br />“{hit.quote}” {footnote(hit.url, hit.quote)}
+        </React.Fragment>)}</>;
+    }
+    const citation = footnote(pointCitation(result, index), row?.quote || result.citationQuotes?.[index] || text);
     return <>
       {result.pointTitles?.[index] && <strong className="or-point-title">{result.pointTitles[index]}</strong>}
       {result.instant === 'snippet' ? <code>{text.split('\n')[0]}</code> : text}
-      {source && <> <SourceLink className="or-footnote" source={{ ...source, quote: source.excerpt?.includes(quote) ? quote : undefined }} onOpenSource={onOpenSource}
-        aria-label={'Open citation ' + (number + 1) + ' · ' + source.title} title={source.title}>{number + 1}</SourceLink></>}
+      {citation && <> {citation}</>}
       {result.instant === 'snippet' && <span className="or-snippet-label">{text.split('\n').slice(1).join(' ')}</span>}
     </>;
   }
