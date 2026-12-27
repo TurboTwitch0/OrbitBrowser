@@ -4599,3 +4599,136 @@ test('a stale draft cannot clear another window’s edit and refused writes keep
   assert.equal(await body.inputValue(), 'Space ran out');
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.draft.note.v1')).body), 'Other window');
 });
+
+test('device release · Canvas fits to the visible board on startup, resize and explicit Fit', async t => {
+  const { page, button } = await launch(t, '/', { viewport: { width: 1440, height: 900 } });
+  await button('Canvas').click();
+  await page.locator('.cb-inspector').waitFor();
+  const centered = withInspector => page.waitForFunction(expected => {
+    const viewport = document.querySelector('.cb-viewport')?.getBoundingClientRect();
+    const panel = document.querySelector('.cb-inspector')?.getBoundingClientRect();
+    const cards = Array.from(document.querySelectorAll('.cb-world .cb-card, .cb-world .cb-frame'),
+      item => item.getBoundingClientRect());
+    if (!viewport || !cards.length || Boolean(panel) !== expected) return false;
+    const left = Math.min(...cards.map(card => card.left));
+    const right = Math.max(...cards.map(card => card.right));
+    const limit = panel?.left ?? viewport.right;
+    return left >= viewport.left && right <= limit && Math.abs(left + right - viewport.left - limit) < 3;
+  }, withInspector);
+  await centered(true);
+  await page.setViewportSize({ width: 1366, height: 820 });
+  await centered(true);
+  await button('Zoom in').click();
+  await button('Zoom to fit').click();
+  await centered(true);
+  await button('Close card settings').click();
+  await button('Zoom to fit').click();
+  await centered(false);
+});
+
+test('device release · settings downloads a device-only backup, previews it and supports undo', async t => {
+  const { page, calls } = await launch(t);
+  const submissions = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' || request.method() === 'PUT') submissions.push(request.url());
+  });
+  const settings = page.locator('#settings-toggle');
+  const saveName = async name => {
+    await page.locator('#settings-name').fill(name);
+    await page.locator('#settings-form .primary-button').click();
+  };
+  const savedName = () => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.settings')).name);
+  await settings.click();
+  await saveName('Before');
+  await settings.click();
+  const section = page.locator('#settings-group-data').locator('..');
+  assert.match(await section.locator('.settings-backup').first().innerText(), /Saved on this device only/i);
+  assert.equal(await section.locator('#export-notes').count(), 1);
+  const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#export-workspace').click()]);
+  const name = file.suggestedFilename();
+  assert.match(name, /^orbit-workspace-backup-\d{4}-\d{2}-\d{2}\.json$/);
+  const buffer = await readFile(await file.path());
+  const { keys } = JSON.parse(buffer.toString());
+  assert.equal(JSON.parse(keys['orbit.settings']).name, 'Before');
+  assert.equal(keys['orbit.privacy.v1'], undefined);
+  assert.equal(keys['orbit.backup-journal.v1'], undefined);
+  const status = await page.locator('#workspace-backup-status').innerText();
+  assert.ok(status.includes(Object.keys(keys).length + ' item'));
+  assert.match(status, /[\d.]+ (?:B|KB|MB)\).*Nothing was uploaded/i);
+  await saveName('After');
+  await settings.click();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#restore-workspace').click()]);
+  await chooser.setFiles({ name, mimeType: 'application/json', buffer });
+  const confirm = page.locator('#privacy-dialog [data-confirm-restore]');
+  await confirm.waitFor();
+  assert.equal(await savedName(), 'After');
+  assert.equal(await confirm.evaluate(el => el === document.activeElement), true);
+  await Promise.all([page.waitForEvent('load'), confirm.click()]);
+  assert.equal(await savedName(), 'Before');
+  const dialog = await openPrivacyCenter(page);
+  await Promise.all([page.waitForEvent('load'), dialog.locator('[data-undo-restore]').click()]);
+  assert.equal(await savedName(), 'After');
+  assert.deepEqual(calls, []);
+  assert.deepEqual(submissions, []);
+});
+
+test('device release · narrow settings reports blocked downloads and rejects an invalid restore', async t => {
+  const { page } = await launch(t, '/', { viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
+  const openSettings = async () => {
+    const spaces = page.locator('[data-mobile="spaces"]');
+    if (await spaces.getAttribute('aria-expanded') !== 'true') await spaces.click();
+    await page.locator('#settings-toggle').click();
+  };
+  await openSettings();
+  await page.locator('#settings-name').fill('Keep me');
+  await page.locator('#settings-form .primary-button').click();
+  await openSettings();
+  await page.evaluate(() => {
+    HTMLAnchorElement.prototype.click = function () { throw new Error('Downloads blocked'); };
+  });
+  await page.locator('#export-workspace').click();
+  assert.match(await page.locator('#workspace-backup-status').innerText(), /Could not start the download/i);
+  for (const id of ['#export-workspace', '#restore-workspace']) {
+    const rect = await page.locator(id).boundingBox();
+    assert.ok(rect.x >= 0 && rect.x + rect.width <= 320);
+  }
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#restore-workspace').click()]);
+  await chooser.setFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('bad input') });
+  await page.locator('#privacy-dialog .pc-message').filter({ hasText: /not valid JSON/i }).waitFor();
+  assert.equal(await page.locator('[data-confirm-restore]').count(), 0);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.settings')).name), 'Keep me');
+});
+
+test('device release · saved claims link only to their own evidence, including opposing passages', async t => {
+  const { page } = await launch(t, '/#orbit-dashboard', { init: () => {
+    const sources = [
+      { title: 'Dawn', url: 'https://example.org', excerpt: 'The ferry is electric.' },
+      { title: 'Dusk', url: 'https://example.com/report', excerpt: 'The ferry is not electric.' },
+    ];
+    const passages = sources.map(source => ({ url: source.url, quote: source.excerpt }));
+    const turn = (id, fields) => ({ id, question: 'Check these claims', when: 12,
+      result: { kind: 'digest', text: 'Checked claims', sources, ...fields } });
+    localStorage.setItem('orbit.agent-workspace.v1', JSON.stringify({ turns: [
+      turn('legacy', { points: ['First point', 'Second point'], citation: sources[1].url }),
+      turn('sparse', { points: ['First point', 'Second point', 'Last point'],
+        citations: [sources[0].url, 'https://example.org/absent', sources[1].url] }),
+      turn('claims', { points: ['Not found · Crossing time\nWeak quote', 'Conflicting evidence · Ferry power'],
+        citations: [sources[1].url], factcheck: { rows: [
+          { verdict: 'unsupported', quote: 'Weak quote', source: sources[1].url, passages: [passages[1]] },
+          { verdict: 'mixed', source: sources[0].url, passages },
+        ] } }),
+    ] }));
+  } });
+  const points = id => page.locator('[data-turn="' + id + '"] .or-formatted li');
+  await points('claims').last().waitFor();
+  assert.equal(await points('legacy').count(), 2);
+  assert.equal(await points('legacy').locator('.or-footnote').count(), 0);
+  assert.deepEqual(await points('sparse').locator('.or-footnote').allTextContents(), ['1', '2']);
+  assert.equal(await points('sparse').nth(1).locator('.or-footnote').count(), 0);
+  assert.doesNotMatch(await points('claims').first().innerText(), /Weak quote/);
+  assert.equal(await points('claims').first().locator('.or-footnote').count(), 0);
+  const links = points('claims').last().locator('.or-footnote');
+  assert.deepEqual(await links.allTextContents(), ['1', '2']);
+  assert.equal(await links.first().getAttribute('title'), 'Dawn');
+  assert.equal(await links.last().getAttribute('title'), 'Dusk');
+});
