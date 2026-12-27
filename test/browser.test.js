@@ -4673,11 +4673,16 @@ test('device release · settings downloads a device-only backup, previews it and
 });
 
 test('device release · narrow settings reports blocked downloads and rejects an invalid restore', async t => {
-  const { page } = await launch(t, '/', { viewport: { width: 320, height: 568 } });
-  await page.locator('#settings-toggle').click();
+  const { page } = await launch(t, '/', { viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
+  const openSettings = async () => {
+    const spaces = page.locator('[data-mobile="spaces"]');
+    if (await spaces.getAttribute('aria-expanded') !== 'true') await spaces.click();
+    await page.locator('#settings-toggle').click();
+  };
+  await openSettings();
   await page.locator('#settings-name').fill('Keep me');
   await page.locator('#settings-form .primary-button').click();
-  await page.locator('#settings-toggle').click();
+  await openSettings();
   await page.evaluate(() => {
     HTMLAnchorElement.prototype.click = function () { throw new Error('Downloads blocked'); };
   });
