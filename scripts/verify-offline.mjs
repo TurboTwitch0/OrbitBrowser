@@ -42,6 +42,26 @@ try {
   await context.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded' });
   assert.equal(await page.evaluate(() => !navigator.onLine && !!navigator.serviceWorker.controller), true);
+  // Neither the exporter nor the lazy restore preview should need a connection.
+  const spaces = page.locator('[data-mobile="spaces"]');
+  await spaces.click();
+  await page.locator('#settings-toggle').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#export-workspace').click()]);
+  const buffer = await readFile(await download.path());
+  const savedPages = JSON.parse(buffer.toString()).keys['orbit.saved-readings.v1'];
+  assert.equal(JSON.parse(savedPages)[0].title, 'Garden pages');
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#restore-workspace').click()]);
+  await picker.setFiles({ name: download.suggestedFilename(), mimeType: 'application/json', buffer });
+  const privacy = page.locator('#privacy-dialog');
+  await privacy.locator('[data-confirm-restore]').waitFor({ timeout: 6000 });
+  await privacy.locator('[data-cancel-restore]').click();
+  await privacy.locator('[data-privacy-close]').click();
+  if (await spaces.getAttribute('aria-expanded') === 'true') await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.saved-readings.v1')), savedPages);
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.backup-journal.v1')), null);
+  assert.deepEqual(posts, []);
+  console.log('Verified offline backup download, review and cancellation on a phone.');
+
   await page.locator('#command-input').fill('cilantro');
   await page.getByRole('option', { name: /Garden pages/ }).click();
   await page.locator('.orbit-remote-reader').waitFor();

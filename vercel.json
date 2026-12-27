@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "installCommand": "ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci",
-  "buildCommand": "npm install --prefix .orbit-browser-qa --ignore-scripts --no-save --package-lock=false --no-audit --no-fund @sparticuz/chromium@158.0.1 && node .orbit-browser-qa/check.mjs && npm run build",
+  "buildCommand": "npm run test:reliability -- --out .orbit-browser-qa/reliability.json && node -e \"const r = require('./.orbit-browser-qa/reliability.json'); require('node:assert').deepStrictEqual([r.passed, r.total, r.networkCalls], [94,94,0])\" && npm install --prefix .orbit-browser-qa --ignore-scripts --no-save --package-lock=false --no-audit --no-fund @sparticuz/chromium@158.0.1 && node .orbit-browser-qa/check.mjs",
   "outputDirectory": "dist",
   "functions": {
     "api/turbo-chat.js": {
