@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "installCommand": "ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci",
-  "buildCommand": "npm run build && npm install --prefix .orbit-browser-qa --ignore-scripts --no-save --package-lock=false --no-audit --no-fund @sparticuz/chromium@158.0.1 && node .orbit-browser-qa/check.mjs",
+  "buildCommand": "ORBIT_EXPECTED_COMMIT=2ddbf4937910bd7877a648a351b414cd8a1bd2b7 ORBIT_VERIFY_ASSETS=1 npm run test:live && npm run build",
   "outputDirectory": "dist",
   "functions": {
     "api/turbo-chat.js": {
