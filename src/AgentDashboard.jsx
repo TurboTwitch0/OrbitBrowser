@@ -1,5 +1,6 @@
 import React, { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { OrbitResults } from './OrbitResults.jsx';
+import { evidenceAnswer, evidenceRequest, reviewedText } from './citation-evidence.js';
 import { chatStorage, chatVersions, reconcileChats } from './chat-storage.js';
 import { MeaningControl, useMeaning } from './MeaningControl.jsx';
 import { MemoryControl } from './MemoryControl.jsx';
@@ -439,6 +440,18 @@ export function AgentDashboard({
       return;
     }
     if (isPrivatePrompt(question)) { setNotice('Add a word or phrase to your memory command.'); return; }
+    // A numbered request refers to the visible answer. Repeated requests
+    // keep the original numbering, even after a clarification or reload.
+    if (!scope && !pageScope && !source && evidenceRequest(question)) {
+      const priorTurn = previous === undefined ? turns.at(-1) : previous;
+      const target = priorTurn?.result?.evidenceReply
+        ? turns.find(item => item.id === priorTurn.result.evidenceOf) : priorTurn;
+      const result = evidenceAnswer(question, target?.result);
+      pending.current?.abort();
+      finishLocalTurn({ question, workflow: 'research', spaceId: activeSpace().id,
+        result: { ...result, evidenceOf: target?.id }, fromComposer });
+      return;
+    }
     // Learning commands read the saved quiz record on this device. Teach Me
     // without saved passages continues in the Teach workflow.
     const learningAnswer = direct === null && !scope && !pageScope
@@ -476,7 +489,7 @@ export function AgentDashboard({
       const place = destination === 'canvas' ? 'Canvas' : 'Notes';
       let saved = null;
       const result = priorTurn?.result && typeof saveNote === 'function'
-        ? (saved = saveNote({ question: priorTurn.question, text: priorTurn.result.text || '', sources: priorTurn.result.sources || [],
+        ? (saved = saveNote({ question: priorTurn.question, text: reviewedText(priorTurn.result) || '', sources: priorTurn.result.sources || [],
             spaceId: priorTurn.spaceId, destination, result: priorTurn.result }), null) : null;
       const confirmation = saved
         ? { kind: 'local', label: place, agent: 'tabs', heading: 'Saved to ' + place, private: true, sources: [],

@@ -317,3 +317,41 @@
   line-height: 1.5;
   color: #efc8a7;
 }
+
+/* Preserve the two numbering systems: claims and their source references. */
+.or-formatted .or-claims { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 10px; }
+.or-formatted .or-claims li {
+  min-width: 0; margin: 0; padding: 15px 16px; border: 1px solid #ffffff1c;
+  background: #ffffff05; border-radius: 13px; overflow-wrap: anywhere;
+}
+.or-claim-heading { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.or-claim-heading span { color: #b9b1c6; font-size: 11px; font-weight: 620; text-transform: uppercase; letter-spacing: .09em; }
+.or-claim-heading strong { font-size: 11.5px; font-weight: 580; padding: 3px 8px; line-height: 1.4; color: #cbc4d9; background: #ffffff0e; border-radius: 6px; }
+[data-verdict="supported"] .or-claim-heading strong { color: #9ae4c3; background: #4fcb901a; }
+[data-verdict="contradicted"] .or-claim-heading strong { color: #ffb1b1; background: #ff65651a; }
+:is([data-verdict="mixed"], [data-verdict="incomplete"]) .or-claim-heading strong { color: #ffc591; background: #ff99591c; }
+.or-formatted .or-claim { margin: 8px 0 0; font-size: 15px; font-weight: 560; line-height: 1.5; color: #fbf5fe; }
+.or-claim-passage { margin-top: 12px; }
+.or-claim-passage > div { display: flex; gap: 6px; align-items: center; font-size: 12px; color: #c6bed3; }
+.or-claim-passage b { font-size: 12px; font-weight: 600; color: #f3e8f4; }
+.or-claim-passage blockquote { margin: 4px 0 0; font-size: 13px; color: #e0dae8; line-height: 1.55; }
+.or-formatted .or-missing-quote { display: block; font-size: 13px; margin: 6px 0 0; color: #c1bacc; }
+.orbit-results .or-excerpt-toggle {
+  cursor: pointer; display: inline; padding: 1px 4px; margin-left: 3px; border: 0; border-radius: 5px;
+  background: transparent; font: inherit; font-size: 12px; color: #ffc19c;
+}
+.or-excerpt-toggle:hover, .or-excerpt-toggle[aria-expanded="true"] { background: #ffac7921; }
+.or-excerpt-body:not([hidden]) {
+  margin: 9px 0; padding: 11px 14px; display: block; border-radius: 0 9px 9px 0;
+  border-left: 2px solid #ffae79b3; color: #ddd6ea; background: #ffffff09; font-size: 13px;
+}
+.orbit-results .or-excerpt-link {
+  display: flex; gap: 6px; align-items: center; padding: 3px 0; margin-top: 5px;
+  cursor: pointer; color: #ffbc93; text-align: left; background: transparent; border: 0; font: inherit; font-weight: 550;
+}
+.or-excerpt-link svg { flex: none; }
+@media (max-width: 540px) {
+  .or-formatted .or-claims li { padding: 12px; }
+  .orbit-results .or-footnote { min-width: 29px; height: 28px; }
+  .orbit-results .or-excerpt-toggle { padding: 6px 4px; }
+}

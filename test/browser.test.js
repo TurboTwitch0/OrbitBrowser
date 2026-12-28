@@ -5001,3 +5001,95 @@ test('selective restore shows an unchanged file, then blocks new edits to a sele
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.pages')).journalBody), 'Latest edit');
   assert.equal(await page.evaluate(() => localStorage.getItem('orbit.backup-journal.v1')), null);
 });
+
+test('claim evidence in Ask keeps numbering across reloads and excludes stale quotes from copy and notes', async t => {
+  const { page, calls, enter } = await launch(t, '/#orbit-dashboard', {
+    viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true,
+    init: () => {
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.lastCopy = text; } } });
+      if (localStorage.getItem('orbit.agent-workspace.v1')) return;
+      const sources = ['The ferry is electric.', 'The ferry is not electric.', 'The ferry seats 80.'].map((excerpt, i) => ({
+        title: 'Guide ' + (i + 1), excerpt, url: 'https://example.org/guide-' + (i + 1),
+      }));
+      const rows = [
+        { verdict: 'supported', claim: 'Ferry capacity', quote: sources[2].excerpt, source: sources[2].url },
+        { verdict: 'mixed', claim: 'Electric ferry', passages: sources.slice(0, 2).map((item, i) =>
+          ({ url: item.url, quote: item.excerpt, stance: i ? 'opposes' : 'supports' })) },
+        { verdict: 'supported', claim: 'Free crossing', quote: 'Invalid quotation', source: sources[0].url },
+      ];
+      localStorage.setItem('orbit.agent-workspace.v1', JSON.stringify({ turns: [
+        { id: 'ferry', question: 'Ferry fact check', when: 12, result: { kind: 'digest', heading: 'Ferry fact check',
+          text: 'Invalid quotation', points: rows.map(row => row.claim), sources, factcheck: { rows } } },
+      ] }));
+    },
+  });
+  const original = page.locator('[data-turn="ferry"]');
+  await original.locator('[data-verdict="incomplete"]').waitFor();
+  assert.doesNotMatch(await original.innerText(), /Invalid quotation/);
+  assert.deepEqual(await original.locator('.or-footnote').allTextContents(), ['3', '1', '2']);
+  await original.getByRole('button', { name: 'Copy', exact: true }).click();
+  const copied = await page.evaluate(() => window.lastCopy);
+  assert.match(copied, /Incomplete evidence/);
+  assert.doesNotMatch(copied, /Invalid quotation/);
+  await original.getByRole('button', { name: 'Save to Notes', exact: true }).click();
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.answer-notes.v1'))[0].text), copied);
+  await original.getByRole('button', { name: /Show both sides of claim 2/ }).click();
+  const latest = page.locator('.orbit-agent-turn[data-turn]').last();
+  await latest.getByText('Evidence for claim 2', { exact: true }).waitFor();
+  assert.deepEqual(await latest.locator('.or-footnote').allTextContents(), ['1', '2']);
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('orbit.agent-workspace.v1')).turns.length === 2);
+  await page.reload();
+  await latest.getByText('Evidence for claim 2', { exact: true }).waitFor();
+  await page.context().setOffline(true);
+  await enter('#orbit-dashboard-query', 'What supports the first claim?');
+  await latest.getByText('Evidence for claim 1', { exact: true }).waitFor();
+  assert.deepEqual(await latest.locator('.or-footnote').allTextContents(), ['3']);
+  assert.match(await latest.locator('.or-source-domain').innerText(), /\[3\]/);
+  await enter('#orbit-dashboard-query', 'What supports claim 3?');
+  await latest.getByText(/No matching passage is saved/).waitFor();
+  assert.equal(await latest.getAttribute('data-outcome'), 'limited');
+  assert.match(await page.locator('#orbit-agent-announcement').innerText(), /^Answer limited/);
+  assert.deepEqual(calls, []);
+});
+
+test('an inline excerpt is keyboard accessible and stays local until a source is opened', async t => {
+  const { page, calls } = await launch(t, '/#orbit-dashboard', { init: () => {
+    const url = 'https://example.org/bridge';
+    const result = { kind: 'digest', text: 'A bridge reopened', points: ['A bridge reopened.'], citations: [url],
+      sources: [{ url, title: 'Bridge works', excerpt: 'Work began in July. The footbridge opened again in October.' }] };
+    localStorage.setItem('orbit.agent-workspace.v1', JSON.stringify({ turns: [{ id: 'bridge', question: 'When?', when: 1, result }] }));
+  } });
+  const button = page.getByRole('button', { name: 'Show saved excerpt from Bridge works' });
+  await button.press('Enter');
+  const preview = page.locator('.or-excerpt-body');
+  await preview.waitFor();
+  assert.match(await preview.innerText(), /in October/);
+  assert.deepEqual(calls, []);
+  await page.getByRole('button', { name: 'Hide saved excerpt from Bridge works' }).press('Space');
+  assert.equal(await preview.isVisible(), false);
+  assert.deepEqual(calls, []);
+});
+
+test('standalone search quotes existing sources offline without starting a second search', async t => {
+  const { page, calls, enter } = await launch(t, '/#turbo-search');
+  await enter('#turbo-input', 'Photosynthesis');
+  await page.locator('.turbo-search-card').last().waitFor();
+  const count = calls.length;
+  assert.ok(count);
+  const latest = page.locator('.turbo-message[data-role="assistant"]').last();
+  await page.context().setOffline(true);
+  await enter('#turbo-input', 'Quote the second source');
+  await latest.getByText(/Saved passage from/).waitFor();
+  assert.match(await latest.innerText(), /Chlorophyll is a topic/);
+  assert.equal(await latest.locator('figcaption a').getAttribute('href'), references[1].url);
+  assert.equal(calls.length, count);
+  await page.context().setOffline(false);
+  await page.reload();
+  await latest.getByText(/Saved passage from/).waitFor();
+  await enter('#turbo-input', 'What does source 3 say?');
+  await latest.locator('figcaption a').filter({ hasText: /Light reaction/ }).waitFor();
+  await enter('#turbo-input', 'Quote source 7');
+  await latest.getByText(/previous answer has 3 sources/).waitFor();
+  assert.match(await page.locator('#turbo-answer-announcement').innerText(), /^Answer limited/);
+  assert.equal(calls.length, count);
+});

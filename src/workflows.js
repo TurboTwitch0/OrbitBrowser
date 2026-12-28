@@ -1,3 +1,4 @@
+import { evidenceAnswer } from './citation-evidence.js';
 import { matchingLessonSources, refersToLesson } from './lesson-sources.js';
 import { lessonReply } from './lessons.js';
 import { isPrivatePrompt, modelRequest } from './private-input.js';
@@ -591,6 +592,13 @@ export async function runWorkflow(question, options = {}) {
     signal?.throwIfAborted?.();
     return reply?.trim() ? { ...localResult(reply, 'On-device model'), label: 'On-device model', private: true, onDevice: true } :
       { ...failure('The local model returned no text. Try a shorter question.', 'On-device model'), private: true };
+  }
+  if (!source && !pageScope) {
+    const evidence = evidenceAnswer(rawQuestion, previous?.result);
+    if (evidence) {
+      onStep('Checking saved passages on this device');
+      return evidence;
+    }
   }
   const text = normalizeQuestion(rawQuestion);
   const last = previous?.result;

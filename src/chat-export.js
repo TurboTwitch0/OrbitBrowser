@@ -1,5 +1,6 @@
 import { publicAddress } from './state.js';
 import { retainedMessages, retainedTurn } from './private-input.js';
+import { reviewedText } from './citation-evidence.js';
 
 // Build a portable Markdown copy of a conversation. Only public HTTPS source
 // links are included, and empty conversations produce no file.
@@ -36,7 +37,7 @@ export function chatTranscript(turns, { now = new Date() } = {}) {
   const lines = ['# Orbit chat', '', `_Exported ${date} · ${rows.length} ${rows.length === 1 ? 'question' : 'questions'}_`, ''];
   rows.forEach((turn, index) => {
     const question = oneLine(turn.question, 400);
-    const text = turn.result.text.trim().slice(0, 20000);
+    const text = reviewedText(turn.result).trim().slice(0, 20000);
     lines.push(`## ${index + 1}. ${question}`, '');
     if (text) lines.push(text, '');
     const links = sourceLinks(turn.result.sources);

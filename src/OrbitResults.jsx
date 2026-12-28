@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import { publicAddress } from './state.js';
-import { pointCitation } from './evidence-digest.js';
+import { sourceList, pointEvidence, reviewedClaims } from './citation-evidence.js';
+import { sourceNumber } from './evidence-digest.js';
 import { followUps } from './follow-ups.js';
 import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
 import { copyAnswer } from './copy-answer.js';
@@ -49,20 +50,6 @@ function safeUrl(value) {
   return publicAddress(value)?.href || null;
 }
 
-function sourceList(input) {
-  if (!Array.isArray(input)) return [];
-  const seen = new Set();
-  const sources = [];
-  for (const item of input) {
-    const url = safeUrl(item?.url);
-    if (!url || seen.has(url) || typeof item.title !== 'string' || !item.title.trim()) continue;
-    seen.add(url);
-    sources.push({ id: typeof item.id === 'string' ? item.id : url, url,
-      title: item.title.trim(), excerpt: typeof item.excerpt === 'string' ? item.excerpt : '' });
-  }
-  return sources;
-}
-
 function SourceLink({ source, onOpenSource, children, className = '', ...props }) {
   const url = safeUrl(source?.url);
   if (!url) return <span className={className}>{children}</span>;
@@ -75,14 +62,14 @@ function PlainText({ text, className = '' }) {
   return typeof text === 'string' && text.trim() ? <div className={`or-plain-text ${className}`}>{text}</div> : null;
 }
 
-function Sources({ sources, onOpenSource }) {
+function Sources({ sources, onOpenSource, result }) {
   if (!sources.length) return null;
   return <section className="or-sources" aria-label="Sources">
     <div className="or-section-label"><span>Sources</span><span>{sources.length} {sources.length === 1 ? 'source' : 'sources'}</span></div>
     <div className="or-source-grid">
-      {sources.map(source => <SourceLink key={source.url} source={source} onOpenSource={onOpenSource} className="or-source-card" aria-label={`Read source: ${source.title}`}>
+      {sources.map((source, i) => <SourceLink key={source.url} source={source} onOpenSource={onOpenSource} className="or-source-card" aria-label={`Read source: ${source.title}`}>
         <span className="or-source-copy">
-          <span className="or-source-domain">{new URL(source.url).hostname.replace(/^www\./, '')}</span>
+          <span className="or-source-domain">[{sourceNumber(result, i)}] {new URL(source.url).hostname.replace(/^www\./, '')}</span>
           <strong>{source.title}</strong>
           {source.excerpt && <span className="or-source-excerpt">{source.excerpt.slice(0, 600)}</span>}
         </span>
@@ -393,47 +380,69 @@ function FormattedText({ text }) {
   });
 }
 
-function Answer({ result, sources, onOpenSource }) {
-  function footnote(address, quote) {
-    const url = safeUrl(address);
-    if (!url) return null;
-    const number = sources.findIndex(source => source.url === url);
-    const source = sources[number];
-    if (!source) return null;
-    const passage = typeof quote === 'string' && source.excerpt.includes(quote) ? quote : undefined;
-    return <SourceLink className="or-footnote" source={{ ...source, quote: passage }} onOpenSource={onOpenSource}
-      aria-label={'Open citation ' + (number + 1) + ' · ' + source.title} title={source.title}>{number + 1}</SourceLink>;
+function Excerpt({ source, number, quote, onOpenSource }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const start = quote ? Math.max(0, source.excerpt.indexOf(quote) - 125) : 0;
+  const end = start + Math.max(420, quote?.length + 240 || 0);
+  return <>
+    <button type="button" className="or-excerpt-toggle" aria-controls={id} aria-expanded={open}
+      aria-label={(open ? 'Hide' : 'Show') + ' saved excerpt from ' + source.title}
+      onClick={() => setOpen(!open)}>{open ? 'Hide excerpt' : 'View excerpt'}</button>
+    <span id={id} className="or-excerpt-body" hidden={!open}>
+      {open && <>
+        <span>{start > 0 && '…'}{source.excerpt.slice(start, end)}{end < source.excerpt.length && '…'}</span>
+        <SourceLink className="or-excerpt-link" source={{ ...source, quote: quote || undefined }} onOpenSource={onOpenSource}>
+          [{number}] {source.title}<Icon name="external" size={13} />
+        </SourceLink>
+      </>}
+    </span>
+  </>;
+}
+
+function Answer({ result, sources, review, onOpenSource }) {
+  function footnote({ source, quote }) {
+    const number = sourceNumber(result, sources.indexOf(source));
+    return <SourceLink className="or-footnote" source={{ ...source, quote: quote || undefined }} onOpenSource={onOpenSource}
+      aria-label={'Open citation ' + number + ' · ' + source.title} title={source.title}>{number}</SourceLink>;
   }
 
   function point(text, index) {
-    const row = result.factcheck?.rows?.[index];
-    // Old saved results may have compacted citation lists. Each passage
-    // carries its own source, including the opposing side of a mixed verdict.
-    if (row?.verdict === 'unsupported') return <>{text.split('\n')[0]}<br />No matching passage in the collected sources.</>;
-    if (Array.isArray(row?.passages) && row.passages.length) {
-      return <>{text.split('\n')[0]}{row.passages.map((hit, i) =>
-        typeof hit?.quote === 'string' && <React.Fragment key={i}>
-          <br />“{hit.quote}” {footnote(hit.url, hit.quote)}
-        </React.Fragment>)}</>;
-    }
-    const citation = footnote(pointCitation(result, index), row?.quote || result.citationQuotes?.[index] || text);
+    const { hits, missing } = pointEvidence(result, index, sources);
+    const hit = hits[0];
+    const preview = hit?.source.excerpt && !text.includes(hit.source.excerpt) && !result.evidenceReply && !result.instant;
     return <>
       {result.pointTitles?.[index] && <strong className="or-point-title">{result.pointTitles[index]}</strong>}
       {result.instant === 'snippet' ? <code>{text.split('\n')[0]}</code> : text}
-      {citation && <> {citation}</>}
+      {hit && <> {footnote(hit)}</>}
+      {preview && <Excerpt {...hit} number={sources.indexOf(hit.source) + 1} onOpenSource={onOpenSource} />}
+      {missing && result.citationQuotes?.[index] && <span className="or-missing-quote">Passage unavailable in the saved source.</span>}
       {result.instant === 'snippet' && <span className="or-snippet-label">{text.split('\n').slice(1).join(' ')}</span>}
     </>;
   }
   return <>
     <section className="or-formatted">
       {result.heading && <h2>{result.heading}</h2>}
-      {result.points?.length > 1 ? <ul>{result.points.map((text, i) => <li key={i}>{point(text, i)}</li>)}</ul>
-        : result.points?.length ? <p>{point(result.points[0], 0)}</p> : !result.caveat && !result.table && <FormattedText text={withoutLeadingHeading(result)} />}
+      {review ? <ol className="or-claims">{review.claims.map((row, index) =>
+        <li key={index} data-verdict={row.verdict}>
+          <div className="or-claim-heading"><span>Claim {index + 1}</span><strong>{row.label}</strong></div>
+          <p className="or-claim">{row.claim}</p>
+          {row.hits.map((hit, i) => <div className="or-claim-passage" key={i}>
+            <div>{row.hits.length > 1 && (hit.stance === 'supports' || hit.stance === 'opposes') &&
+              <b>{hit.stance === 'supports' ? 'For' : 'Against'}</b>}
+              {footnote(hit)} <span>{hit.source.title}</span>
+            </div>
+            <blockquote>“{hit.quote}”</blockquote>
+          </div>)}
+          {row.notice && <p className="or-missing-quote">{row.notice}</p>}
+        </li>)}</ol>
+        : result.points?.length > 1 ? <ul>{result.points.map((text, i) => <li key={i}>{point(text, i)}</li>)}</ul>
+          : result.points?.length ? <p>{point(result.points[0], 0)}</p> : !result.caveat && !result.table && <FormattedText text={withoutLeadingHeading(result)} />}
       {result.table && <ResultTable table={result.table} />}
       {result.caveat && <p className="or-credit">{result.caveat}</p>}
       {result.confidence?.note && <p className="or-confidence" data-level={result.confidence.level}>{result.confidence.note}</p>}
     </section>
-    <Sources sources={sources} onOpenSource={onOpenSource} />
+    <Sources sources={sources} result={result} onOpenSource={onOpenSource} />
   </>;
 }
 
@@ -451,9 +460,9 @@ function Actions({ result, question, sources, onSave, notify, onTab, onOpenAll, 
       <button type="button" onClick={() => copyAnswer(result.text, notify)}><Icon name="copy" size={15} />Copy</button>
       {note ? <button type="button" onClick={() => onTab(note.spaceId, note.id)}>
         <Icon name="check" size={15} />View note</button>
-        : <button type="button" onClick={() => setNote(onSave(sources, 'notes'))}><Icon name="book" size={15} />Save to Notes</button>}
-      <button type="button" onClick={() => onSave(sources, 'canvas')}><Icon name="canvas" size={15} />Send to Canvas</button>
-      <button type="button" onClick={() => onSave(sources, 'tab')}><Icon name="tabs" size={15} />New tab</button>
+        : <button type="button" onClick={() => setNote(onSave(sources, 'notes', result.factcheck ? result.text : undefined))}><Icon name="book" size={15} />Save to Notes</button>}
+      <button type="button" onClick={() => onSave(sources, 'canvas', result.factcheck ? result.text : undefined)}><Icon name="canvas" size={15} />Send to Canvas</button>
+      <button type="button" onClick={() => onSave(sources, 'tab', result.factcheck ? result.text : undefined)}><Icon name="tabs" size={15} />New tab</button>
       {!!sources.length && <button type="button" onClick={() => onOpenAll(sources)}>
         <Icon name="tabs" size={15} />Open sources in tabs</button>}
     </div>
@@ -537,7 +546,9 @@ function CoordinatorPlan({ coordinator, allSources = [], onEditStep, onSave, onF
 
 export function OrbitResults({ result, streaming, ...actions }) {
   const sources = useMemo(() => sourceList(result?.sources), [result?.sources]);
+  const review = useMemo(() => reviewedClaims(result, sources), [result, sources]);
   if (!result) return null;
+  if (review) result = { ...result, text: review.text, caveat: review.caveat };
   const { agent, kind } = result;
   const specific = { market: MarketResult, study: StudyResult, address: AddressResult, workspace: WorkspaceResult,
     learning: LearningResult, flashcards: FlashcardsResult, exam: ExamResult, teach: TeachResult };
@@ -552,7 +563,7 @@ export function OrbitResults({ result, streaming, ...actions }) {
     </p>}
     {result.coordinator && <CoordinatorPlan coordinator={result.coordinator} allSources={sources}
       onEditStep={actions.onEditStep} onSave={actions.onSave} onFollowUp={actions.onFollowUp} notify={actions.notify} />}
-    <Result result={result} sources={sources} {...actions} />
+    <Result result={result} sources={sources} review={review} {...actions} />
     {!streaming && <Actions result={result} sources={sources} {...actions} />}
   </div>;
 }

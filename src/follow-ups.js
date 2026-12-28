@@ -5,6 +5,14 @@ import { agentFollowUps } from './agent-system.js';
 const TOOLED = new Set(['factcheck', 'presentation', 'organizer', 'dataanalyst', 'critic', 'translator', 'brainstorm', 'teacher']);
 
 export function followUps(result) {
+  if (result.evidenceReply) return [];
+  if (Array.isArray(result.factcheck?.rows)) {
+    const mixed = result.factcheck.rows.findIndex(row => row?.verdict === 'mixed');
+    if (mixed >= 0) return [
+      { question: 'Show both sides of claim ' + (mixed + 1), workflow: 'research' },
+      { question: 'Show your sources', workflow: 'research' },
+    ];
+  }
   if (result.lesson) return lessonFollowUps(result);
   if (result.revision) {
     return [['concise', 'Make that shorter'], ['formal', 'Make it more formal'], ['casual', 'Make it more casual']]

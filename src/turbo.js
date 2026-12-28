@@ -2,6 +2,7 @@ import './answer-controls.css';
 import './turbo.css';
 import './turbo-screen.css';
 import { icon } from './icons.js';
+import { evidenceAnswer, evidenceRequest } from './citation-evidence.js';
 import { chatStorage, chatVersions, reconcileChats } from './chat-storage.js';
 import { canPersist } from './privacy.js';
 import { TURBO_APPS as UNIVERSE_APPS, EXTERNAL_APPS, TURBO_AI_DESTINATIONS, TURBO_UNIVERSE_URL } from './turbo-catalog.js';
@@ -200,6 +201,18 @@ function renderReferencePassage(question, searchQuery, references) {
   </figure>`;
 }
 
+// Repeated questions about numbered sources refer to the original results.
+function searchEvidence(question, messages) {
+  if (!evidenceRequest(question)) return null;
+  const index = messages.findLastIndex(message => message.role === 'assistant' && !message.evidenceReply);
+  const reply = messages[index];
+  if (!reply?.references?.length || reply.partial || reply.local) return evidenceAnswer(question);
+  const original = messages[index - 1]?.text || '';
+  const match = bestReferencePassage(original, reply.searchQuery || original, reply.references);
+  return evidenceAnswer(question, { sources: reply.references,
+    points: match ? [match.quote] : [], citations: match ? [match.source.url] : [] });
+}
+
 function normalizeChats(value) {
   const list = Array.isArray(value?.threads) ? value.threads : [];
   const threads = list.filter(thread => typeof thread?.id === 'string' && !thread.private && Object.hasOwn(AGENTS, thread.agent) && Array.isArray(thread.messages))
@@ -214,11 +227,13 @@ function normalizeChats(value) {
         ...(message.role === 'assistant' && typeof message.lesson === 'string' && typeof message.lessonPart === 'string'
           ? { lesson: message.lesson.slice(0, 100), lessonPart: message.lessonPart.slice(0, 20) } : {}),
         ...(message.directModel === true ? { directModel: true } : {}),
+        ...(thread.agent === SEARCH && message.evidenceReply === true ? { evidenceReply: true } : {}),
         ...(message.onDevice === true ? { onDevice: true } : {}),
         ...(Number.isFinite(message.when) ? { when: message.when } : {}),
         apps: Array.isArray(message.apps) ? message.apps.filter(id => catalogById.has(id)).slice(0, 8) : [],
         ...(thread.agent === SEARCH && message.role === 'assistant' ? {
           references: safeReferences(message.references),
+          ...(message.evidenceReply && typeof message.quote === 'string' ? { quote: message.quote.slice(0, 500) } : {}),
           searchQuery: typeof message.searchQuery === 'string' ? message.searchQuery.slice(0, 200) : undefined,
         } : {}),
         ...(thread.agent === ACTIONS && message.role === 'assistant' && typeof message.actionId === 'string' && typeof message.actionQuery === 'string'
@@ -715,7 +730,7 @@ export function mountTurbo(root, {
     if (threadData?.private || reply?.role !== 'assistant') return;
     const question = threadData.messages[index - 1]?.text || 'Turbo AI answer';
     const sources = reply.references || [];
-    const quote = bestReferencePassage(question, reply.searchQuery || question, sources)?.quote;
+    const quote = !reply.evidenceReply && bestReferencePassage(question, reply.searchQuery || question, sources)?.quote;
     const text = quote || reply.text;
     switch (button.dataset.reply) {
       case 'copy': void copyAnswer(text, notify); break;
@@ -745,6 +760,12 @@ export function mountTurbo(root, {
   function renderSearchReply(message, question) {
     const references = message.references ?? [];
     const status = `<p>${escape(message.text)}</p>`;
+    if (message.evidenceReply) {
+      const source = references[0];
+      if (!source || !message.quote || !source.excerpt.includes(message.quote)) return status;
+      return `<figure class="turbo-source-answer"><blockquote><p>${escape(message.quote)}</p></blockquote>
+        <figcaption>Saved passage from <a href="${escape(source.url)}" ${attrs}>${escape(source.title)} ${icon('diagonal', 13)}</a></figcaption></figure>`;
+    }
     if (question?.role !== 'user') return status + referenceCards(references);
     const topic = message.searchQuery || question.text;
     return renderReferencePassage(question.text, topic, references) + status + referenceCards(references) + webLink(topic);
@@ -1300,7 +1321,9 @@ export function mountTurbo(root, {
     const instant = !lesson && !command && !calculation && general && (!math || math.plain) ? instantText(instantPreview(text).answer) : '';
     const editing = !command && general ? writingReply(text, activeThread?.messages.at(-1)) : null;
     const coding = !command && !activeThread?.private && (general || currentAgent === 'build') ? codeHelpAnswer(text, { offline: true }) : null;
-    const localAssistant = command ?? editing ?? coding ?? lesson ?? (!calculation && !instant ? math : null) ?? (general && calculation === null
+    const evidence = currentAgent === SEARCH && !activeThread?.private && !command
+      ? searchEvidence(text, activeThread?.messages || []) : null;
+    const localAssistant = evidence ?? command ?? editing ?? coding ?? lesson ?? (!calculation && !instant ? math : null) ?? (general && calculation === null
       ? helpAnswer(text, { standalone: true }) ?? highlightRecallAnswer(text) ?? noteQuizChatAnswer(text) ?? highlightQuizChatAnswer(text) ??
         smallTalkAnswer(normalized, { name: rememberedName() }) ?? freshnessChatAnswer(normalized) ??
         memoryCommandAnswer(text) ?? reviewChatAnswer(text) ?? explainMistakeChatAnswer(text) ??
@@ -1332,8 +1355,9 @@ export function mountTurbo(root, {
     draft = '';
     // Never retain private replies or send them as context for a later question.
     const localPair = answer => {
-      const user = { role: 'user', text };
+      const user = { role: 'user', text, ...(evidence ? { evidenceReply: true } : {}) };
       const assistant = { role: 'assistant', text: answer,
+        ...(evidence ? { evidenceReply: true, references: evidence.sources, quote: evidence.citationQuotes?.[0] } : {}),
         ...(math?.calculation ? { calculation: math.calculation } : {}),
         ...(lesson ? { lesson: lesson.lesson, lessonPart: lesson.lessonPart } : {}),
         ...(editing?.revision ? { revision: editing.revision } : {}) };
@@ -1389,7 +1413,7 @@ export function mountTurbo(root, {
     let announcement;
     let searchQuery = text;
     try {
-      searchQuery = searchFollowupQuery(text, item.messages.filter(message => !message.local));
+      searchQuery = searchFollowupQuery(text, item.messages.filter(message => !message.local && !message.evidenceReply));
       const display = message => {
         if (disposed || request.controller.signal.aborted || state.active !== item.id) return;
         request.text = message;
