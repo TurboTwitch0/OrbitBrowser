@@ -4701,8 +4701,12 @@ test('rotating with Spaces open restores the workspace and keeps both drawer con
   assert.equal(await spaces.getAttribute('aria-expanded'), null, 'a permanently visible rail is not a disclosure');
   await page.setViewportSize({ width: 390, height: 844 });
   await drawer.waitFor({ state: 'hidden' });
+  // CSS can hide the rail before the ResizeObserver callback. Wait for
+  // focus to land on the toggle and then require the complete drawer state.
+  await page.locator('#sidebar-toggle:focus').waitFor();
   assert.equal(await spaces.getAttribute('aria-expanded'), 'false');
   assert.equal(await workspace.evaluate(el => el.inert), false);
+  assert.equal(await drawer.evaluate(el => el.inert), true);
   await toggle.click();
   assert.equal(await spaces.getAttribute('aria-expanded'), 'true');
   await page.keyboard.press('Escape');

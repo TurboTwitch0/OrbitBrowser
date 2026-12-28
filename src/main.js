@@ -1493,22 +1493,29 @@ function setDrawer(open, trigger) {
   }
 }
 
-// The sidebar uses a container query. A rotation or moving the source divider
-// can turn an open drawer into a permanent rail without remounting the page.
-new ResizeObserver(([entry]) => {
-  const width = entry.contentRect.width;
+// The sidebar follows its container, including moves of the source divider.
+const primaryPane = app.closest('.orbit-split-primary');
+function updateDrawerLayout(width, lostRailFocus = false) {
   if (!width || drawerLayout === (width <= 730)) return;
   drawerLayout = width <= 730;
   if (mobileSidebar) {
     mobileSidebar = false;
     persistNavigation();
   }
-  const moveFocus = drawerLayout && app.querySelector('.sidebar').contains(document.activeElement);
+  const moveFocus = drawerLayout && (lostRailFocus || app.querySelector('.sidebar').contains(document.activeElement));
   syncDrawerControls();
   if (moveFocus) {
     app.querySelector('#sidebar-toggle').focus({ preventScroll: true });
   }
-}).observe(app.closest('.orbit-split-primary'));
+}
+new ResizeObserver(([entry]) => updateDrawerLayout(entry.contentRect.width)).observe(primaryPane);
+// When the container query hides the rail, Chromium can clear focus before
+// ResizeObserver runs. Handle that blur as well, without intercepting ordinary
+// focus changes or a blur on a rail that is still visible.
+app.addEventListener('focusout', event => {
+  if (drawerLayout || event.relatedTarget || !event.target.closest('#workspace-sidebar')) return;
+  updateDrawerLayout(primaryPane.getBoundingClientRect().width, true);
+});
 
 app.addEventListener('click', async event => {
   if (event.target.closest('.skip-link')) {
