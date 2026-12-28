@@ -80,6 +80,14 @@ The mobile audit passed 143 checks. Visual comparisons covered widths of 320, 37
 
 The production offline test installs the service worker and then disconnects the browser. Chromium, Firefox and WebKit passed restore, Reader, task search and editing, session recovery, both chats, OCR and storage checks. The service-worker update exercise passed all 19 checks, including corrupt staging files, selective repair and access restrictions.
 
+### Production verification
+
+Vercel deployed [bc3b9dd](https://github.com/TurboTwitch0/OrbitBrowser/commit/bc3b9dd2ed75cdb3f40698102bb3c494939bad29) from `main` to [Orbit Browser](https://orbitcloudbrowser.vercel.app/). At 01:26 UTC, the production release identified itself as `43e45efa4e26c9934391` with entry `/assets/index-CpqW2nrT.js`. All six smoke checks passed. They covered the app shell, 61 verified files (30,936,647 bytes), public citations, Reader extraction, cross-origin rejection and the provider availability endpoint. The manifest and service worker hashes matched the clean local build. The endpoint reported that hosted AI was unavailable.
+
+An isolated Chromium profile installed the live service worker and confirmed all 57 offline files were cached. With the browser disconnected, the test downloaded and previewed a backup, cancelled once, then restored only the missing readings. The newer journal survived. The same session reopened a saved article, completed a Canvas task by keyboard and confirmed that the change persisted after reload. Both chats answered offline exercises and retained study progress. Retrying a simulated failed removal of a partial model left the offline app intact. The run recorded zero POST requests and zero page exceptions.
+
+Separate live checks used sample data to inspect phone and tablet layouts, follow a task to another board, review backup selections and display conflicting passages in a saved fact-check. They also confirmed that the unavailable graphics adapter led to a choice of Lite or Standard on CPU without a model download.
+
 ### Reproduce
 
 Use Node 24 and isolated test data. Run the following checks from the repository root. Use an output directory outside the checkout for generated reports.
