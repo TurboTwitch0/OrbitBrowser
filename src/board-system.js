@@ -347,7 +347,7 @@ export function fitBoardView(nodes, {
   if (!nodes?.length) return { ...center, zoom: 1 };
 
   const bounds = nodeBounds(nodes);
-  const padding = readable && height < 300 ? 12 : 80;
+  const padding = height < 300 ? 12 : !readable && width <= 640 ? 32 : 80;
   const fit = Math.min(
     (available - 48) / (bounds.width + padding * 2),
     (height - 48) / (bounds.height + padding * 2),

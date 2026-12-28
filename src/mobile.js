@@ -427,7 +427,7 @@ export function mountMobile({ app, actions }) {
     if (nav) {
       nav.setAttribute('aria-describedby', 'orbit-mobile-help');
       const home = nav.querySelector('[data-mobile="home"]');
-      if (home) home.setAttribute('aria-current', state.tab?.id === 'today' ? 'page' : 'false');
+      if (home) home.setAttribute('aria-current', !state.canvas && state.tab?.id === 'today' ? 'page' : 'false');
       const canvas = nav.querySelector('[data-mobile="canvas"]');
       if (canvas) canvas.setAttribute('aria-pressed', String(state.canvas === true));
     }

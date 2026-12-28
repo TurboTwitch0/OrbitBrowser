@@ -2,11 +2,13 @@ import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, 
 import { createRoot } from 'react-dom/client';
 import {
   BOARD_TEMPLATES, GRID, NODE_COLORS, activateBoard, addNode, applyTemplate, boardFileName,
-  boardToMarkdown, boardToSvg, connectNodes, createTask, duplicateSelection, edgeCrossings,
-  emptyBoard, fitBoardView, frameChildren, groupNodes, historyFor, intelligentLayout, loadBoardState, loadView,
-  moveNodes, nodeBounds, overlapScore, redoBoard, recordHistory, removeEdges, removeNodes,
+  boardToMarkdown, boardToSvg, connectNodes, createTask, duplicateSelection,
+  emptyBoard, fitBoardView, groupNodes, historyFor, intelligentLayout, loadBoardState, loadView,
+  moveNodes, redoBoard, recordHistory, removeEdges, removeNodes,
   saveBoardState, saveView, taskCounts, undoBoard, ungroupNodes, updateEdge, updateNode, upsertBoard,
 } from './board-system.js';
+import { BoardOutline } from './BoardOutline.jsx';
+import { CARD_LABELS as KIND_LABEL, boardMap, revealBoardItem } from './board-navigation.js';
 import './canvas-board.css';
 
 const MIN_ZOOM = 0.12;
@@ -15,6 +17,7 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const round = value => Math.round(value);
 
 const ICONS = {
+  find: 'M14.5 8.5a6 6 0 1 1-12 0 6 6 0 0 1 12 0zM13 13l4.5 4.5',
   select: 'M5 3l14 8-6 1.6L10 19z',
   hand: 'M8 11V5.5a1.5 1.5 0 0 1 3 0V10m0-5.5a1.5 1.5 0 0 1 3 0V10m0-4.5a1.5 1.5 0 0 1 3 0V12m0-3a1.5 1.5 0 0 1 3 0v6.5c0 3.5-2.5 6-6 6h-2.5c-2.5 0-4.2-1.6-5.2-3.8L4 13.5a1.6 1.6 0 0 1 2.8-1.5L8 14',
   sticky: 'M4 4h16v10l-6 6H4zM14 20v-6h6',
@@ -41,11 +44,15 @@ const ICONS = {
   chevron: 'M5 8l5 5 5-5',
 };
 
+const addTools = [
+  ['sticky', 'Add sticky note', 'Sticky', 'S'], ['note', 'Add note card', 'Note', 'N'],
+  ['task', 'Add task card', 'Task', 'T'], ['website', 'Add website card', 'Site', 'W'],
+  ['image', 'Add image card', 'Image', 'I'], ['frame', 'Add frame', 'Frame', 'F'],
+];
+
 function Icon({ name, size = 16 }) {
   return <svg aria-hidden="true" viewBox="0 0 20 20" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d={ICONS[name] || ICONS.select} /></svg>;
 }
-
-const KIND_LABEL = { note: 'Note', sticky: 'Sticky', task: 'Tasks', website: 'Website', image: 'Image', text: 'Text', frame: 'Frame' };
 
 function edgeGeometry(from, to) {
   const horizontal = Math.abs((to.x + to.w / 2) - (from.x + from.w / 2)) >= Math.abs((to.y + to.h / 2) - (from.y + from.h / 2));
@@ -148,6 +155,7 @@ export function CanvasBoard({
   const [menu, setMenu] = useState('');
   const [menuPos, setMenuPos] = useState({ left: 8, top: 64 });
   const [inspectorOpen, setInspectorOpen] = useState(() => (globalThis.innerWidth || 800) > 760);
+  const [finding, setFinding] = useState(false);
   const [saveState, setSaveState] = useState('saved');
   const [status, setStatus] = useState('');
   const [historyInfo, setHistoryInfo] = useState(() => historyFor(boot.board.id));
@@ -157,6 +165,12 @@ export function CanvasBoard({
   const rootRef = useRef(null);
   const viewportRef = useRef(null);
   const inspectorRef = useRef(null);
+  const findRef = useRef(null);
+  const searchRef = useRef(null);
+  const fitMode = useRef(null);
+  const panelWidth = useRef(0);
+  const adjustAfterGesture = useRef(false);
+  const jumpFrame = useRef(0);
   const worldRef = useRef(null);
   const nodeEls = useRef(new Map());
   const gesture = useRef(null);
@@ -174,8 +188,9 @@ export function CanvasBoard({
   const selectedEdgeNode = useMemo(() => board.edges.find(edge => edge.id === selectedEdge) || null, [board.edges, selectedEdge]);
   // A dock or tablet sidebar can leave a wide window with a narrow board.
   // Show help only when it fits. Selecting a card still opens its editor.
-  const showInspector = inspectorOpen && (selectedNode || selectedEdgeNode || selection.length > 1
-    || (size.width >= 900 && size.height >= 400));
+  const showInspector = finding || (inspectorOpen && Boolean(selectedNode || selectedEdgeNode || selection.length > 1
+    || (size.width >= 900 && size.height >= 400)));
+  const outline = finding || (!selection.length && !selectedEdgeNode);
   const counts = useMemo(() => taskCounts(board), [board]);
   const frameList = useMemo(() => board.nodes.filter(node => node.kind === 'frame'), [board.nodes]);
 
@@ -199,7 +214,8 @@ export function CanvasBoard({
     if (kind === 'error') notify?.(message, 'error');
   }
 
-  function setView(next, { persist = true } = {}) {
+  function setView(next, { persist = true, fit = null } = {}) {
+    fitMode.current = fit;
     const safe = { x: Number(next.x) || 0, y: Number(next.y) || 0, zoom: clamp(Number(next.zoom) || 1, MIN_ZOOM, MAX_ZOOM) };
     viewRef.current = safe;
     setViewState(safe);
@@ -229,6 +245,7 @@ export function CanvasBoard({
   }
 
   function selectNode(id, additive = false) {
+    setFinding(false);
     setSelectedEdge('');
     setSelection(current => {
       if (!additive) return current.length === 1 && current[0] === id ? current : [id];
@@ -257,6 +274,8 @@ export function CanvasBoard({
     if (element) nodeEls.current.set(id, element);
     else nodeEls.current.delete(id);
   }, []);
+  const chooseFromOutline = useCallback(node => actions.current.jump?.(node), []);
+  const dismissOutline = useCallback(() => actions.current.dismiss?.(), []);
   const cardPointerDown = useCallback((event, node) => actions.current.pointer?.(event, node), []);
   const cardDoubleClick = useCallback(node => actions.current.double?.(node), []);
   const cardOpenNote = useCallback(id => actions.current.note?.(id), []);
@@ -264,9 +283,51 @@ export function CanvasBoard({
   const cardToggleTask = useCallback((nodeId, taskId) => actions.current.toggle?.(nodeId, taskId), []);
   const cardAddTask = useCallback(nodeId => actions.current.add?.(nodeId), []);
 
-  function boardBounds(padding = 0) {
-    const bounds = nodeBounds(boardRef.current.nodes);
-    return { left: bounds.left - padding, top: bounds.top - padding, right: bounds.right + padding, bottom: bounds.bottom + padding, width: bounds.width + padding * 2, height: bounds.height + padding * 2 };
+  function visibleArea() {
+    const viewport = viewportRef.current;
+    const rect = viewport.getBoundingClientRect();
+    const panel = inspectorRef.current?.getBoundingClientRect();
+    const side = panel && window.matchMedia('(min-width: 641px)').matches;
+    const hud = viewport.querySelector('.cb-hud');
+    return {
+      width: Math.max(1, viewport.clientWidth - (side ? panel.width : 0)),
+      height: Math.max(1, panel && !side ? panel.top - rect.top : viewport.clientHeight - hud.offsetHeight),
+    };
+  }
+
+  function openFinder() {
+    setMenu('');
+    setFinding(true);
+    if (searchRef.current) {
+      searchRef.current.focus({ preventScroll: true });
+      searchRef.current.select();
+    }
+  }
+
+  function closePanel() {
+    if (!finding) setInspectorOpen(false);
+    setFinding(false);
+    findRef.current?.focus({ preventScroll: true });
+  }
+
+  function jumpTo(node, edit = false) {
+    setTool('select');
+    setConnectFrom('');
+    selectNode(node.id);
+    // The mobile sheet would cover the match. Enter or a tap opens the editor.
+    setInspectorOpen(edit || window.matchMedia('(min-width: 641px)').matches);
+    cancelAnimationFrame(jumpFrame.current);
+    jumpFrame.current = requestAnimationFrame(() => {
+      if (!viewportRef.current) return;
+      setView(revealBoardItem(node, viewRef.current, visibleArea(), true));
+      setZoomNotice('');
+      say('Selected ' + node.title);
+      // A distant card may be mounted only after applying the new viewport.
+      jumpFrame.current = requestAnimationFrame(() => {
+        const target = edit ? inspectorRef.current?.querySelector('input') : nodeEls.current.get(node.id);
+        target?.focus({ preventScroll: true });
+      });
+    });
   }
 
   const fitView = useCallback((animate = false, readable = false) => {
@@ -275,12 +336,40 @@ export function CanvasBoard({
     // Read the mounted panel here, including in callbacks scheduled before
     // React committed a board switch or a resize.
     setView(fitBoardView(boardRef.current.nodes, {
-      width: viewport.clientWidth, height: viewport.clientHeight, readable,
+      width: viewport.clientWidth, height: viewport.clientHeight - viewport.querySelector('.cb-hud').offsetHeight, readable,
       inspectorWidth: inspectorRef.current?.offsetWidth || 0,
       sidePanel: window.matchMedia('(min-width: 641px)').matches,
-    }));
+    }), { fit: readable ? 'auto' : 'all' });
     if (!animate) setZoomNotice('Fit to view');
   }, []);
+
+  // Refit only a fitted board. For a user-panned board, move just enough
+  // to reveal the selection. Never change the transform under a moving pointer.
+  function adjustSelection() {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const sideWidth = window.matchMedia('(min-width: 641px)').matches ? inspectorRef.current?.offsetWidth || 0 : 0;
+    const changed = panelWidth.current !== sideWidth;
+    panelWidth.current = sideWidth;
+    if (changed && fitMode.current && boardRef.current.nodes.length) {
+      fitView(false, fitMode.current === 'auto');
+    }
+    if (!selectedNode || finding || !showInspector) return;
+    const next = revealBoardItem(selectedNode, viewRef.current, visibleArea());
+    if (next !== viewRef.current) {
+      setView(next);
+      setZoomNotice('');
+    }
+  }
+  useLayoutEffect(() => {
+    if (gesture.current) adjustAfterGesture.current = true;
+    else adjustSelection();
+  }, [showInspector, finding, selectedId]);
+
+  function zoomCenter(factor) {
+    const area = visibleArea();
+    zoomAt(factor, area.width / 2, area.height / 2);
+  }
 
   const gestureTimer = useRef(0);
   const markGesture = useCallback(() => {
@@ -386,6 +475,7 @@ export function CanvasBoard({
   useEffect(() => () => {
     clearTimeout(viewTimer.current);
     clearTimeout(statusTimer.current);
+    cancelAnimationFrame(jumpFrame.current);
     saveView(boardRef.current.id, viewRef.current);
   }, []);
 
@@ -396,10 +486,9 @@ export function CanvasBoard({
   }
 
   function addCard(kind, point) {
-    const center = point || screenToWorld(
-      viewportRef.current.getBoundingClientRect().left + viewportRef.current.clientWidth / 2,
-      viewportRef.current.getBoundingClientRect().top + viewportRef.current.clientHeight / 2,
-    );
+    const area = visibleArea();
+    const rect = viewportRef.current.getBoundingClientRect();
+    const center = point || screenToWorld(rect.left + area.width / 2, rect.top + area.height / 2);
     const values = { x: round(center.x - 110), y: round(center.y - 80) };
     if (kind === 'website') { values.title = 'Website card'; values.url = ''; values.text = 'Double-click to add a link.'; }
     if (kind === 'image') { values.title = 'Image card'; }
@@ -411,7 +500,7 @@ export function CanvasBoard({
     const result = addNode(boardRef.current, kind, values);
     if (!result.node) { say(result.error, 'error'); return; }
     const next = apply(result.board, 'Add ' + KIND_LABEL[kind].toLowerCase());
-    setSelection([result.node.id]);
+    selectNode(result.node.id);
     setTool('select');
     setInspectorOpen(true);
     say(KIND_LABEL[kind] + ' added');
@@ -499,8 +588,8 @@ export function CanvasBoard({
     boardRef.current = next;
     setBoards(state.boards);
     setBoard(next);
-    setSelection([]);
-    setSelectedEdge('');
+    setFinding(false);
+    clearSelection();
     setHistoryInfo(historyFor(next.id));
     setInspectorOpen(false);
     const saved = loadView(next.id);
@@ -520,8 +609,8 @@ export function CanvasBoard({
     setBoards(state.boards);
     boardRef.current = next;
     setBoard(next);
-    setSelection([]);
-    setSelectedEdge('');
+    setFinding(false);
+    clearSelection();
     setHistoryInfo(historyFor(next.id));
     setMenu('');
     setView({ x: 0, y: 0, zoom: 1 }, { persist: false });
@@ -553,7 +642,7 @@ export function CanvasBoard({
     if (!node || node.tasks.length >= 24) return;
     const tasks = [...node.tasks, createTask({ title: 'New task' })];
     apply(updateNode(boardRef.current, nodeId, { tasks }), 'Add task');
-    setSelection([nodeId]);
+    selectNode(nodeId);
     setInspectorOpen(true);
   }
 
@@ -570,7 +659,8 @@ export function CanvasBoard({
   // ------------------------------------------------------------------ pointer
 
   function onCardPointerDown(event, node) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || event.target.closest('button, input, a')) return;
+    setFinding(false);
     event.stopPropagation();
     // A second finger turns a card drag into a pinch, the same as on the
     // background. This keeps zoom usable on touch screens anywhere.
@@ -607,11 +697,12 @@ export function CanvasBoard({
     if (!wasSelected) selectNode(node.id);
     setInspectorOpen(true);
     editStarted.current = false;
-    const ids = node.kind === 'frame' ? [node.id, ...frameChildren(boardRef.current, node.id).map(child => child.id)] : [node.id];
-    const origins = new Map(ids.map(id => {
-      const item = boardRef.current.nodes.find(entry => entry.id === id);
-      return [id, item ? { x: item.x, y: item.y } : null];
-    }));
+    const moving = new Set(wasSelected ? selection : [node.id]);
+    const origins = new Map();
+    for (const item of boardRef.current.nodes) {
+      if (moving.has(item.id) || moving.has(item.frameId)) origins.set(item.id, { x: item.x, y: item.y });
+    }
+    const ids = [...origins.keys()];
     gesture.current = {
       type: 'nodes', pointerId: event.pointerId, ids, primary: node, origins,
       startX: event.clientX, startY: event.clientY, dx: 0, dy: 0, moved: false, grid: snap,
@@ -746,6 +837,10 @@ export function CanvasBoard({
 
   function onPointerUp(event) {
     pointers.current.delete(event.pointerId);
+    if (!pointers.current.size && adjustAfterGesture.current) {
+      adjustAfterGesture.current = false;
+      requestAnimationFrame(() => actions.current.adjust?.());
+    }
     const current = gesture.current;
     if (!current) return;
     if (current.type === 'pinch') {
@@ -792,6 +887,7 @@ export function CanvasBoard({
   function onKeyDown(event) {
     if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]')) return;
     const target = event.target;
+    if (target !== document.body && !rootRef.current?.contains(target)) return;
     if (event.key === ' ' && target.closest?.('button')) return;
     const typing = target instanceof HTMLElement && (target.matches('input, textarea, select') || target.isContentEditable);
     const meta = event.metaKey || event.ctrlKey;
@@ -803,6 +899,17 @@ export function CanvasBoard({
     }
     if (meta && event.key.toLowerCase() === 'y' && !typing) { event.preventDefault(); redo(); return; }
     if (typing) return;
+    if (event.key === '/' || (meta && event.key.toLowerCase() === 'f')) {
+      event.preventDefault();
+      openFinder();
+      return;
+    }
+    if (event.key === 'Enter' && target.matches?.('.cb-card, .cb-frame')) {
+      const id = target.dataset.nodeId || target.dataset.frameId;
+      const node = boardRef.current.nodes.find(card => card.id === id);
+      if (node) { event.preventDefault(); jumpTo(node, true); }
+      return;
+    }
     if (meta && event.key.toLowerCase() === 'd') { event.preventDefault(); duplicate(); return; }
     if (meta && event.key.toLowerCase() === 'a') {
       event.preventDefault();
@@ -820,8 +927,8 @@ export function CanvasBoard({
     }
     if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); deleteSelection(); return; }
     if (event.key === ' ') { event.preventDefault(); spaceDown.current = true; viewportRef.current?.classList.add('is-panning'); return; }
-    if (event.key === '=' || event.key === '+') { event.preventDefault(); zoomAt(1.2, viewportRef.current.clientWidth / 2, viewportRef.current.clientHeight / 2); return; }
-    if (event.key === '-') { event.preventDefault(); zoomAt(1 / 1.2, viewportRef.current.clientWidth / 2, viewportRef.current.clientHeight / 2); return; }
+    if (event.key === '=' || event.key === '+') { event.preventDefault(); zoomCenter(1.2); return; }
+    if (event.key === '-') { event.preventDefault(); zoomCenter(1 / 1.2); return; }
     if (event.key === '0') { event.preventDefault(); fitView(); return; }
     if (event.key.startsWith('Arrow') && selection.length) {
       const step = event.shiftKey ? 32 : GRID;
@@ -912,31 +1019,20 @@ export function CanvasBoard({
 
   // ------------------------------------------------------------------ minimap
 
-  const minimap = useMemo(() => {
-    const bounds = boardBounds(120);
-    const scale = Math.min(Math.max(0.06, 150 / Math.max(1, bounds.width)), Math.max(0.06, 90 / Math.max(1, bounds.height)));
-    const viewLeft = (0 - view.x) / view.zoom;
-    const viewTop = (0 - view.y) / view.zoom;
-    return {
-      bounds, scale,
-      viewport: {
-        x: (viewLeft - bounds.left) * scale, y: (viewTop - bounds.top) * scale,
-        w: (size.width / view.zoom) * scale, h: (size.height / view.zoom) * scale,
-      },
-      cards: board.nodes.filter(node => node.kind !== 'frame' && node.id !== selectedId).slice(0, 220).map(node => ({
-        id: node.id, x: (node.x - bounds.left) * scale, y: (node.y - bounds.top) * scale,
-        w: Math.max(2, node.w * scale), h: Math.max(2, node.h * scale),
-      })),
-    };
-  }, [board.nodes, view, size, selectedId]);
+  const mapWidth = size.width - (showInspector ? 300 : 0);
+  const minimap = useMemo(() => mapWidth >= 640 && size.height > 360
+    ? boardMap(board.nodes, view, { width: mapWidth, height: size.height }) : null,
+  [board.nodes, view, mapWidth, size.height]);
 
   function minimapPointer(event) {
     event.stopPropagation();
     if (event.button !== 0) return;
     const rect = event.currentTarget.getBoundingClientRect();
-    const x = (event.clientX - rect.left) / rect.width * minimap.bounds.width + minimap.bounds.left;
-    const y = (event.clientY - rect.top) / rect.height * minimap.bounds.height + minimap.bounds.top;
-    setView({ zoom: viewRef.current.zoom, x: size.width / 2 - x * viewRef.current.zoom, y: size.height / 2 - y * viewRef.current.zoom });
+    const { x, y } = minimap.point((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+    const area = visibleArea();
+    const { zoom } = viewRef.current;
+    setView({ zoom, x: area.width / 2 - x * zoom, y: area.height / 2 - y * zoom });
+    setZoomNotice('');
   }
 
   const visibleNodes = useMemo(() => {
@@ -962,12 +1058,18 @@ export function CanvasBoard({
   keyHandler.current = onKeyDown;
   keyUpHandler.current = onKeyUp;
   actions.current = {
-    pointer: onCardPointerDown, toggle: toggleTask, add: addTask,
-    double: node => { setSelection([node.id]); setInspectorOpen(true); },
+    pointer: onCardPointerDown, toggle: toggleTask, add: addTask, adjust: adjustSelection,
+    jump: jumpTo, dismiss: closePanel,
+    double: node => { selectNode(node.id); setInspectorOpen(true); },
     note: id => onOpenNote?.(id), url: url => onOpenUrl?.(url),
   };
   const selectedSet = useMemo(() => new Set(selection), [selection]);
 
+  const small = size.width > 0 && size.width < 540;
+  const historyButtons = <div className="cb-history-buttons" role="group" aria-label="Canvas history">
+    <button type="button" className="cb-icon" onClick={undo} disabled={!historyInfo.canUndo} aria-label="Undo canvas change" title="Undo (Ctrl+Z)"><Icon name="undo" /></button>
+    <button type="button" className="cb-icon" onClick={redo} disabled={!historyInfo.canRedo} aria-label="Redo canvas change" title="Redo (Ctrl+Shift+Z)"><Icon name="redo" /></button>
+  </div>;
   const zoomPercent = round(view.zoom * 100);
   const toolButtons = [
     ['select', 'Select (V)', ICONS.select],
@@ -975,7 +1077,17 @@ export function CanvasBoard({
     ['connect', 'Connect (C)', ICONS.connect],
   ];
 
-  return <section className={`cb-root${showInspector ? ' has-inspector' : ''}`} ref={rootRef} tabIndex={-1} aria-label="Orbit Canvas visual workspace">
+  return <section onKeyDown={event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || menu) return;
+    if (finding) { event.preventDefault(); closePanel(); }
+    else if (selection.length || selectedEdge || connectFrom || tool !== 'select') {
+      event.preventDefault();
+      clearSelection();
+      setTool('select');
+      setConnectFrom('');
+      rootRef.current?.focus({ preventScroll: true });
+    }
+  }} className={`cb-root${showInspector ? ' has-inspector' : ''}`} ref={rootRef} data-small={small} data-layout={size.width < 740 ? 'compact' : size.width < 1100 ? 'medium' : 'wide'} tabIndex={-1} aria-label="Orbit Canvas visual workspace">
     <header className="cb-toolbar" onKeyDown={event => {
       if (event.key !== 'Escape' || !menu) return;
       event.preventDefault();
@@ -983,53 +1095,67 @@ export function CanvasBoard({
       setMenu('');
     }}>
       <div className="cb-toolbar-group cb-board-switcher">
-        <span className="cb-brand"><Icon name="frame" size={15} />Canvas</span>
         <label className="cb-board-select">
-          <span className="cb-sr">Choose a board</span>
+          <Icon name="tabs" size={15} /><span aria-hidden="true">Boards</span>
           <select value={board.id} onChange={event => switchBoard(event.target.value)} aria-label="Choose a board">
             {boards.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
           </select>
         </label>
-        <input className="cb-title-input" value={board.title} aria-label="Board title" maxLength={80}
-          onFocus={() => beginEdit('Rename board')}
-          onChange={event => renameBoard(event.target.value)}
-          onBlur={finishInspectorEdit} />
-        <span className={`cb-save is-${saveState}`} role="status">{saveState === 'saved' ? 'Saved on this device' : 'Not saved'}</span>
+        <div className="cb-board-name">
+          <input className="cb-title-input" value={board.title} aria-label="Board title" maxLength={80}
+            onFocus={() => beginEdit('Rename board')}
+            onChange={event => renameBoard(event.target.value)}
+            onBlur={finishInspectorEdit} />
+          <span className={`cb-save is-${saveState}`} role="status">
+            {saveState === 'saved' ? 'Saved on this device' : 'Not saved'}
+          </span>
+        </div>
+        <button type="button" className="cb-icon cb-find" ref={findRef} onClick={openFinder}
+          aria-label="Find on board" aria-keyshortcuts="/ Control+f Meta+f" title="Find on board (/)"><Icon name="find" size={18} /></button>
+        {small && historyButtons}
       </div>
-      <div className="cb-toolbar-group cb-tools" role="group" aria-label="Canvas tools">
-        {toolButtons.map(([id, label]) => <button key={id} type="button" className={`cb-tool${tool === id ? ' is-active' : ''}`} onClick={() => { setTool(id); setConnectFrom(''); }} aria-pressed={tool === id} title={label} aria-label={label}><Icon name={id} /></button>)}
-        <span className="cb-tool-sep" aria-hidden="true" />
-        <button type="button" className="cb-tool cb-add" onClick={() => addCard('sticky')} aria-label="Add sticky note" title="Add sticky note (S)"><Icon name="sticky" /><span>Sticky</span></button>
-        <button type="button" className="cb-tool cb-add" onClick={() => addCard('note')} aria-label="Add note card" title="Add note card (N)"><Icon name="note" /><span>Note</span></button>
-        <button type="button" className="cb-tool cb-add" onClick={() => addCard('task')} aria-label="Add task card" title="Add task card (T)"><Icon name="task" /><span>Task</span></button>
-        <button type="button" className="cb-tool cb-add" onClick={() => addCard('website')} aria-label="Add website card" title="Add website card (W)"><Icon name="website" /><span>Site</span></button>
-        <button type="button" className="cb-tool cb-add" onClick={() => addCard('image')} aria-label="Add image card" title="Add image card (I)"><Icon name="image" /><span>Image</span></button>
-        <button type="button" className="cb-tool cb-add" onClick={() => addCard('frame')} aria-label="Add frame" title="Add frame (F)"><Icon name="frame" /><span>Frame</span></button>
-      </div>
-      <div className="cb-toolbar-group cb-actions">
-        <div className="cb-menu-wrap">
-          <button type="button" className="cb-action" aria-label="Templates" onClick={event => showMenu('templates', event.currentTarget)} aria-expanded={menu === 'templates'} aria-haspopup="menu"><Icon name="template" /><span>Templates</span></button>
-          {menu === 'templates' && <div className="cb-menu" role="menu" aria-label="Canvas templates" style={menuPos}>
-            <p className="cb-menu-title">New board from template</p>
-            {BOARD_TEMPLATES.map(template => <button key={template.id} type="button" role="menuitem" onClick={() => createBoardFromTemplate(template.id)}>
-              <strong>{template.label}</strong><small>{template.description}</small>
+      <div className="cb-commands">
+        <div className="cb-toolbar-group cb-tools" role="group" aria-label="Canvas tools">
+          {toolButtons.map(([id, label]) => <button key={id} type="button" className={`cb-tool${tool === id ? ' is-active' : ''}`} onClick={() => { setTool(id); setConnectFrom(''); }} aria-pressed={tool === id} title={label} aria-label={label}><Icon name={id} /></button>)}
+          {small ? <div className="cb-menu-wrap">
+            <button type="button" className="cb-tool cb-insert" aria-label="Add card" aria-expanded={menu === 'add'}
+              aria-haspopup="menu" onClick={event => showMenu('add', event.currentTarget)}><Icon name="plus" size={18} /><span>Add</span></button>
+            {menu === 'add' && <div className="cb-menu cb-add-menu" role="menu" aria-label="Add to board" style={menuPos}>
+              {addTools.map(([kind, label]) => <button key={kind} type="button" role="menuitem"
+                onClick={() => { setMenu(''); addCard(kind); }}>
+                <Icon name={kind} />{label}
+              </button>)}
+            </div>}
+          </div> : <>
+            <span className="cb-tool-sep" aria-hidden="true" />
+            {addTools.map(([kind, label, short, shortcut]) => <button key={kind} type="button" className="cb-tool cb-add"
+              onClick={() => addCard(kind)} aria-label={label} title={label + ' (' + shortcut + ')'}>
+              <Icon name={kind} /><span>{short}</span>
             </button>)}
-          </div>}
+          </>}
         </div>
-        <button type="button" className="cb-action" aria-label="Tidy" onClick={tidy} title="Tidy layout (reduces overlap and crossings)"><Icon name="tidy" /><span>Tidy</span></button>
-        <div className="cb-history-buttons" role="group" aria-label="Canvas history">
-          <button type="button" className="cb-icon" onClick={undo} disabled={!historyInfo.canUndo} aria-label="Undo canvas change" title="Undo (Ctrl+Z)"><Icon name="undo" /></button>
-          <button type="button" className="cb-icon" onClick={redo} disabled={!historyInfo.canRedo} aria-label="Redo canvas change" title="Redo (Ctrl+Shift+Z)"><Icon name="redo" /></button>
+        <div className="cb-toolbar-group cb-actions">
+          <div className="cb-menu-wrap">
+            <button type="button" className="cb-action" aria-label="Templates" onClick={event => showMenu('templates', event.currentTarget)} aria-expanded={menu === 'templates'} aria-haspopup="menu"><Icon name="template" /><span>Templates</span></button>
+            {menu === 'templates' && <div className="cb-menu" role="menu" aria-label="Canvas templates" style={menuPos}>
+              <p className="cb-menu-title">New board from template</p>
+              {BOARD_TEMPLATES.map(template => <button key={template.id} type="button" role="menuitem" onClick={() => createBoardFromTemplate(template.id)}>
+                <strong>{template.label}</strong><small>{template.description}</small>
+              </button>)}
+            </div>}
+          </div>
+          <button type="button" className="cb-action" aria-label="Tidy" onClick={tidy} title="Tidy layout (reduces overlap and crossings)"><Icon name="tidy" /><span>Tidy</span></button>
+          {!small && historyButtons}
+          <div className="cb-menu-wrap">
+            <button type="button" className="cb-action" aria-label="Export" onClick={event => showMenu('export', event.currentTarget)} aria-expanded={menu === 'export'} aria-haspopup="menu"><Icon name="export" /><span>Export</span><Icon name="chevron" size={11} /></button>
+            {menu === 'export' && <div className="cb-menu cb-export-menu" role="menu" aria-label="Export board" style={menuPos}>
+              <button type="button" role="menuitem" onClick={exportPng}><strong>PNG image</strong><small>Raster image for slides and chat.</small></button>
+              <button type="button" role="menuitem" onClick={exportSvg}><strong>SVG vector</strong><small>Sharp at every size. Always supported.</small></button>
+              <button type="button" role="menuitem" onClick={exportMarkdown}><strong>Markdown outline</strong><small>Cards, tasks and connections as text.</small></button>
+            </div>}
+          </div>
+          <button type="button" className="cb-action cb-switch" onClick={() => onSwitchTabs?.()} aria-label="Tabs view" title="Open the tab overview"><Icon name="tabs" /><span>Tabs</span></button>
         </div>
-        <div className="cb-menu-wrap">
-          <button type="button" className="cb-action" aria-label="Export" onClick={event => showMenu('export', event.currentTarget)} aria-expanded={menu === 'export'} aria-haspopup="menu"><Icon name="export" /><span>Export</span><Icon name="chevron" size={11} /></button>
-          {menu === 'export' && <div className="cb-menu cb-export-menu" role="menu" aria-label="Export board" style={menuPos}>
-            <button type="button" role="menuitem" onClick={exportPng}><strong>PNG image</strong><small>Raster image for slides and chat.</small></button>
-            <button type="button" role="menuitem" onClick={exportSvg}><strong>SVG vector</strong><small>Sharp at every size. Always supported.</small></button>
-            <button type="button" role="menuitem" onClick={exportMarkdown}><strong>Markdown outline</strong><small>Cards, tasks and connections as text.</small></button>
-          </div>}
-        </div>
-        <button type="button" className="cb-action cb-switch" onClick={() => onSwitchTabs?.()} aria-label="Tabs view" title="Open the tab overview"><Icon name="tabs" /><span>Tabs</span></button>
       </div>
     </header>
 
@@ -1037,13 +1163,13 @@ export function CanvasBoard({
       onPointerDown={onViewportPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp} onLostPointerCapture={event => { if (gesture.current?.pointerId === event.pointerId) gesture.current = null; }}
       aria-label="Infinite canvas. Drag the background to pan. Scroll to zoom.">
-      <div className="cb-world" ref={worldRef} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
+      <div className="cb-world" ref={worldRef} style={{ '--cb-zoom': view.zoom, transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
         {frameList.map(frame => <section key={frame.id}
           className={`cb-frame cb-color-${frame.color}${selection.includes(frame.id) ? ' is-selected' : ''}`}
           style={{ left: frame.x, top: frame.y, width: frame.w, height: frame.h }}
-          data-frame-id={frame.id}
+          data-frame-id={frame.id} tabIndex={0} ref={element => registerNode(frame.id, element)}
           onPointerDown={event => onCardPointerDown(event, frame)}
-          onDoubleClick={() => { setSelection([frame.id]); setInspectorOpen(true); }}
+          onDoubleClick={() => { selectNode(frame.id); setInspectorOpen(true); }}
           aria-label={'Frame: ' + frame.title}>
           <span className="cb-frame-title"><Icon name="frame" size={12} />{frame.title}</span>
         </section>)}
@@ -1055,7 +1181,7 @@ export function CanvasBoard({
             </marker>
           </defs>
           {edges.map(edge => <g key={edge.id} className={`cb-edge${selectedEdge === edge.id ? ' is-selected' : ''}`}>
-            <path className="cb-edge-hit" d={edge.geometry.d} onPointerDown={event => { event.stopPropagation(); setSelectedEdge(edge.id); setSelection([]); setInspectorOpen(true); }} />
+            <path className="cb-edge-hit" d={edge.geometry.d} onPointerDown={event => { event.stopPropagation(); setFinding(false); setSelectedEdge(edge.id); setSelection([]); setInspectorOpen(true); }} />
             <path className="cb-edge-line" d={edge.geometry.d} markerEnd={edge.arrow ? 'url(#cb-arrowhead)' : undefined} />
             {edge.label && <text className="cb-edge-label" x={edge.geometry.cx} y={edge.geometry.cy - 8} textAnchor="middle">{edge.label}</text>}
           </g>)}
@@ -1092,12 +1218,12 @@ export function CanvasBoard({
         </div>
       </div>}
 
-      <aside className="cb-minimap" aria-label="Canvas minimap">
+      {minimap && <aside className="cb-minimap" aria-label="Canvas minimap">
         <div className="cb-minimap-map" onPointerDown={minimapPointer} role="presentation">
           {minimap.cards.map(card => <i key={card.id} className={selection.includes(card.id) ? 'is-selected' : ''} style={{ left: card.x, top: card.y, width: card.w, height: card.h }} />)}
           <span className="cb-minimap-view" style={{ left: minimap.viewport.x, top: minimap.viewport.y, width: minimap.viewport.w, height: minimap.viewport.h }} />
         </div>
-      </aside>
+      </aside>}
 
       <div className="cb-hud">
         <div className="cb-hud-copy" role="status" aria-live="polite">
@@ -1106,9 +1232,9 @@ export function CanvasBoard({
           {zoomNotice && <em>{zoomNotice}</em>}
         </div>
         <div className="cb-zoom" role="group" aria-label="Canvas zoom">
-          <button type="button" onClick={() => zoomAt(1 / 1.2, viewportRef.current.clientWidth / 2, viewportRef.current.clientHeight / 2)} aria-label="Zoom out"><Icon name="minus" size={15} /></button>
+          <button type="button" onClick={() => zoomCenter(1 / 1.2)} aria-label="Zoom out"><Icon name="minus" size={15} /></button>
           <output aria-label="Zoom level">{zoomPercent}%</output>
-          <button type="button" onClick={() => zoomAt(1.2, viewportRef.current.clientWidth / 2, viewportRef.current.clientHeight / 2)} aria-label="Zoom in"><Icon name="plus" size={15} /></button>
+          <button type="button" onClick={() => zoomCenter(1.2)} aria-label="Zoom in"><Icon name="plus" size={15} /></button>
           <button type="button" onClick={() => fitView()} aria-label="Zoom to fit" title="Zoom to fit (0)"><Icon name="fit" size={15} /></button>
           <button type="button" className={`cb-snap${snap ? ' is-on' : ''}`} onClick={() => setSnap(value => !value)} aria-pressed={snap} aria-label="Snap to grid" title="Snap to grid">Snap</button>
         </div>
@@ -1117,10 +1243,11 @@ export function CanvasBoard({
 
     {showInspector && <aside ref={inspectorRef} className="cb-inspector" aria-label="Card settings">
       <header>
-        <strong>{selectedEdge ? 'Connection' : selection.length > 1 ? selection.length + ' cards' : selectedNode ? KIND_LABEL[selectedNode.kind] : 'Canvas'}</strong>
-        <button type="button" className="cb-icon" onClick={() => setInspectorOpen(false)} aria-label="Close card settings"><Icon name="close" size={14} /></button>
+        <strong>{outline ? 'Board outline' : selectedEdge ? 'Connection' : selectedNode ? KIND_LABEL[selectedNode.kind] : selection.length + ' cards'}</strong>
+        <button type="button" className="cb-icon" onClick={closePanel} aria-label="Close card settings"><Icon name="close" size={14} /></button>
       </header>
-      {selectedEdge && selectedEdgeNode ? <div className="cb-fields">
+      {outline ? <BoardOutline key={board.id} nodes={board.nodes} onChoose={chooseFromOutline} onDismiss={dismissOutline}
+        searchRef={searchRef} autoFocus={finding} /> : selectedEdgeNode ? <div className="cb-fields">
         <label>Label<input value={selectedEdgeNode.label} maxLength={80}
           onFocus={() => beginEdit('Edit connection')}
           onChange={event => updateEdgeLabel(event.target.value)}
@@ -1184,14 +1311,6 @@ export function CanvasBoard({
         {selection.length === 1 && selectedNode?.kind === 'frame' && <div className="cb-inspector-actions">
           <button type="button" className="cb-secondary" onClick={ungroupSelection}>Ungroup frame</button>
           <button type="button" className="cb-danger" onClick={deleteSelection}><Icon name="trash" size={14} />Delete frame</button>
-        </div>}
-        {!selection.length && <div className="cb-help">
-          <p><b>Pan</b> drag the background or hold Space</p>
-          <p><b>Zoom</b> scroll, pinch or use + / −</p>
-          <p><b>Select</b> click, Shift-click or drag a box</p>
-          <p><b>Connect</b> press C, then click two cards</p>
-          <p><b>Move</b> arrow keys. Hold Shift for 32 px</p>
-          <p><b>Undo</b> Ctrl Z · <b>Redo</b> Ctrl Shift Z</p>
         </div>}
       </div>}
     </aside>}

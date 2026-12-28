@@ -4732,3 +4732,82 @@ test('device release · saved claims link only to their own evidence, including 
   assert.equal(await links.first().getAttribute('title'), 'Dawn');
   assert.equal(await links.last().getAttribute('title'), 'Dusk');
 });
+
+test('Canvas outline finds an unmounted card and jumps to an open task with the keyboard', async t => {
+  const { page, button, calls } = await launch(t);
+  await page.evaluate(() => {
+    const nodes = Array.from({ length: 122 }, (_, i) => ({
+      id: 'node-cell-' + i, kind: 'sticky', title: 'Item ' + i, x: i * 260, y: 50,
+    }));
+    Object.assign(nodes.at(-1), { kind: 'task', title: 'Supplies', tasks: [
+      { title: 'Return the projector', done: true }, { title: 'Reserve the café room' },
+    ] });
+    const board = { id: 'board-offscreen', title: 'Workshop', nodes, edges: [] };
+    localStorage.setItem('orbit.boards.v1', JSON.stringify({ version: 1, boards: [board], activeId: board.id }));
+    localStorage.setItem('orbit.board-view.v1', JSON.stringify({ [board.id]: { x: 48, y: 1, zoom: 1 } }));
+  });
+  await button('Canvas').click();
+  await page.locator('.cb-card').first().waitFor();
+  const last = page.locator('[data-node-id="node-cell-121"]');
+  assert.equal(await last.count(), 0);
+  await button('Find on board').click();
+  const find = page.getByRole('combobox', { name: 'Find a card or task' });
+  await find.fill('cafe room');
+  assert.equal(await page.locator('.cb-find-row').count(), 1);
+  await find.press('Escape');
+  assert.equal(await find.inputValue(), '');
+  await button('Open tasks · 1').click();
+  assert.match(await page.locator('.cb-find-row').innerText(), /Supplies/);
+  await find.press('Enter');
+  await page.locator('[data-node-id="node-cell-121"]:focus').waitFor();
+  const { x, width } = await last.boundingBox();
+  assert.ok(x > (await page.locator('.cb-viewport').boundingBox()).x);
+  assert.ok(x + width < (await page.locator('.cb-inspector').boundingBox()).x);
+  await page.keyboard.press('/');
+  assert.ok(await find.evaluate(el => el === document.activeElement));
+  await find.fill('Item 1');
+  await find.press('ArrowDown');
+  await find.press('Enter');
+  await page.locator('[data-node-id="node-cell-10"]:focus').waitFor();
+  assert.deepEqual(calls, []);
+});
+
+test('Canvas opening the tablet inspector keeps the entire fitted board in view without another Fit click', async t => {
+  const { page, button } = await launch(t, '/', { viewport: { width: 1024, height: 640 } });
+  await button('Canvas').click();
+  const third = page.locator('.cb-card').nth(2);
+  await third.click();
+  await page.locator('.cb-inspector').waitFor();
+  await page.waitForFunction(() => {
+    const left = document.querySelector('.cb-viewport').getBoundingClientRect().left;
+    const right = document.querySelector('.cb-inspector').getBoundingClientRect().left;
+    return [...document.querySelectorAll('.cb-card')].every(card => {
+      const rect = card.getBoundingClientRect();
+      return rect.left >= left && rect.right <= right;
+    });
+  });
+  assert.equal(await page.locator('.cb-minimap').count(), 0);
+  const oldWidth = (await third.boundingBox()).width;
+  await button('Close card settings').click();
+  await page.waitForFunction(w => document.querySelector('.cb-card').getBoundingClientRect().width > w, oldWidth);
+});
+
+test('Canvas on a small phone keeps fitted titles, short actions and a single active destination', async t => {
+  const { page, button } = await launch(t, '/', { viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true });
+  await page.locator('[data-mobile=canvas]').tap();
+  await button('Zoom to fit').tap();
+  assert.ok(await page.locator('.cb-card h3').last().isVisible());
+  assert.ok((await page.locator('.cb-toolbar').boundingBox()).height <= 116);
+  assert.equal(await page.locator('[data-mobile=home]').getAttribute('aria-current'), 'false');
+  assert.equal(await page.locator('[data-mobile=canvas]').getAttribute('aria-pressed'), 'true');
+  await button('Find on board').tap();
+  await page.getByRole('combobox', { name: 'Find a card or task' }).fill('Idea six');
+  await page.locator('.cb-find-row').first().tap();
+  await page.locator('.cb-card.is-selected:focus').waitFor();
+  assert.match(await page.locator('.cb-card.is-selected').innerText(), /Idea six/);
+  assert.equal(await page.locator('.cb-inspector').count(), 0);
+  await button('Add card').tap();
+  await page.getByRole('menuitem', { name: 'Add task card' }).tap();
+  await page.locator('.cb-task-editor').waitFor();
+  assert.equal(await page.locator('.cb-card').count(), 7);
+});
