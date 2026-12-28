@@ -17,7 +17,7 @@ function row(item) {
 // Do not render the contents of a note, chat or another untrusted record.
 export function backupPreview(checked, prior) {
   const date = new Date(typeof checked.backup.createdAt === 'string' ? checked.backup.createdAt : '');
-  const when = Number.isFinite(date.getTime()) ? date.toLocaleString() + ' · ' : '';
+  const when = Number.isFinite(date.getTime()) ? date.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) + ' · ' : '';
   const groups = [...DATA_GROUPS, { id: 'other', label: 'Other Orbit data' }];
   const fields = groups.map(group => {
     const items = checked.items.filter(item => item.group === group.id && item.change !== 'same');
@@ -31,7 +31,7 @@ export function backupPreview(checked, prior) {
       <div>
         <p class="pc-eyebrow">Device backup</p>
         <h2 id="privacy-title">${checked.changed ? 'Choose what to restore' : 'Already up to date'}</h2>
-        <p class="pc-lead">${escape(when)}${count(checked.count)} · ${escape(checked.text)}</p>
+        <p class="pc-lead">${escape(when)}<span>${count(checked.count)} · ${escape(checked.text)}</span></p>
       </div>
       <button type="button" class="pc-icon-button" data-privacy-close aria-label="Close Privacy Center">×</button>
     </header>

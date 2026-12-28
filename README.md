@@ -34,6 +34,14 @@ Closing the pane can keep the active embedded website running in its sandbox to 
 
 Before embedding a site, Orbit checks its public response, including redirects. Sites can block embedding with X-Frame-Options or CSP. On a failed page, choose **Retry**, **Open in Reader View**, **Summarize with Turbo AI** or **Open Externally**. Reader View shows public text and keeps site code out of the workspace. Select text and choose **Highlight** to save a quote on this device; open **Highlights** to locate it, add or edit a note, or remove it. Notes also appear with the highlight on Orbit Today. A sign-in page, verification screen or site that builds its content entirely with JavaScript may have no readable article. Use **Open Externally** to continue on the original website. You can also switch to **Reader** if a browser reports a blank frame as loaded.
 
+### Find and edit Canvas cards
+
+In either search bar, type `is:board` for boards, `is:card forecast` for card titles and text, or `is:task` for unfinished tasks. Try `show my unfinished canvas tasks` or `is:task folder:"Garden project"`. Selecting a task opens its board and focuses the checkbox. Press **Space** to complete it. Save a reusable search with `save filter is:task`, then find it under `show my saved filters`. Ordinary queries leave the board store alone.
+
+On Canvas, **Ctrl F**, **⌘ F** or **/** opens **Find on board**. Use the arrow keys and **Enter** to jump to a match, including cards outside the current view. The outline can filter open tasks or expand the search to all boards. **0** fits the board around the visible editor.
+
+If another window has changed a board, **Save a copy** keeps both versions. A failed save keeps a draft in the current tab. Retry or export it before closing or reloading. If Orbit can only read part of an older board, save the visible cards as a separate copy to preserve the original. On an external image card, **Load image** contacts the displayed host. Only use trusted links. A host that blocks anonymous previews may refuse the image.
+
 ### Manage sources and browsing sessions
 
 Press **Alt Shift M**, choose the tab count beside open sources, or type `manage tabs` in either search field. Try `Move my biology tabs to Study`, `Show duplicate tabs` or `Save tab session called Field Lab`. Commands stay on this device and open a preview. Use **Details** to move a tab, assign it to a group or change its order without dragging. Cleanup only offers bulk closure for identical addresses in the same space. Active and pinned copies stay open during duplicate cleanup.
@@ -75,6 +83,10 @@ Ask **What can you do?**, **Show help** or **Give me examples** in either chat f
 With **Browse Web** set to **Auto**, public topics go to the appropriate source. Wikipedia supplies reference passages, MDN supplies developer documentation, Hacker News supplies recent technology stories and Crossref supplies scholarly results. TurboStocks shows daily closes and historical data from Yahoo Finance. Reference answers show excerpts as the sources arrive. Comparisons such as **Compare Earth and Mars** search both subjects and retain the source for each passage. Choose **Quiz me on Mars** to practice recall using the Mars passage you just read. Short, repeated lookups can reuse results for one minute.
 
 Select **Browse Web → Off** to use only the on-device model for general questions. Choose **Load local model** to install the selected model. The default Lite download is about 162 MB. Later loads can use the saved files. Replies stream from the local worker. Calculations, tab lookups and summaries of available text work without downloading the model. No hosted model key is needed for these features.
+
+### Check the evidence for an answer
+
+Try **What supports the second claim?**, **Show both sides of claim 2** or **Quote source 1** after a sourced reply. Both chats use the saved excerpts for these questions and keep the original source numbering. A quotation must appear in the linked excerpt. Orbit flags missing or conflicting evidence. Check the original page for context and more recent information.
 
 ### Ask about a passage
 
@@ -171,6 +183,8 @@ The [December reliability audit](docs/audit/README.md) includes mobile screensho
 npm test
 npm run test:eval
 npm run test:reliability
+npm run test:evidence
+npm run test:search-bench -- --out /tmp/orbit-search.json
 npx playwright install chromium
 npm run test:browser
 npm run test:offline
@@ -213,6 +227,8 @@ The build writes `orbit-version.json` with the Git commit, the entry filename an
 
 Open **Workspace settings → Open Privacy Center** to control history, drafts, chats, Reader requests and online AI. Network controls take effect in other open Orbit windows on the same origin. Private sessions suppress new stored activity in that tab. They still permit online requests unless you disable those separately. End a private session to discard unsaved activity and reopen the earlier workspace. If you resume saving after disabling it, reload when prompted to keep the intervening drafts private.
 
-**Download backup** creates an unencrypted JSON file from saved records. It can contain personal notes, chat history, saved readings, research and memory. Keep it somewhere private. It excludes model downloads, session drafts, recovery copies and privacy switches. **Choose backup file** checks the format, checksum and contents, then previews replacements and additions. Only records in the file are restored. An entire record, such as the notes collection, can hold many individual items. Save a current backup before replacing it. **Undo last restore** protects newer edits.
+In Workspace settings under **Data and backup**, **Download full backup** creates an unencrypted JSON file from saved records. It can contain personal notes, chat history, saved readings, research and memory. Keep it somewhere private. It excludes model downloads, session drafts, recovery copies and privacy switches.
+
+**Restore from file** checks the format, checksum and contents on this device. Review the additions and replacements, then select the records you want. **Each replacement overwrites the whole record**, which can include an entire collection of notes or boards. Back up current work first. When the file contains both additions and replacements, **Missing only** preserves everything already saved. Unchanged records are skipped. If a selected record changes after review, Orbit asks you to reopen the file. **Undo last restore** in the Privacy Center protects later edits.
 
 **Recently cleared** keeps up to eight undo copies for up to seven days. A session draft's recovery copy remains in that tab's session storage. If storage cannot hold an undo copy, Cancel keeps the originals. Permanent deletion requires a separate confirmation. Reload other open windows when prompted after a restore or clear. Copy any unsaved work first.

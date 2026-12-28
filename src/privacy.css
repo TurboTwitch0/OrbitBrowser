@@ -97,6 +97,8 @@ html[data-private-session] .orbit-split, .orbit-reload-data ~ #orbit-root .orbit
 .pc-message[role="alert"] { background: #ff87541a; border-color: #ff875443; color: #ffd2bc; }
 .pc-review { grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px; overflow: hidden; }
 .pc-review .pc-head h2 { margin: 5px 0 7px; }
+.pc-review .pc-lead { text-wrap: balance; }
+.pc-review .pc-lead span { white-space: nowrap; }
 .pc-review .pc-eyebrow { color: #ffb487; }
 .pc-review-body { overflow-y: auto; overscroll-behavior: contain; min-width: 0; padding: 1px 6px 3px 2px; }
 .pc-review-body > p, .pc-review-footer p { margin: 0; color: #c5c0d0; font-size: 13px; line-height: 1.5; }
