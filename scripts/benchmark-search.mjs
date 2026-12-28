@@ -5,6 +5,8 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { searchWorkspace, findPassage, autocomplete, loadSavedSearches, saveSearch, parseSearchQuery } from '../src/search-engine.js';
 import { suggestions } from '../src/intent.js';
+import { BOARD_STORE, createNode, createTask, emptyBoard } from '../src/board-system.js';
+import { clearBoardSearch } from '../src/board-search.js';
 
 const spacesList = ['home', 'study', 'workshop'];
 const topics = [
@@ -176,8 +178,50 @@ const passageStart = performance.now();
 const passage = findPassage(spaces[1].tabs[0].searchText || spaces[1].tabs[0].excerpt, 'activation energy');
 const passageMs = performance.now() - passageStart;
 
+// Exercise the same queries with and without reusing the parsed records.
+// Alternate order and check each result so time cannot improve by dropping hits.
+function canvasTyping() {
+  const board = emptyBoard({ title: 'Summer reading research' });
+  board.nodes = Array.from({ length: 600 }, (_, i) => createNode(i % 4 ? 'sticky' : 'task', {
+    title: 'Daily meeting ' + i,
+    text: 'New chapter on gardens and water conservation patterns, with supporting references in the appendix. '.repeat(15) + i,
+    tasks: i % 4 ? [] : Array.from({ length: 8 }, (_, j) => createTask({ title: 'Write a summary of chapter ' + i + ' on page ' + (i * 8 + j) })),
+  }));
+  const raw = JSON.stringify({ version: 1, activeId: board.id, boards: [board] });
+  store.set(BOARD_STORE, raw);
+  const report = { cards: board.nodes.length, bytes: Buffer.byteLength(raw) };
+  for (const [kind, term] of [['card', 'conservation'], ['task', 'summary']]) {
+    const times = { reparse: [], reuse: [] };
+    const expected = new Map();
+    for (let trial = 0; trial < 4; trial++) {
+      for (const mode of trial % 2 ? ['reuse', 'reparse'] : ['reparse', 'reuse']) {
+        clearBoardSearch();
+        for (let i = 0; i <= term.length; i++) {
+          const query = 'is:' + kind + ' ' + term.slice(0, i);
+          if (mode === 'reparse') clearBoardSearch();
+          const start = performance.now();
+          const matches = suggestions(query, [], []).groups.flatMap(group => group.items);
+          times[mode].push(performance.now() - start);
+          const ids = matches.map(item => item.taskId || item.nodeId).join(',');
+          if (!ids || (expected.has(query) && ids !== expected.get(query))) misses.push(query);
+          expected.set(query, ids);
+        }
+      }
+    }
+    report[kind] = Object.fromEntries(Object.entries(times).map(([mode, rows]) => {
+      rows.sort((a, b) => a - b);
+      const p = fraction => Number(rows[Math.floor(rows.length * fraction)].toFixed(2));
+      return [mode, { samples: rows.length, medianMs: p(.5), p95Ms: p(.95) }];
+    }));
+  }
+  clearBoardSearch();
+  store.delete(BOARD_STORE);
+  return report;
+}
+
 const warm = timings.filter(item => !item.cold).map(item => item.ms).sort((a, b) => a - b);
 const summary = {
+  canvas: canvasTyping(),
   workspace: {
     spaces: spaces.length, tabs: totalTabs, notesInInput: notes.length,
     savedReadings: 12, savedChats: 60, highlights: 240, textCharacters: totalChars,
@@ -207,7 +251,8 @@ if (misses.length) {
   console.error('Unexpected misses:', misses);
   process.exitCode = 1;
 }
-const output = resolve('evals/search-benchmark.json');
+const out = process.argv.indexOf('--out');
+const output = resolve(out < 0 ? 'evals/search-benchmark.json' : process.argv[out + 1]);
 await mkdir(dirname(output), { recursive: true });
 await writeFile(output, JSON.stringify(summary, null, 2) + '\n');
 console.log(JSON.stringify({ ...summary, timings: undefined, suggestionTimings: undefined }, null, 2));

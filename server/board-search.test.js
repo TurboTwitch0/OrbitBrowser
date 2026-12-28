@@ -62,6 +62,14 @@ test('open task results carry three stable identifiers and stop matching immedia
   assert.equal(matches('is:card seeds')[0].nodeId, tasks.id);
 });
 
+test('a matching card stays discoverable for every typed prefix without listing unrelated cards', t => {
+  const { note } = setup(t);
+  for (const query of ['f', 'fo', 'for', 'fore', 'forecast']) {
+    assert.deepEqual(matches('is:card ' + query).map(item => item.nodeId), [note.id]);
+  }
+  assert.deepEqual(matches('is:card x'), []);
+});
+
 test('missing legacy task IDs are shared with the editor as soon as a result is picked', t => {
   const { tasks, persist } = setup(t);
   tasks.tasks = [{ text: 'Legacy task' }];

@@ -530,7 +530,10 @@ function frequencyFor(doc, context) {
 
 function scoreDoc(doc, parsed, context) {
   const query = parsed.folded;
-  const tokens = parsed.tokenList;
+  // While typing inside a board filter, keep matching a word prefix
+  // through its first two letters. Broad workspace searches stay stricter.
+  const shortBoardPrefix = doc.type === 'board' && /^[\p{L}\p{N}]{1,2}$/u.test(query);
+  const tokens = shortBoardPrefix ? [query] : parsed.tokenList;
   if (parsed.phrases?.length) {
     const title = fold(doc.title);
     let body;
@@ -552,7 +555,11 @@ function scoreDoc(doc, parsed, context) {
   let concepts = 0;
   let bodyTokens;
   for (const token of tokens) {
-    const hit = titleFold.includes(token) ? 2 : tokenMatches(token, bodyTokens ??= documentTokens(doc.text), titleFold, tags);
+    let hit = titleFold.includes(token) ? 2 : tokenMatches(token, bodyTokens ??= documentTokens(doc.text), titleFold, tags);
+    if (!hit && shortBoardPrefix) {
+      const prefix = token.length === 2 ? bodyTokens.seeds.has(token) : bodyTokens.list.some(word => word.startsWith(token));
+      if (prefix) hit = .74;
+    }
     if (hit) { exactCoverage += hit === 2 ? 1.15 : hit; hits += 1; continue; }
     // A query word with no exact match can still find one close synonym that
     // is really present in this item. Exact words keep the higher rank.
