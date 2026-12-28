@@ -53,7 +53,7 @@ export function mountPrivacyCenter(root, { notify } = {}) {
 
       '<section class="pc-section" aria-labelledby="pc-leave-title"><div class="pc-section-head"><h3 id="pc-leave-title">What can leave this device</h3></div>' +
       '<ul class="pc-list">' +
-      '<li><strong>Search text</strong> goes to Orbit’s search service, then to Wikipedia, MDN, Crossref or Hacker News. No notes or chat history are sent.</li>' +
+      '<li><strong>Web searches</strong> go to Orbit, then to Mwmbl or Wiby. Opening a separate search engine sends your search to that site. Reference searches use Wikipedia, MDN, Crossref or Hacker News. Orbit sends only your query, without notes or chat history.</li>' +
       '<li><strong>A public page address</strong> goes to the Reader service and then to that website when you open Reader View.</li>' +
       '<li><strong>Your chat message and up to four earlier messages</strong> go to the hosted AI service only after you connect with an access code.</li>' +
       '<li><strong>A stock ticker</strong> goes to a market data service. <strong>Model files</strong> download from a model host when you choose an on-device model.</li>' +

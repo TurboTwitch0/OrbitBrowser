@@ -90,7 +90,7 @@ const REGISTRY = CATALOG.map(([key, label, group, feature, storage]) => ({
   key, label, group, feature: feature || null, storage: storage || 'local',
 }));
 const BY_KEY = new Map(REGISTRY.map(entry => [entry.key, entry]));
-const AI_PATHS = new Set(['/api/turbo-chat', '/api/orbit-sources', '/api/orbit-web', '/api/orbit-instant', '/api/orbit-market']);
+const AI_PATHS = new Set(['/api/turbo-chat', '/api/orbit-sources', '/api/orbit-web', '/api/orbit-search', '/api/orbit-instant', '/api/orbit-market']);
 const READER_PATH = '/api/orbit-reader';
 const LOCAL = () => { try { return globalThis.localStorage; } catch { return null; } };
 const SESSION = () => { try { return globalThis.sessionStorage; } catch { return null; } };

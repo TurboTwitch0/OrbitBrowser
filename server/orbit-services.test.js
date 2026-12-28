@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { createSourcesHandler } from '../api/orbit-sources.js';
+import { createSearchHandler, webMatches } from '../api/orbit-search.js';
 import { createInstantHandler, parseRates } from '../api/orbit-instant.js';
 import reader from '../api/orbit-reader.js';
 import { publicPost, sendJSON } from './requests.js';
@@ -29,6 +30,95 @@ function run(handler, body, { method = 'POST', origin = 'https://orbit.example.c
     headers: { host: 'orbit.example.com', origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin', ...headers },
   }, response).then(() => response);
 }
+
+test('ordinary web searches only send submitted public text to a fixed index', async () => {
+  let sent = 0;
+  const search = createSearchHandler({ fetchIndex: async (url, options) => {
+    sent++;
+    assert.equal(url.origin + url.pathname, 'https://api.mwmbl.org/api/v2/search/');
+    assert.deepEqual([...url.searchParams], [['q', 'C++ books & tutorials #1']]);
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.redirect, 'error');
+    return Response.json({ results: [{ title: 'C++ books', url: 'https://books.example.org/cpp', content: 'Programming tutorials' }] });
+  } });
+  for (const query of ['file:///local', 'https://example.com/', 'is:note private', 'my saved chats', 'show my notes',
+    '/model tell a story', 'Remember that I like skiing', 'secret=hidden', 'user@example.org', 'x'.repeat(1201), null]) {
+    assert.equal((await run(search, { query })).statusCode, 400, query);
+  }
+  const body = { query: 'C++ books & tutorials #1' };
+  assert.equal((await run(search, body, { origin: 'https://another.example.org' })).statusCode, 403);
+  assert.equal((await run(search, { ...body, url: 'https://example.org/' })).statusCode, 400);
+  assert.equal(sent, 0);
+  const response = await run(search, body);
+  assert.equal(sent, 1);
+  assert.equal(response.headers['Cache-Control'], 'private, no-store');
+  assert.deepEqual(JSON.parse(response.body), { provider: 'mwmbl', results: [
+    { title: 'C++ books', snippet: 'Programming tutorials', url: 'https://books.example.org/cpp' },
+  ] });
+});
+
+test('web results exclude untrusted URLs, deduplicate pages and rank the requested subject', () => {
+  const result = (url, title = 'Orbit guide') => ({ url, title, content: '<b>A</b> guide to Orbit' });
+  const rows = webMatches('Orbit', 'mwmbl', { results: [
+    ...['javascript:alert(1)', 'example.org', 'http://example.org', 'https://127.0.0.1', 'https://a:b@example.org',
+      'https://example.org/?token=123', 'https://orbit.example.com/', 'https://bad.test/'].map(url => result(url)),
+    result('https://learn.example.org/guide'), result('https://learn.example.org/guide#top'),
+    result('https://official.example.com/', '<b>Orbit</b>'),
+    { url: 'https://example.org', title: 'Wrong subject' }, null,
+  ] }, 'orbit.example.com');
+  assert.deepEqual(rows.map(row => row.title), ['Orbit', 'Orbit guide']);
+  assert.equal(rows[0].snippet, 'A guide to Orbit');
+  assert.deepEqual(webMatches('purple mountain bikes', 'wiby', [
+    { Title: 'Purple', URL: 'https://example.com/', Snippet: 'A colour' },
+  ]), []);
+});
+
+test('a missing, broken, oversized or rate-limited web index can yield real results from a second provider', async () => {
+  for (const first of [() => Response.json({ results: [] }), () => Response.json({}), () => new Response('private provider text'),
+    () => Response.json({ results: ['x'.repeat(400000)] }), () => { throw new TypeError('disconnected'); },
+    () => new Response(null, { status: 429, headers: { 'Retry-After': '42' } })]) {
+    const calls = [];
+    const search = createSearchHandler({ fetchIndex: async url => {
+      calls.push(url.hostname);
+      if (url.hostname === 'api.mwmbl.org') return first();
+      return Response.json([{ Title: 'Garden tools', Snippet: 'Garden supplies', URL: 'https://garden.example.org/' }]);
+    } });
+    const response = await run(search, { query: 'garden tools' });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(calls, ['api.mwmbl.org', 'wiby.me']);
+    assert.deepEqual(JSON.parse(response.body), { provider: 'wiby', results: [
+      { title: 'Garden tools', url: 'https://garden.example.org/', snippet: 'Garden supplies' },
+    ] });
+  }
+});
+
+test('web index limits, empty sets, restrictions and cancellations remain distinct', async () => {
+  let time = 1000;
+  const calls = [];
+  const throttled = createSearchHandler({ now: () => time, fetchIndex: async url => {
+    calls.push(url.hostname);
+    return new Response('private details', { status: 429, headers: { 'Retry-After': '45' } });
+  } });
+  const body = { query: 'orange' };
+  for (const n of [1000, 24000, 47000]) {
+    time = n;
+    const result = await run(throttled, body);
+    assert.equal(result.statusCode, 429);
+    assert.deepEqual(JSON.parse(result.body), { reason: 'busy' });
+  }
+  assert.equal(calls.length, 4);
+  const restricted = createSearchHandler({ fetchIndex: async () => { calls.push('deny'); return new Response(null, { status: 403 }); } });
+  assert.equal((await run(restricted, body)).statusCode, 403);
+  assert.equal(calls.length, 5);
+  const empty = createSearchHandler({ fetchIndex: async url => Response.json(url.hostname === 'wiby.me' ? [] : { results: [] }) });
+  assert.deepEqual(JSON.parse((await run(empty, body)).body), { results: [] });
+  const slow = createSearchHandler({ deadline: 12, fetchIndex: (_, { signal }) => new Promise((resolve, reject) =>
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })) });
+  const keepAlive = setTimeout(() => {}, 1000);
+  try {
+    assert.equal((await run(slow, body)).statusCode, 504);
+  } finally { clearTimeout(keepAlive); }
+});
 
 test('reader rejects cross-site requests, malformed bodies and private addresses before dialing', async () => {
   const request = { url: 'https://127.0.0.1' };
