@@ -129,6 +129,7 @@ let toastTimer;
 let linkEditId;
 let previousView;
 let focusCard;
+let boardTarget;
 let privacyCenter;
 
 const current = () => visits[visitIndex];
@@ -895,12 +896,15 @@ function render(resume) {
   if (canvas) {
     const all = searchableSpaces(true);
     const container = app.querySelector('#workspace');
+    const target = boardTarget;
+    boardTarget = undefined;
     // The board studio and the tab overview load only on this view, and only
     // the chosen one is mounted at a time.
     void import('./canvas-workspace.js').then(({ mountCanvasWorkspace }) => {
       if (!canvas || !container.isConnected) return;
       disposeCanvas = mountCanvasWorkspace(container, {
         spaces: all, activeSpaceId: space.id, activeTabId: tab.id, focusCard, notify: showToast,
+        boardTarget: target, searchBoards: query => headerSearch.showFilter(query),
         openTab: (spaceId, tabId) => {
           const sourceId = all.find(item => item.id === spaceId)?.tabs.find(item => item.id === tabId)?.sourceId;
           if (sourceId) orbitWorkspace.selectSource(sourceId);
@@ -1126,6 +1130,7 @@ function searchableSpaces(onCanvas = false) {
 }
 
 function chooseIntent(choice, query) {
+  if (choice.type === 'board') return openBoard(choice);
   if (choice.type === 'manage-tabs') return orbitWorkspace.manageTabs(choice.command);
   if (choice.type === 'space') return selectSpace(choice.spaceId);
   if (choice.type === 'tab') {
@@ -1722,16 +1727,17 @@ try {
 if (privacyRecovery?.recovered) showToast('Orbit found an interrupted restore and put back your earlier data.', 'success');
 if (privacyRecovery?.recovered === false) showToast('Recovery is incomplete. Free storage space and reload to retry. Orbit kept the recovery copy.', 'error');
 subscribeAudio(syncFocusRadio);
-// Turbo AI creates a real, editable board. Open Canvas on that board at once.
+function openBoard({ boardId, nodeId, taskId }) {
+  if (!boardId) return false;
+  boardTarget = { boardId, nodeId, taskId };
+  focusCard = undefined;
+  if (!canvas) toggleCanvas();
+  else render();
+}
+
+// Turbo AI and both search bars can target a specific saved board.
 window.addEventListener('orbit-open-board', event => {
-  const id = event.detail?.id;
-  if (!id) return;
-  import('./board-system.js').then(({ activateBoard }) => {
-    activateBoard(id);
-    try { localStorage.setItem('orbit.canvas-mode.v1', 'board'); } catch { /* still open the board view */ }
-    if (!canvas) toggleCanvas();
-    else render();
-  }).catch(() => showToast('The new board could not open. Open Canvas and choose it.', 'error'));
+  openBoard({ boardId: event.detail?.id });
 });
 render();
 

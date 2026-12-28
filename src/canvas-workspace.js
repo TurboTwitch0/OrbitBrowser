@@ -17,7 +17,8 @@ function writeMode(mode) {
 export function mountCanvasWorkspace(container, options = {}) {
   let dispose;
   let canceled = false;
-  let mode = options.focusCard ? 'tabs' : readMode();
+  let target = options.boardTarget;
+  let mode = target ? 'board' : options.focusCard ? 'tabs' : readMode();
 
   function load(next) {
     dispose?.();
@@ -40,8 +41,10 @@ export function mountCanvasWorkspace(container, options = {}) {
         onOpenNote: options.openNote,
         onOpenUrl: options.openUrl,
         notify: options.notify,
-        initialBoardId: options.boardId,
+        initialTarget: target,
+        onSearchBoards: options.searchBoards,
       });
+      target = undefined;
     }).catch(() => {
       if (!canceled && options.notify) options.notify('Canvas could not open. Try again.', 'error');
     });

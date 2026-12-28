@@ -1,3 +1,4 @@
+import { boardDocuments } from './board-search.js';
 import { matchNormalizedText } from './passages.js';
 import { fold, matchScore, near, stem, tokens as words } from './match.js';
 import { hasCredentials, isPrivateSearch } from './private-input.js';
@@ -15,8 +16,8 @@ export const SEARCH_FREQUENCY_KEY = 'orbit.search-frequency.v1';
 const MAX_SAVED = 40;
 const DAY = 86400000;
 const NOTE_CATEGORIES = new Set(['notes', 'answer-note', 'answer-tab', 'journal', 'studio', 'document']);
-const KINDS = ['note', 'bookmark', 'web', 'canvas', 'tab', 'reading', 'chat', 'conversation', 'document', 'highlight', 'all'];
-const KIND_LABEL = { note: 'Note', bookmark: 'Bookmark', web: 'Web page', canvas: 'Canvas', tab: 'Tab', reading: 'Saved reading', chat: 'Saved chat', conversation: 'Saved chat', document: 'Document', highlight: 'Highlight' };
+const KINDS = ['note', 'bookmark', 'web', 'canvas', 'board', 'card', 'task', 'tab', 'reading', 'chat', 'conversation', 'document', 'highlight', 'all'];
+const KIND_LABEL = { note: 'Note', bookmark: 'Bookmark', web: 'Web page', canvas: 'Canvas', board: 'Board', card: 'Card', task: 'Open task', tab: 'Tab', reading: 'Saved reading', chat: 'Saved chat', conversation: 'Saved chat', document: 'Document', highlight: 'Highlight' };
 const STOP = new Set('a an the and or of to in on at for from with about into over after before last past this that these those my our your me please show find search look up what which when where who how many much any all is are was were do does did have has had can could would should'.split(' '));
 
 const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -59,6 +60,9 @@ function normalizeKind(value) {
   const aliases = {
     notes: 'note', note: 'note', notebook: 'note', bookmarks: 'bookmark', bookmark: 'bookmark',
     link: 'bookmark', links: 'bookmark', file: 'document', files: 'document',
+    cards: 'card', boards: 'board', tasks: 'task', 'canvas card': 'canvas',
+    'canvas board': 'board', 'canvas boards': 'board', 'canvas task': 'task', 'canvas tasks': 'task',
+    'open canvas tasks': 'task', 'unfinished canvas tasks': 'task',
     'canvas cards': 'canvas', 'canvas items': 'canvas', 'web pages': 'web', 'web page': 'web',
     tabs: 'tab', tab: 'tab', web: 'web', page: 'web', pages: 'web', canvas: 'canvas',
     readings: 'reading', reading: 'reading', article: 'reading', articles: 'reading',
@@ -116,7 +120,7 @@ function setPeriod(filters, value, now) {
 
 function parseNatural(raw, filters, now) {
   let text = raw.trim().replace(/^(?:please |(?:can|could|would) you )(?=search|find|look for|show)/i, '');
-  const action = /^(?:search|find|look for|show)(?: me)?\s+(?:all\s+)?(?:my\s+|the\s+)?(?:saved\s+)?(notes?|bookmarks?|links?|tabs?|web\s+pages?|canvas(?:\s+(?:cards?|items?))?|documents?|files?|articles?|readings?|chats?|conversations?|highlights?|quotes?|history)\b/i.exec(text);
+  const action = /^(?:search|find|look for|show)(?: me)?\s+(?:all\s+)?(?:my\s+|the\s+)?(?:saved\s+)?(notes?|bookmarks?|links?|tabs?|web\s+pages?|(?:open |unfinished )?canvas(?:\s+(?:cards?|items?|boards?|tasks?))?|boards?|documents?|files?|articles?|readings?|chats?|conversations?|highlights?|quotes?|history)\b/i.exec(text);
   if (action) {
     filters.kind = action[1].toLowerCase() === 'history' ? 'chat' : normalizeKind(action[1]);
     text = text.slice(action[0].length).trim().replace(/[?!.]$/, '');
@@ -234,6 +238,7 @@ export function tabKind(tab) {
 function kindMatches(kind, doc) {
   const wanted = normalizeKind(kind) || kind;
   if (!wanted || wanted === 'all') return true;
+  if (wanted === 'canvas' && doc.type === 'board') return true;
   if (wanted === 'tab') return doc.type === 'tab';
   if (wanted === 'document') return doc.kind === 'note' || /\.(?:pdf|docx?|txt|md)$/i.test(doc.url || '') || doc.category === 'document';
   return doc.kind === wanted || (wanted === 'chat' && doc.kind === 'conversation');
@@ -438,6 +443,12 @@ function correctionFor(query, spaces) {
 }
 
 function itemFor(doc, { match = 0, quote = '', description = '', semantic = false } = {}) {
+  if (doc.type === 'board') return {
+    type: 'board', boardId: doc.boardId, nodeId: doc.nodeId, taskId: doc.taskId,
+    icon: doc.taskId ? 'check' : 'canvas', title: doc.title, description: description || undefined, match, semantic,
+    subtitle: doc.kind === 'board' ? 'Board · ' + doc.count + (doc.count === 1 ? ' card' : ' cards')
+      : KIND_LABEL[doc.kind] + ' · ' + doc.boardTitle,
+  };
   if (doc.type === 'highlight') {
     let host = doc.hostname || '';
     if (!host) { try { host = new URL(doc.url).hostname.replace(/^www\./, ''); } catch { /* keep blank */ } }
@@ -577,10 +588,13 @@ function filteredDocuments(spaces, filters) {
   const kind = normalizeKind(filters.kind);
   const all = !filters.kind || kind === 'all';
   if (filters.invalidDate || filters.invalidSpace || filters.empty) return [];
+  const boardFilter = ['board', 'card', 'task', 'canvas'].includes(kind);
+  const boards = boardFilter && !filters.space && !filters.site ? boardDocuments(kind) : [];
+  if (boardFilter && kind !== 'canvas') return boards.filter(doc => matchesFilters(doc, filters));
   return collectWorkspace(spaces, {
     readings: all || kind === 'reading', chats: all || kind === 'chat',
     highlights: all || kind === 'highlight', notes: all || ['note', 'document', 'tab'].includes(kind),
-  }).filter(doc => matchesFilters(doc, filters));
+  }).concat(boards).filter(doc => matchesFilters(doc, filters));
 }
 
 // Semantic suggestions and exact matches obey identical filters, even when

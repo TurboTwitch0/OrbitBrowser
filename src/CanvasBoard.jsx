@@ -172,8 +172,9 @@ function NameField({ value, onEdit, onBlur, allowEmpty = false, ...props }) {
 }
 
 export function CanvasBoard({
-  onSwitchTabs, onOpenNote, onOpenUrl, notify, initialBoardId,
+  onSwitchTabs, onOpenNote, onOpenUrl, notify, initialTarget, onSearchBoards,
 }) {
+  const initialBoardId = initialTarget?.boardId;
   const boot = useMemo(() => {
     const state = loadBoardState();
     if (unsaved && unsaved.private === isPrivateSession()) {
@@ -403,7 +404,7 @@ export function CanvasBoard({
     findRef.current?.focus({ preventScroll: true });
   }
 
-  function jumpTo(node, edit = false) {
+  function jumpTo(node, edit = false, taskId) {
     setTool('select');
     setConnectFrom('');
     selectNode(node.id);
@@ -417,7 +418,8 @@ export function CanvasBoard({
       say('Selected ' + node.title);
       // A distant card may be mounted only after applying the new viewport.
       jumpFrame.current = requestAnimationFrame(() => {
-        const target = edit ? inspectorRef.current?.querySelector('input') : nodeEls.current.get(node.id);
+        const target = taskId ? inspectorRef.current?.querySelector('[data-task-id="' + CSS.escape(taskId) + '"]')
+          : edit ? inspectorRef.current?.querySelector('input') : nodeEls.current.get(node.id);
         target?.focus({ preventScroll: true });
       });
     });
@@ -533,6 +535,23 @@ export function CanvasBoard({
   }, [fitView]);
 
   useEffect(() => {
+    if (initialTarget) {
+      if (unsaved) return say('Finish saving this draft before opening another search result.', 'error');
+      if (boot.board.id !== initialBoardId) return say('That board is no longer saved. Search again.', 'error');
+      if (boot.state.activeId !== initialBoardId && !isPrivateSession() && !activateBoard(initialBoardId)) {
+        say('Opened this board, but could not save your place.', 'error');
+      }
+      const { nodeId, taskId } = initialTarget;
+      if (nodeId) {
+        const match = boot.board.nodes.find(node => node.id === nodeId);
+        if (!match) return say('That card is no longer on this board.', 'error');
+        if (taskId && !match.tasks.some(task => task.id === taskId && !task.done)) {
+          return say('That task was removed or completed. Search again for open tasks.', 'error');
+        }
+        jumpTo(match, Boolean(taskId), taskId);
+        return;
+      }
+    }
     const saved = loadView(boot.board.id);
     if (saved.zoom === 1 && saved.x === 0 && saved.y === 0) requestAnimationFrame(() => fitView(false, true));
     // The board stays mounted; only its first view needs fitting.
@@ -1343,7 +1362,7 @@ export function CanvasBoard({
         <button type="button" className="cb-icon" onClick={closePanel} aria-label="Close card settings"><Icon name="close" size={14} /></button>
       </header>
       {outline ? <BoardOutline key={board.id} nodes={board.nodes} onChoose={chooseFromOutline} onDismiss={dismissOutline}
-        searchRef={searchRef} autoFocus={finding} /> : selectedEdgeNode ? <div className="cb-fields">
+        searchRef={searchRef} autoFocus={finding} onSearchBoards={onSearchBoards} /> : selectedEdgeNode ? <div className="cb-fields">
         <label>Label<NameField key={selectedEdge} value={selectedEdgeNode.label} maxLength={80} allowEmpty
           onEdit={updateEdgeLabel}
           onBlur={finishInspectorEdit} placeholder="e.g. Yes" /></label>
@@ -1374,7 +1393,7 @@ export function CanvasBoard({
         {selectedNode.kind === 'task' && <div className="cb-task-editor">
           <span className="cb-field-title">Tasks</span>
           {selectedNode.tasks.map(task => <div key={task.id} className="cb-task-row">
-            <input type="checkbox" checked={task.done} aria-label={task.title} onChange={() => toggleTask(selectedNode.id, task.id)} />
+            <input type="checkbox" data-task-id={task.id} checked={task.done} aria-label={task.title} onChange={() => toggleTask(selectedNode.id, task.id)} />
             <NameField value={task.title} aria-label="Task text" maxLength={180}
               onEdit={title => {
                 const tasks = selectedNode.tasks.map(item => item.id === task.id ? { ...item, title } : item);

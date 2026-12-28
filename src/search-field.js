@@ -1,4 +1,5 @@
 import { icon } from './icons.js';
+import { clearBoardSearch } from './board-search.js';
 import { copyAnswer } from './copy-answer.js';
 import { refreshInstant, resetInstantWords } from './instant.js';
 import { read } from './state.js';
@@ -129,6 +130,7 @@ export function bindSearchField(form, {
 
   function close() {
     cancelLookup();
+    clearBoardSearch();
     popup.hidden = true;
     picking = false;
     token = null;
@@ -191,7 +193,8 @@ export function bindSearchField(form, {
         const instant = choice.type === 'instant';
         const action = group.title === 'Search & AI' && groupIndex > 0;
         const savedRow = savedGroup && choice.type === 'saved';
-        return '<div class="orbit-choice-row"' + (instant ? ' data-instant="' + choice.answer.kind + '"' : '') + '><button type="button" class="orbit-choice" id="' + id + '" role="option" tabindex="-1" data-choice="' + i + '">' +
+        const kind = instant ? ' data-instant="' + choice.answer.kind + '"' : choice.type === 'board' ? ' data-board' : '';
+        return '<div class="orbit-choice-row"' + kind + '><button type="button" class="orbit-choice" id="' + id + '" role="option" tabindex="-1" data-choice="' + i + '">' +
           '<span class="orbit-choice-icon">' + icon(choice.icon, 16) + '</span><span class="orbit-choice-copy"><strong>' + escape(action ? choice.subtitle : choice.title) + '</strong>' +
           (choice.description ? '<span>' + snippet(choice) + '</span>' : '') +
           (choice.answer?.attribution ? '<small>' + escape(choice.answer.attribution) + '</small>' : '') + '</span>' +
@@ -236,7 +239,9 @@ export function bindSearchField(form, {
       }
       return;
     }
-    if (choice.type === 'complete') {
+    // Applying a saved filter must return to local results, including when
+    // the item has since been removed. Never submit the filter as a prompt.
+    if (choice.type === 'complete' || (choice.type === 'saved' && choice.filter)) {
       setText(choice.title);
       focus();
       render();
@@ -390,7 +395,7 @@ export function bindSearchField(form, {
   let refreshFrame = 0;
   window.addEventListener('storage', event => {
     if (popup.hidden || picking || refreshFrame || !spaces) return;
-    if (event.key && !/^orbit\.(?:recent-searches|saved-searches|search-frequency|recent-tabs|agent-workspace|turbo\.conversations|answer-notes|links|reader-highlights|saved-readings)\b/.test(event.key)) return;
+    if (event.key && !/^orbit\.(?:boards|recent-searches|saved-searches|search-frequency|recent-tabs|agent-workspace|turbo\.conversations|answer-notes|links|reader-highlights|saved-readings)\b/.test(event.key)) return;
     refreshFrame = requestAnimationFrame(() => {
       refreshFrame = 0;
       if (!popup.hidden && !picking) render(index, false);
@@ -406,9 +411,17 @@ export function bindSearchField(form, {
     get agent() { return selected?.id; },
     setAgent(id) { selectAgent(agentById(id), false); },
     focus() { focus(); input.select(); render(); },
+    showFilter(query) {
+      selectAgent(undefined);
+      setText(query);
+      focus();
+      input.setSelectionRange(query.length, query.length);
+      render();
+    },
     close,
     dispose() {
       cancelLookup();
+      clearBoardSearch();
       observer.disconnect();
       cancelAnimationFrame(repositionFrame);
       cancelAnimationFrame(refreshFrame);

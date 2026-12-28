@@ -335,6 +335,13 @@
 .cb-help { border-top: 1px solid var(--cb-line); padding: 12px 4px 0; margin-top: auto; flex: none; }
 .cb-help summary { cursor: pointer; font-size: 12px; color: #cbcde2; }
 .cb-outline > .cb-muted { margin: 0 3px; font-size: 12px; line-height: 1.5; }
+.cb-root .cb-all-boards {
+  flex: none; display: flex; justify-content: space-between; align-items: center; padding: 8px 10px;
+  color: #ffbc95; background: #ff9b7809; border: 1px solid #ff9b782e; border-radius: 8px;
+  font-size: 12px; font-weight: 550; cursor: pointer; min-height: 38px;
+}
+.cb-all-boards:hover { background: #ff9b781b; }
+.cb-task-row:focus-within { outline: 2px solid #ffad7d; outline-offset: 2px; border-radius: 6px; }
 
 @media (max-width: 640px) {
   .cb-toolbar { gap: 5px; padding: 6px 8px; }
@@ -400,7 +407,7 @@
   .cb-root[data-layout] .cb-toolbar-group { flex: none; flex-wrap: nowrap; max-width: none; overflow: visible; order: 0; }
   .cb-root[data-layout] .cb-tool.cb-add span { display: none; }
   .cb-outline { padding: 6px 10px; gap: 5px; }
-  .cb-outline .cb-help { display: none; }
+  .cb-outline .cb-help, .cb-outline .cb-all-boards { display: none; }
   .cb-board-switcher { flex-basis: auto; }
   .cb-board-name { width: 110px; flex: none; }
   .cb-root[data-small="true"] .cb-commands { width: auto; overflow: visible; }

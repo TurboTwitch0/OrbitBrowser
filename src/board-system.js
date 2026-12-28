@@ -1,17 +1,16 @@
+import { BOARD_STORE, BOARD_ID, NODE_ID, TASK_ID, MAX_NODES, MAX_TASKS, NODE_KINDS } from './board-records.js';
+export { BOARD_STORE, MAX_NODES, NODE_KINDS } from './board-records.js';
 import { parseWikiLinks } from './note-system.js';
 
 // Local-first visual board engine. The React studio is only a view: every
 // layout, edit, export and history step is a pure function here, so it can be
 // tested without a browser.
-export const BOARD_STORE = 'orbit.boards.v1';
 export const BOARD_HISTORY_STORE = 'orbit.board-history.v1';
 export const BOARD_VIEW_STORE = 'orbit.board-view.v1';
 export const GRID = 8;
-export const MAX_NODES = 600;
 export const MAX_EDGES = 1200;
 export const HISTORY_LIMIT = 40;
 
-export const NODE_KINDS = Object.freeze(['note', 'sticky', 'task', 'website', 'image', 'text', 'frame']);
 export const NODE_COLORS = Object.freeze(['peach', 'mint', 'sky', 'lilac', 'rose', 'sand', 'slate']);
 const KINDS = new Set(NODE_KINDS);
 const COLORS = new Set(NODE_COLORS);
@@ -56,7 +55,7 @@ export function createNode(kind = 'sticky', values = {}) {
   const safeKind = KINDS.has(kind) ? kind : 'sticky';
   const [width, height] = SIZES[safeKind];
   const node = {
-    id: typeof values.id === 'string' && /^node-[\w-]{4,80}$/.test(values.id) ? values.id : newId('node'),
+    id: typeof values.id === 'string' && NODE_ID.test(values.id) ? values.id : newId('node'),
     kind: safeKind,
     x: Math.round(number(values.x, -50000, 50000, 0)),
     y: Math.round(number(values.y, -50000, 50000, 0)),
@@ -69,7 +68,7 @@ export function createNode(kind = 'sticky', values = {}) {
     imageUrl: publicUrl(values.imageUrl),
     noteId: typeof values.noteId === 'string' && /^note-[a-f0-9-]{36}$/.test(values.noteId) ? values.noteId : '',
     sourceId: typeof values.sourceId === 'string' ? oneLine(values.sourceId, 120) : '',
-    frameId: typeof values.frameId === 'string' && /^node-[\w-]{4,80}$/.test(values.frameId) ? values.frameId : '',
+    frameId: typeof values.frameId === 'string' && NODE_ID.test(values.frameId) ? values.frameId : '',
     collapsed: values.collapsed === true,
     tasks: normalizeTasks(values.tasks),
   };
@@ -80,10 +79,10 @@ export function createNode(kind = 'sticky', values = {}) {
 
 export function normalizeTasks(tasks) {
   if (!Array.isArray(tasks)) return [];
-  return tasks.slice(0, 24).flatMap(task => {
+  return tasks.slice(0, MAX_TASKS).flatMap(task => {
     const title = oneLine(task?.title ?? task?.text, 180);
     if (!title) return [];
-    return [{ id: typeof task?.id === 'string' && /^task-[\w-]{4,60}$/.test(task.id) ? task.id : newId('task'),
+    return [{ id: typeof task?.id === 'string' && TASK_ID.test(task.id) ? task.id : newId('task'),
       title, done: task.done === true }];
   });
 }
@@ -106,7 +105,7 @@ export function createEdge(board, from, to, values = {}) {
 
 export function normalizeNode(node) {
   if (!node || typeof node !== 'object' || !KINDS.has(node.kind)) return null;
-  if (typeof node.id !== 'string' || !/^node-[\w-]{4,80}$/.test(node.id)) return null;
+  if (typeof node.id !== 'string' || !NODE_ID.test(node.id)) return null;
   return createNode(node.kind, { ...node, tasks: normalizeTasks(node.tasks) });
 }
 
@@ -130,7 +129,7 @@ export function normalizeBoard(input) {
     if (node.frameId && (!byId.has(node.frameId) || byId.get(node.frameId)?.kind !== 'frame')) node.frameId = '';
   }
   const clean = {
-    id: typeof input.id === 'string' && /^board-[\w-]{4,80}$/.test(input.id) ? input.id : boardId(),
+    id: typeof input.id === 'string' && BOARD_ID.test(input.id) ? input.id : boardId(),
     version: 1, title: oneLine(input.title, 80) || 'Untitled board',
     createdAt: number(input.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now()),
     updatedAt: number(input.updatedAt, 0, Number.MAX_SAFE_INTEGER, Date.now()),

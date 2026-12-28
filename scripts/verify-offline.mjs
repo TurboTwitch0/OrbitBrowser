@@ -104,6 +104,24 @@ try {
   assert.match(await page.locator('.orbit-remote-excerpt').first().innerText(), /growing cilantro/);
   console.log('Restored a closed reading session from a deferred chunk after an offline reload.');
   await page.getByRole('button', { name: 'Close browser', exact: true }).click();
+  await page.evaluate(() => {
+    const board = { id: 'board-garden', title: 'Garden', edges: [], nodes: [
+      { id: 'node-prep', title: 'Planting', kind: 'task', tasks: [{ id: 'task-herbs', title: 'Water the herbs' }] },
+    ] };
+    localStorage.setItem('orbit.boards.v1', JSON.stringify({ version: 1, boards: [board], activeId: board.id }));
+    localStorage.setItem('orbit.canvas-mode.v1', 'tabs');
+  });
+  await enter('#command-input', 'is:task herbs');
+  await page.locator('[data-task-id="task-herbs"]:focus').waitFor({ timeout: 8000 });
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('orbit.boards.v1')).boards[0].nodes[0].tasks[0].done);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('.cb-title-input').waitFor();
+  await page.locator('#command-input').fill('is:task herbs');
+  await page.locator('#command-input-suggestions').getByText(/No matching open tasks/).waitFor();
+  await page.keyboard.press('Escape');
+  assert.deepEqual(posts, []);
+  console.log('Found a Canvas task, completed it by keyboard and verified persistence after an offline reload.');
   await page.goto(origin + '/#orbit-dashboard');
   await page.locator('#orbit-dashboard-query').waitFor();
   // Let the lazily mounted dashboard finish its first render before typing.

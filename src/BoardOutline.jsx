@@ -1,7 +1,7 @@
 import React, { useId, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import { CARD_LABELS, findBoardItems } from './board-navigation.js';
 
-export const BoardOutline = React.memo(function BoardOutline({ nodes, onChoose, onDismiss, searchRef, autoFocus }) {
+export const BoardOutline = React.memo(function BoardOutline({ nodes, onChoose, onDismiss, searchRef, autoFocus, onSearchBoards }) {
   const [query, setQuery] = useState('');
   const [tasksOnly, setTasksOnly] = useState(false);
   const [cursor, setCursor] = useState(0);
@@ -59,6 +59,10 @@ export const BoardOutline = React.memo(function BoardOutline({ nodes, onChoose, 
       </div>)}
     </div>
     {!items.length && <p className="cb-muted">{nodes.length ? 'No matches. Try a title, task or word from a card.' : 'Add a card to see it here.'}</p>}
+    {onSearchBoards && <button type="button" className="cb-all-boards" onClick={() =>
+      onSearchBoards((tasksOnly ? 'is:task ' : 'is:card ') + query.trim())}>
+      {tasksOnly ? 'Find open tasks across boards' : 'Search cards across boards'} <span aria-hidden="true">↗</span>
+    </button>}
     <details className="cb-help">
       <summary>Keyboard shortcuts</summary>
       <p><b>Find</b> / · <b>Open</b> Enter · <b>Fit</b> 0</p>

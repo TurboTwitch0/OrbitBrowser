@@ -155,18 +155,21 @@ function scopedTabs(term, spaces, parsed) {
   if (parsed.filters.invalidDate) return { groups: [], error: 'Check the date range. Use YYYY, YYYY-MM or YYYY-MM-DD.' };
   if (parsed.filters.empty && !['in', 'space', 'site'].includes(parsed.filters.empty)) return { groups: [], error: 'Add a value after ' + parsed.filters.empty + ': to search.' };
   if (['in', 'space'].includes(parsed.filters.empty) || parsed.filters.invalidSpace || scope.space === '' && parsed?.filters.spaceText) return { groups: [], error: 'Try in:home, in:study or in:workshop.' };
-  if (scope.kind && (scope.kind.startsWith('invalid:') || !['note', 'bookmark', 'web', 'canvas', 'tab', 'all', 'document', 'reading', 'chat', 'conversation', 'highlight'].includes(scope.kind))) {
-    return { groups: [], error: 'Try is:note, is:bookmark, is:web, is:canvas, is:reading, is:highlight or is:chat.' };
+  if (scope.kind && (scope.kind.startsWith('invalid:') || !['note', 'bookmark', 'web', 'canvas', 'board', 'card', 'task', 'tab', 'all', 'document', 'reading', 'chat', 'conversation', 'highlight'].includes(scope.kind))) {
+    return { groups: [], error: 'Try is:note, is:bookmark, is:web, is:canvas, is:board, is:card, is:task, is:reading, is:highlight or is:chat.' };
   }
   if (parsed?.filters.site === '' && /(?:^|\s)site:/i.test(term)) return { groups: [], error: 'Enter a site, like site:example.com.' };
   const search = searchWorkspace(parsed.raw || term, spaces, { parsed, limit: 20, activeSpaceId: spaces[0]?.id || '' });
   const items = search.results;
-  if (items.length) return { groups: [{ title: 'In your workspace', items }] };
+  const canvas = ['board', 'card', 'task', 'canvas'].includes(scope.kind);
+  if (items.length) return { groups: [{ title: canvas ? 'Canvas · On this device' : 'In your workspace', items }] };
   const cleanFilter = filter;
   const quoted = /["“”]/.test(term);
   const request = !quoted && cleanFilter.length >= 4 && cleanFilter.length <= 160 && !/["“”]/.test(cleanFilter)
     ? { kind: 'meaning', scope, filter: cleanFilter } : undefined;
-  return { groups: [], request, error: 'No matching items. Try a shorter phrase or remove a filter.' };
+  return { groups: [], request, error: canvas
+    ? 'No matching ' + (scope.kind === 'task' ? 'open tasks' : 'Canvas items') + '. Try is:board, is:card or is:task.'
+    : 'No matching items. Try a shorter phrase or remove a filter.' };
 }
 
 // Reuse the same space, site and item-type restrictions as lexical matching.
@@ -229,9 +232,14 @@ function readingMatches(filter) {
   }).sort(ranked).slice(0, 3);
 }
 
-const filterQuery = query => /(?:^|\s)(?:in|space|is|type|kind|tag|tags|before|after|year|site|title|folder):/i.test(String(query || ''));
-const savedChoice = (item, match) => ({ type: 'saved', workflow: item.workflow || 'auto', icon: 'bookmark',
-  title: item.query, subtitle: filterQuery(item.query) ? 'Saved filter' : 'Saved search', match: match || item.match || 50 });
+const searchCommand = /^(?:(?:please|(?:can|could|would) you) )?(?:search|find|look for|show)\b/i;
+const filterQuery = query => /(?:^|\s)(?:in|space|is|type|kind|tag|tags|before|after|year|site|title|folder):/i.test(query)
+  || (searchCommand.test(query) && parseSearchQuery(query, { nl: true }).hasFilters);
+function savedChoice(item, match) {
+  const filter = filterQuery(item.query);
+  return { type: 'saved', workflow: item.workflow || 'auto', icon: 'bookmark', filter,
+    title: item.query, subtitle: filter ? 'Saved filter' : 'Saved search', match: match || item.match || 50 };
+}
 const cleanCommand = value => String(value || '').replace(/^[“"']|[”"']$/g, '').replace(/[?.!]+$/, '').trim();
 
 export function suggestions(value, spaces, history, selectedAgent, engine = 'duckduckgo') {
@@ -245,6 +253,15 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
     return { groups };
   }
   if (isPrivateSearch(query)) {
+    // A literal address in a workspace query is still a local filter. Never
+    // hand its contents to chat, a public lookup or a saved search.
+    if (!selectedAgent && (searchCommand.test(term) || /^(?:is|type|kind|folder|title):/.test(term))) {
+      const parsed = parseSearchQuery(term, { spaces, nl: searchCommand.test(term) });
+      if (parsed.hasFilters) {
+        const { groups, error } = scopedTabs(term, spaces, parsed);
+        return { groups, error };
+      }
+    }
     add('On this device', [{ type: 'ask', workflow: 'ask', icon: 'bolt', title: query, subtitle: 'Ask Turbo AI privately' }]);
     return { groups };
   }
@@ -284,7 +301,7 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
     else add(filtersOnly ? 'Saved filters' : 'Saved searches', []);
     return { groups, error: rows.length ? '' : wanted ? 'No saved ' + (filtersOnly ? 'filter' : 'search') + ' matches “' + wanted + '”.' : 'No saved ' + (filtersOnly ? 'filters' : 'searches') + ' yet. Type a search, then choose “Save this search”.' };
   }
-  const parsed = parseSearchQuery(term, { spaces, nl: /^(?:(?:please|(?:can|could|would) you) )?(?:search|find|look for|show)\b/i.test(term) });
+  const parsed = parseSearchQuery(term, { spaces, nl: searchCommand.test(term) });
   const scoped = parsed.hasFilters ? scopedTabs(term, spaces, parsed) : null;
   if (scoped) return scoped;
   const internal = /^orbit:\/\//.test(term);

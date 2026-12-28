@@ -119,6 +119,85 @@ async function launch(t, path = '/', options = {}) {
   return { page, calls, enter, button: name => page.getByRole('button', { name, exact: true }) };
 }
 
+function seedSearchBoards() {
+  if (localStorage.getItem('orbit.boards.v1')) return;
+  const start = { id: 'board-home', title: 'Ideas', nodes: [], edges: [] };
+  const garden = { id: 'board-garden', title: 'Garden project', edges: [], nodes: [
+    { id: 'node-task', kind: 'task', title: 'Spring planting', x: 3600, y: 1900, tasks: [
+      { id: 'task-first', title: 'Order tomato seeds' },
+      { id: 'task-done', title: 'Basil seedlings', done: true },
+      { id: 'task-next', title: 'Check soil temperature' },
+    ] },
+    { id: 'node-note', kind: 'sticky', title: 'Watering plan', text: 'Check the forecast.', x: -2900, y: -700 },
+  ] };
+  localStorage.setItem('orbit.boards.v1', JSON.stringify({ version: 1, activeId: start.id, boards: [start, garden] }));
+  localStorage.setItem('orbit.canvas-mode.v1', 'tabs');
+}
+
+test('both search bars locate Canvas tasks and cards on a phone without a lookup or recent search', async t => {
+  const requests = [];
+  const { page, calls, enter } = await launch(t, '/', {
+    init: seedSearchBoards, requests, viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true,
+  });
+  const hero = page.locator('#hero-search-input');
+  await hero.fill('is:task');
+  const rows = page.locator('#hero-search-input-suggestions [role=option]');
+  assert.equal(await rows.count(), 2);
+  assert.match(await rows.nth(1).innerText(), /Check soil temperature/);
+  assert.ok(await rows.nth(1).locator('strong').evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1));
+  await hero.press('ArrowDown');
+  await hero.press('Enter');
+  const checkbox = page.locator('[data-task-id="task-next"]:focus');
+  await checkbox.waitFor();
+  assert.equal(await checkbox.getAttribute('aria-label'), 'Check soil temperature');
+  assert.equal(await page.locator('.cb-title-input').inputValue(), 'Garden project');
+  await page.keyboard.press('Space');
+  await page.locator('#command-input').fill('is:task');
+  assert.equal(await page.locator('#command-input-suggestions [role=option]').count(), 1);
+  await enter('#command-input', 'find my canvas cards about forecast');
+  await page.locator('[data-node-id="node-note"].is-selected:focus').waitFor();
+  await page.reload();
+  await page.locator('.cb-title-input').waitFor();
+  assert.equal(await page.locator('.cb-title-input').inputValue(), 'Garden project');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.boards.v1')).boards
+    .find(board => board.id === 'board-garden').nodes[0].tasks[2].done), true);
+  assert.doesNotMatch(await page.evaluate(() => localStorage.getItem('orbit.recent-searches.v1') || ''), /task|forecast/);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(requests.filter(url => new URL(url).pathname.startsWith('/api/')), []);
+});
+
+test('Canvas search expands to all boards, refreshes after another window edits, and reopens saved filters locally', async t => {
+  const { page, button, calls, enter } = await launch(t, '/', { init: seedSearchBoards });
+  const other = await page.context().newPage();
+  await other.goto(origin);
+  await enter('#command-input', 'is:board Ideas');
+  await button('Find on board').click();
+  await page.getByRole('combobox', { name: 'Find a card or task' }).fill('forecast');
+  await button('Search cards across boards').click();
+  const input = page.locator('#command-input');
+  assert.equal(await input.inputValue(), 'is:card forecast');
+  const option = page.locator('#command-input-suggestions [role=option]');
+  assert.match(await option.innerText(), /Watering plan/);
+  await other.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem('orbit.boards.v1'));
+    saved.boards[1].nodes[1].title = 'Revised plan';
+    localStorage.setItem('orbit.boards.v1', JSON.stringify(saved));
+  });
+  await page.getByRole('option', { name: /Revised plan/ }).waitFor();
+  await input.press('Enter');
+  await page.locator('[data-node-id="node-note"]:focus').waitFor();
+  await enter('#command-input', 'save filter is:task');
+  await input.fill('show my saved filters');
+  await page.getByRole('option', { name: /is:task/ }).click();
+  assert.equal(await input.inputValue(), 'is:task');
+  assert.equal(await option.count(), 2);
+  await input.fill('is:task nonexistent');
+  await input.press('Enter');
+  assert.match(await page.locator('#command-input-suggestions').innerText(), /No matching open tasks/);
+  assert.deepEqual(calls, []);
+  assert.equal(await page.locator('#orbit-dashboard-query').count(), 0);
+});
+
 test('both search bars group results, switch spaces and tabs, and reject unsafe addresses', async t => {
   const { page, calls, enter } = await launch(t);
   await page.keyboard.press('Control+k');
