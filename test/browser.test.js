@@ -3526,6 +3526,28 @@ test('memory controls and errors remain reachable on a small phone with full sto
   assert.ok(await modal.evaluate(element => element.scrollWidth <= element.clientWidth));
 });
 
+test('a note refresh cannot replace the last tab opened through search in another window', async t => {
+  const { page, enter, calls } = await launch(t);
+  const editor = await page.context().newPage();
+  await editor.goto(origin);
+  await editor.getByRole('button', { name: 'New note', exact: true }).click();
+  await editor.locator('#note-title').fill('Window one');
+  await editor.getByRole('button', { name: 'Create note', exact: true }).click();
+  await editor.locator('.note-studio').waitFor();
+
+  await enter('#hero-search-input', 'Little observations');
+  await page.locator('.page-journal').waitFor();
+  const navigation = () => page.evaluate(() => ['orbit.navigation', 'orbit.tabs'].map(key => localStorage.getItem(key)));
+  const selected = await navigation();
+  await editor.getByRole('textbox', { name: 'Note title', exact: true }).fill('A better title');
+  await editor.locator('[data-note-tags]').click();
+  await editor.locator('.visual-tab').filter({ hasText: 'A better title' }).waitFor();
+  assert.deepEqual(await navigation(), selected);
+  await page.reload();
+  await page.locator('.page-journal').waitFor();
+  assert.deepEqual(calls, []);
+});
+
 test('two Orbit tabs keep independent notes and a stale edit cannot replace a newer one', async t => {
   const { page } = await launch(t);
   const other = await page.context().newPage();
@@ -3544,6 +3566,9 @@ test('two Orbit tabs keep independent notes and a stale edit cannot replace a ne
   const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.answer-notes.v1')));
   await add(page, 'Title only');
   await add(other, 'In another tab');
+  // Let the first window refresh its sidebar before checking shared navigation.
+  await page.locator('.visual-tab').filter({ hasText: 'In another tab' }).waitFor();
+  assert.equal(await page.locator('.ns-heading strong').innerText(), 'Title only');
   assert.deepEqual((await stored()).map(item => item.title), ['Title only', 'In another tab']);
   await page.reload();
   await page.locator('.note-studio .ns-heading strong').filter({ hasText: 'In another tab' }).waitFor();

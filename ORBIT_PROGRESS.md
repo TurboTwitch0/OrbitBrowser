@@ -22,6 +22,10 @@ Started **2026-12-28 04:28:14 UTC**. Execution deadline **2026-12-29 04:28:12 UT
 
 - 05:17 UTC (49 minutes elapsed). `25b1506` passed the production checks, 175 layout checks and the complete disconnected runs on Chromium, Firefox and WebKit. Seventeen ordinary queries returned links. A nonsense string returned recovery actions. Additional direct addresses showed that Reddit blocked the reader, Khan Academy returned an empty blocked page and Minecraft timed out. Added a user-initiated name search for recognized homepages while waiting and on recovery screens. Slow results show a labeled excerpt that survives Stop. Passed 593 unit tests, seven focused browser tests and four additional isolated checks at 320, 390, 568 and 1280 pixels. Verifying these changes in production.
 
+- 05:25 UTC (57 minutes elapsed). The live `2cb43db` build matched the service worker, manifest and all 64 files (30,966,451 bytes). All eight live checks, 175 layout checks at 16 sizes, 19 update checks and the disconnected checks in three engines passed. The 17 ordinary examples and four more searches from the browser and chat routes returned links. Minecraft, Reddit and Khan Academy each returned 12 links through the explicit name search. Firefox and WebKit confirmed two web queries and Back without a third request. External YouTube playback remains unverified because the isolated network refused the tunnel.
+
+- The full Chromium run found one failure out of 192. A note refresh in one window could write its old selection over another window’s search destination before reload. Reproduced the overwrite in both stored navigation records. Moved those writes to note navigation in `src/main.js` and expanded `test/browser.test.js`. The new regression, the original two-window test, all 593 unit tests and a build passed. Rechecking the complete suite before publishing this fix.
+
 ## 2026-12-28 · Finding cards, recovering work and inspecting evidence
 
 Started **2026-12-28 00:28:13 UTC**. Execution deadline **2026-12-29 00:28:13 UTC**.

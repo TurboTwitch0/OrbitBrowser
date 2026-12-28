@@ -737,7 +737,12 @@ function syncNotebook(fresh, active, { exit = false } = {}) {
   }
   if (previous.tabId !== current().tabId) {
     lastTabs[current().spaceId] = current().tabId;
-    markRecent(current().spaceId, current().tabId);
+    // A rename, a sidebar refresh or a note disappearing in another window
+    // must not replace that window's newer search destination on reload.
+    if (active) {
+      markRecent(current().spaceId, current().tabId);
+      persistNavigation();
+    }
     for (const button of app.querySelectorAll('[data-action="back"]')) button.disabled = visitIndex === 0;
     for (const button of app.querySelectorAll('[data-action="forward"]')) button.disabled = visitIndex === visits.length - 1;
     app.querySelector('#command-input').placeholder = active?.url || 'Search the web or enter a URL';
@@ -754,7 +759,6 @@ function syncNotebook(fresh, active, { exit = false } = {}) {
       if (label) label.textContent = item.tabs.length;
     }
     app.querySelector('.statusbar span:last-child').textContent = space.tabs.length + ' tabs';
-    persistNavigation();
   }
 }
 
