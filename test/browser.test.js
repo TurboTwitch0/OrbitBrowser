@@ -778,6 +778,65 @@ test('site search opens an actual new tab for a blocked home page and protects p
   await popup.close();
 });
 
+test('a blocked home page offers a name search without submitting site content or embedding a restricted page', async t => {
+  const { page, button, enter } = await launch(t, '/', {
+    viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true,
+  });
+  const queries = [];
+  await page.route('**/api/orbit-reader', route => route.fulfill({ json: {
+    url: route.request().postDataJSON().url, title: 'Private page title', blockedBy: 'x-frame-options', paragraphs: [],
+  } }));
+  await page.route('**/api/orbit-search', route => {
+    const { query } = route.request().postDataJSON();
+    queries.push(query);
+    return route.fulfill({ json: indexed(query) });
+  });
+  await enter('#command-input', 'www.khanacademy.org');
+  const recovery = page.locator('.orbit-recovery');
+  await recovery.waitFor();
+  assert.deepEqual(queries, []);
+  assert.equal(await page.locator('iframe').count(), 0);
+  assert.ok(await recovery.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await button('Search Orbit for Khan Academy').click();
+  await page.getByRole('link', { name: 'Khan Academy guide', exact: true }).waitFor();
+  assert.deepEqual(queries, ['Khan Academy']);
+  await button('Back in browser').click();
+  await recovery.waitFor();
+  await enter('.orbit-remote-address input', 'https://www.khanacademy.org/math');
+  await recovery.waitFor();
+  assert.equal(await button('Search Orbit for Khan Academy').count(), 0);
+  assert.deepEqual(queries, ['Khan Academy']);
+});
+
+test('a slow home page can switch to web results and a slow result keeps its excerpt when stopped', async t => {
+  const { page, button, enter } = await launch(t, '/', {
+    viewport: { width: 568, height: 320 }, hasTouch: true, isMobile: true,
+  });
+  const held = Promise.withResolvers();
+  const pending = [];
+  await page.route('**/api/orbit-reader', async route => {
+    pending.push(route.request().postDataJSON().url);
+    await held.promise;
+    await route.fulfill({ json: web }).catch(() => {});
+  });
+  await page.route('**/api/orbit-search', route => route.fulfill({ json: indexed(route.request().postDataJSON().query) }));
+  await enter('#command-input', 'www.minecraft.net');
+  const loading = page.locator('.orbit-remote-loading');
+  await loading.waitFor();
+  await button('Search Orbit for Minecraft').click();
+  await page.getByRole('link', { name: 'Minecraft guide', exact: true }).click();
+  const preview = loading.locator('.orbit-wait-excerpt');
+  await preview.getByText('An indexed excerpt about Minecraft.').waitFor();
+  assert.ok(await loading.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await button('Stop loading').click();
+  held.resolve();
+  const reader = page.locator('.orbit-remote-reader');
+  await reader.getByText('An indexed excerpt about Minecraft.').waitFor();
+  assert.match(await reader.innerText(), /Source excerpt/i);
+  assert.equal(await page.locator('.orbit-recovery, iframe').count(), 0);
+  assert.deepEqual(pending, ['https://www.minecraft.net/', 'https://results.example.org/guide']);
+});
+
 test('wider search shortcut opens a separate tab and the in-app option loads results without losing the draft', async t => {
   const { page, enter, button } = await launch(t, '/#turbo-search');
   await page.route('**/api/orbit-sources', route => route.fulfill({

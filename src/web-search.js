@@ -56,6 +56,19 @@ const shortcuts = new Map([
   ['Khan Academy', 'www.khanacademy.org'], ['Canva', 'www.canva.com'], ['Figma', 'www.figma.com'],
 ].map(([name, host]) => [name.toLowerCase().replaceAll(' ', ''), { name, url: 'https://' + host + '/' }]));
 
+// A site may not let Reader see its home page. Offer an explicit name
+// search using only Orbit's known destinations. Do not turn a URL, page
+// title, query string or third-party subdomain into a search.
+const homeNames = new Map([...shortcuts.values()].flatMap(({ name, url }) => {
+  const { hostname, pathname } = new URL(url);
+  return pathname === '/' ? [[hostname.replace(/^www\./, ''), name]] : [];
+}));
+
+export function homeSearchName(url) {
+  if (!url || url.pathname !== '/' || url.search || url.hash) return '';
+  return homeNames.get(url.hostname.replace(/^www\./, '')) || '';
+}
+
 export function webShortcut(query) {
   const name = query.trim().toLowerCase().replace(/^(?:open|go to|visit|launch)\s+/, '').replace(/\s+(?:website|official site|homepage)$/, '');
   const target = shortcuts.get(name.replaceAll(' ', ''));

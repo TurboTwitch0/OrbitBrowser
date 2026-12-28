@@ -5,7 +5,7 @@ import { validBackupValue } from '../src/backup-validation.js';
 import { DOCK_STORAGE, addSourceTabs, currentSource, navigateSource, restoreDock, sourceEntry } from '../src/browser-tabs.js';
 import { suggestions } from '../src/intent.js';
 import { publicSearchText, searchDestination, searchDetails, searchVisit } from '../src/search-request.js';
-import { engineLinks, findWebPages, searchProblem, siteSearch, webShortcut } from '../src/web-search.js';
+import { engineLinks, findWebPages, homeSearchName, searchProblem, siteSearch, webShortcut } from '../src/web-search.js';
 import { runWorkflow } from '../src/workflows.js';
 import { fixSpelling, workspaceCorrection } from '../src/query-fix.js';
 
@@ -126,6 +126,11 @@ test('site search destinations are fixed and only appear for recognized home pag
     assert.equal(siteSearch(new URL('https://' + address)), null);
   }
   assert.equal(webShortcut('open YouTube').url, 'https://www.youtube.com/');
+  assert.equal(homeSearchName(new URL('https://www.khanacademy.org/')), 'Khan Academy');
+  assert.equal(homeSearchName(new URL('https://minecraft.net/')), 'Minecraft');
+  for (const address of ['www.reddit.com/r/topic', 'reddit.com/?q=private', 'reddit.com/#private', 'reddit.com.example.org', 'user.reddit.com', 'example.org']) {
+    assert.equal(homeSearchName(new URL('https://' + address)), '', address);
+  }
   assert.equal(webShortcut('crazy games').url, 'https://www.crazygames.com/');
   assert.equal(webShortcut('a new unknown company'), null);
   assert.equal(new URL(webShortcut('cats & dogs on YouTube').url).searchParams.get('search_query'), 'cats & dogs');

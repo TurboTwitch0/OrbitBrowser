@@ -2,7 +2,7 @@ import React, { Component, useEffect, useLayoutEffect, useRef, useState } from '
 import { icon } from './icons.js';
 import { addressIntent, publicAddress, read as readStorage } from './state.js';
 import { publicSearchText, searchDetails, searchVisit } from './search-request.js';
-import { browsingEnabled, siteSearch } from './web-search.js';
+import { browsingEnabled, homeSearchName, siteSearch } from './web-search.js';
 import { useSearchAllowed, WebResults } from './WebResults.jsx';
 import { currentSource } from './browser-tabs.js';
 import { getReaderPage } from './online.js';
@@ -166,7 +166,21 @@ function SiteSearch({ site }) {
   </form>;
 }
 
-function Recovery({ entry, message, onRetry, onReader, onEmbed, onSummarize, onClose, siteOnly }) {
+function FindSitePages({ source, onFollow }) {
+  const allowed = useSearchAllowed();
+  const term = homeSearchName(source);
+  if (!allowed || !term || !onFollow) return null;
+  function search() {
+    if (!browsingEnabled()) return;
+    const visit = searchVisit(term, readStorage('orbit.settings', {})?.engine);
+    if (visit) onFollow(visit);
+  }
+  return <button type="button" className="orbit-find-pages" onClick={search}>
+    <Icon name="search" size={15} /> Search Orbit for {term}
+  </button>;
+}
+
+function Recovery({ entry, message, onRetry, onReader, onEmbed, onSummarize, onClose, onFollow, siteOnly }) {
   const url = publicAddress(entry?.url);
   const site = siteSearch(url);
   return <section className="orbit-recovery" aria-label="Page recovery">
@@ -177,6 +191,7 @@ function Recovery({ entry, message, onRetry, onReader, onEmbed, onSummarize, onC
       {site && <SiteSearch site={site} />}
       <div className="orbit-recovery-actions">
         {url && <a href={url.href} title="Open on my device" {...external}><Icon name="diagonal" /> {site ? 'Open ' + site.name : 'Open Externally'}</a>}
+        {entry?.direct && <FindSitePages source={url} onFollow={onFollow} />}
         <button type="button" onClick={onRetry}><Icon name="refresh" /> Retry</button>
         {url && <>
           {onReader && <button type="button" onClick={onReader}><Icon name="note" /> Open in Reader View</button>}
@@ -366,7 +381,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
     if (frame) { showText('Opening stopped.'); return; }
     if (!abortLoading.current) return;
     abortLoading.current();
-    setError('Opening stopped. Try again when you are ready.');
+    showText('Opening stopped. Try again when you are ready.');
   }
 
   function read() {
@@ -375,6 +390,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
   }
 
   const waiting = !message && !embedOnly && target !== 'excerpt' && (!page || !reader && !loaded);
+  const preview = waiting && (excerpt || page?.paragraphs?.[0]);
   function saveHighlight() {
     const quote = selected.current.trim();
     selected.current = '';
@@ -489,13 +505,24 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
       {onFollow && <button type="button" onClick={() => onFollow(page.url)}>Open the final address</button>}
     </p>}
     <div ref={article} className="orbit-remote-document">
-      {message && <Recovery entry={summarySource} message={message} siteOnly={blocked && !error}
+      {message && <Recovery entry={summarySource} message={message} siteOnly={blocked && !error} onFollow={onFollow}
         onSummarize={hasText || excerpt ? onSummarize : null}
         onRetry={() => changeView('web', true)} onReader={offline || hasText || excerpt ? read : null}
         onEmbed={page?.blockedBy || denied ? undefined : tryEmbed} />}
-      {waiting && <div className="orbit-remote-loading" role="status" aria-busy="true"><Icon name="orbit" size={28} />
-        {reader ? 'Preparing Reader View…' : 'Opening ' + source.hostname + '…'}
-        <button type="button" className="orbit-remote-stop" onClick={stopLoading}>Stop loading</button></div>}
+      {waiting && <div className="orbit-remote-loading">
+        <div className="orbit-wait-label" role="status"><Icon name="orbit" size={23} />
+          {reader ? 'Preparing Reader View…' : 'Opening ' + source.hostname + '…'}
+        </div>
+        {preview && <div className="orbit-wait-excerpt">
+          <span>{excerpt ? 'Source excerpt' : 'Page preview'}</span>
+          <strong dir="auto">{title}</strong>
+          <p dir="auto">{preview.length > 380 ? preview.slice(0, 379) + '…' : preview}</p>
+        </div>}
+        <div className="orbit-wait-actions">
+          {entry.direct && !preview && <FindSitePages source={source} onFollow={onFollow} />}
+          <button type="button" className="orbit-remote-stop" onClick={stopLoading}>Stop loading</button>
+        </div>
+      </div>}
       {!message && reader && !waiting && <Reader source={source} title={title}
         passage={target === 'excerpt' && passage && !excerpt.includes(passage.quote) ? null : passage} onLocated={onLocated}
         excerpt={target === 'excerpt'} paragraphs={target === 'excerpt' ? [excerpt] : page.paragraphs}

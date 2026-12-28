@@ -20,6 +20,8 @@ Started **2026-12-28 04:28:14 UTC**. Execution deadline **2026-12-29 04:28:12 UT
 
 - 05:10 UTC (42 minutes elapsed). GitHub and Vercel published `b408cfd`. Eight live checks and all 64 files matched. On production, 12 results stayed visible after disconnecting and resubmitting. Another search waited until Retry even after a reload. The installed app reopened the matching saved passage without POST requests. A new offline test also caught Firefox on a reload with `navigator.onLine` true and no online event. The fix rechecks this local flag while the page is visible and offline. All 593 unit tests, 16 focused Chromium checks and the complete Firefox offline check passed. Rechecking the build, all browsers and production.
 
+- 05:17 UTC (49 minutes elapsed). `25b1506` passed the production checks, 175 layout checks and the complete disconnected runs on Chromium, Firefox and WebKit. Seventeen ordinary queries returned links. A nonsense string returned recovery actions. Additional direct addresses showed that Reddit blocked the reader, Khan Academy returned an empty blocked page and Minecraft timed out. Added a user-initiated name search for recognized homepages while waiting and on recovery screens. Slow results show a labeled excerpt that survives Stop. Passed 593 unit tests, seven focused browser tests and four additional isolated checks at 320, 390, 568 and 1280 pixels. Verifying these changes in production.
+
 ## 2026-12-28 · Finding cards, recovering work and inspecting evidence
 
 Started **2026-12-28 00:28:13 UTC**. Execution deadline **2026-12-29 00:28:13 UTC**.
