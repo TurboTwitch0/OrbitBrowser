@@ -661,7 +661,8 @@ export function createBackup(now = new Date()) {
   return { ...backup, json, count: Object.keys(keys).length, bytes: storageBytes(json), text: formatBytes(storageBytes(json)) };
 }
 
-function valueSize(value) { return storageBytes(value); }
+const unreadable = { ok: false, error: 'Orbit could not read your saved data. Check site storage and try again. Nothing was restored.' };
+const stalePreview = { ok: false, error: 'Saved data changed after the preview. Select the backup again to review what will be replaced.' };
 
 export function validateBackup(input) {
   let data = input;
@@ -686,11 +687,12 @@ export function validateBackup(input) {
   let total = 0;
   const warnings = [];
   const safe = {};
+  const items = [];
   for (const key of keys) {
     if (!backupKey(key)) { warnings.push('Skipped a protected or unrelated item named ' + key.slice(0, 80)); continue; }
     const value = data.keys[key];
     if (typeof value !== 'string') return { ok: false, error: 'The backup contains a value that is not text.' };
-    const size = valueSize(value);
+    const size = storageBytes(value);
     if (size > MAX_ITEM_BYTES) return { ok: false, error: 'One backup item exceeds 16 MiB (' + key.slice(0, 80) + ').' };
     total += size;
     if (total > MAX_WORKSPACE_BYTES) return { ok: false, error: 'This backup is larger than 32 MiB.' };
@@ -698,13 +700,42 @@ export function validateBackup(input) {
     if (entry && !validBackupValue(key, value)) return { ok: false, error: 'The backup contains invalid data for “' + entry.label + '”. No changes were made.' };
     if (!entry) warnings.push('Includes an unrecognized Orbit record named ' + key);
     safe[key] = value;
+    items.push({ key, label: entry?.label || key, group: entry?.group || 'other', bytes: size });
   }
-  if (!Object.keys(safe).length) return { ok: false, error: 'The backup has no usable Orbit data.' };
-  const current = Object.fromEntries(Object.keys(safe).map(key => [key, readRaw(LOCAL(), key)]));
-  const changed = Object.keys(safe).filter(key => current[key] !== safe[key]);
-  const replaced = changed.filter(key => current[key] != null);
-  return { ok: true, backup: { ...data, keys: safe, checksum: checksum(safe) }, warnings, count: Object.keys(safe).length,
-    revision: checksum(current), changed: changed.length, replaced: replaced.length, total, text: formatBytes(total) };
+  if (!items.length) return { ok: false, error: 'The backup has no usable Orbit data.' };
+  // Do not treat failed reads as absent records. The preview retains only
+  // labels, sizes and version fingerprints of the existing local data.
+  try {
+    const local = LOCAL();
+    for (const item of items) {
+      const current = local.getItem(item.key);
+      item.change = current === safe[item.key] ? 'same' : current === null ? 'add' : 'replace';
+      item.before = recordDigest(item.key, current);
+    }
+  } catch { return unreadable; }
+  const checked = { ok: true, backup: { ...data, keys: safe, checksum: checksum(safe) }, warnings,
+    items, count: items.length, total, text: formatBytes(total) };
+  const { revision, changed, replaced } = planRestore(checked);
+  return { ...checked, revision, changed, replaced };
+}
+
+// Bind confirmation to both the checked file and the selected records. A
+// change to a skipped record (e.g. a scroll position) cannot block a restore.
+export function planRestore(checked, selectedKeys) {
+  const invalid = { ok: false, error: 'Choose at least one item from this backup.' };
+  if (!checked?.ok) return invalid;
+  const keys = selectedKeys === undefined ? checked.items.map(item => item.key) : selectedKeys;
+  if (!Array.isArray(keys) || !keys.length || keys.length > checked.items.length) return invalid;
+  const selected = new Set(keys);
+  const items = checked.items.filter(item => selected.has(item.key));
+  if (items.length !== keys.length) return invalid;
+  const changes = items.filter(item => item.change !== 'same');
+  const replaced = changes.filter(item => item.change === 'replace').length;
+  const versions = Object.fromEntries(items.map(item => [item.key, item.before]));
+  const revision = checksum({ ...versions, file: checked.backup.checksum });
+  const bytes = changes.reduce((sum, item) => sum + item.bytes, 0);
+  return { ok: true, keys: items.map(item => item.key), revision, changed: changes.length,
+    replaced, added: changes.length - replaced, text: formatBytes(bytes) };
 }
 
 function recoveryRecord() {
@@ -727,14 +758,16 @@ function restorePrevious(previous) {
   const local = LOCAL();
   // Release space taken by newly added keys first. Continue after a failed
   // write so that a retry only needs the remaining records.
-  const changes = Object.entries(previous).map(([key, value]) => ({ key, value, current: readRaw(local, key) }))
-    .filter(entry => entry.current !== entry.value)
-    .sort((a, b) => (a.value?.length || 0) - (a.current?.length || 0) - (b.value?.length || 0) + (b.current?.length || 0));
-  let complete = true;
-  for (const { key, current, value } of changes) {
-    if (readRaw(local, key) !== current || !(value === null ? rawRemove(local, key) : rawSet(local, key, value))) complete = false;
-  }
-  return complete;
+  try {
+    const changes = Object.entries(previous).map(([key, value]) => ({ key, value, current: local.getItem(key) }))
+      .filter(entry => entry.current !== entry.value)
+      .sort((a, b) => (a.value?.length || 0) - (a.current?.length || 0) - (b.value?.length || 0) + (b.current?.length || 0));
+    let complete = true;
+    for (const { key, current, value } of changes) {
+      if (local.getItem(key) !== current || !(value === null ? rawRemove(local, key) : rawSet(local, key, value))) complete = false;
+    }
+    return complete;
+  } catch { return false; }
 }
 
 function recordDigest(key, raw) {
@@ -743,43 +776,53 @@ function recordDigest(key, raw) {
 
 function canRollBack(journal) {
   if (!journal.installed) return true; // Earlier versions only recorded the previous values.
-  return Object.entries(journal.previous).every(([key, value]) => {
-    const current = readRaw(LOCAL(), key);
-    return current === value || recordDigest(key, current) === journal.installed[key];
-  });
+  try {
+    return Object.entries(journal.previous).every(([key, value]) => {
+      const current = LOCAL().getItem(key);
+      return current === value || recordDigest(key, current) === journal.installed[key];
+    });
+  } catch { return false; }
 }
 
-export function restoreBackup(input, now = new Date(), expectedRevision) {
+export function restoreBackup(input, now = new Date(), expectedRevision, selectedKeys) {
   if (privateMode) return privateError;
+  // Always check the whole file before narrowing the write set.
   const checked = validateBackup(input);
   if (!checked.ok) return checked;
-  if (expectedRevision && expectedRevision !== checked.revision) {
-    return { ok: false, error: 'Saved data changed after the preview. Select the backup again to review what will be replaced.' };
-  }
+  const plan = planRestore(checked, selectedKeys);
+  if (!plan.ok) return plan;
+  if ((expectedRevision || selectedKeys !== undefined) && expectedRevision !== plan.revision) return stalePreview;
   if (restoreStatus()?.incomplete) return { ok: false, error: 'Finish recovering the interrupted restore before starting another one.' };
   const backup = checked.backup;
   const previous = {};
   const installed = {};
   const local = LOCAL();
-  for (const [key, value] of Object.entries(backup.keys)) {
-    const current = readRaw(local, key);
-    if (value === current) continue;
-    previous[key] = current;
-    installed[key] = recordDigest(key, value);
-  }
+  let priorJournal;
+  try {
+    priorJournal = local.getItem(JOURNAL_KEY);
+    const selected = new Set(plan.keys);
+    for (const { key, before } of checked.items) {
+      if (!selected.has(key)) continue;
+      const value = backup.keys[key];
+      const current = local.getItem(key);
+      if (recordDigest(key, current) !== before) return stalePreview;
+      if (value === current) continue;
+      previous[key] = current;
+      installed[key] = recordDigest(key, value);
+    }
+  } catch { return unreadable; }
   const keys = Object.keys(previous);
   if (!keys.length) return { ok: true, unchanged: true, count: 0, warnings: checked.warnings, text: checked.text };
-  const priorJournal = readRaw(local, JOURNAL_KEY);
   const journal = { version: 1, stage: 'restoring', at: now.toISOString(), checksum: backup.checksum, previous, installed };
   if (!rawSet(local, JOURNAL_KEY, JSON.stringify(journal))) return { ok: false, error: 'Orbit could not write its recovery record. Storage may be full.' };
   try {
     if (!invalidate(keys)) throw new Error('revision-failed');
     for (const key of keys) {
-      if (readRaw(local, key) !== previous[key] || !rawSet(local, key, backup.keys[key])) throw new Error('write-failed');
+      if (local.getItem(key) !== previous[key] || !rawSet(local, key, backup.keys[key])) throw new Error('write-failed');
     }
     if (!rawSet(local, JOURNAL_KEY, JSON.stringify({ ...journal, stage: 'done', restoredAt: now.toISOString() }))) throw new Error('journal-failed');
     dispatch('orbit:privacy-change', { restoredBackup: true });
-    return { ok: true, count: keys.length, warnings: checked.warnings, text: checked.text };
+    return { ok: true, count: keys.length, warnings: checked.warnings, text: plan.text };
   } catch {
     const restored = canRollBack(journal) && restorePrevious(previous);
     if (restored) {

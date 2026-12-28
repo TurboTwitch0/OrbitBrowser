@@ -1,4 +1,6 @@
 const icons = {
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',
+  history: '<path d="M3 5v5h5M3 10a9 9 0 1 1 2 8m7-11v5l3 2"/>',
   code: '<path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/>',
   tabs: '<rect x="3" y="6" width="16" height="14" rx="2.5"/><path d="M7 6V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10M3 10h16"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',

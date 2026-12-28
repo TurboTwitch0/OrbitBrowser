@@ -62,6 +62,25 @@ try {
   assert.deepEqual(posts, []);
   console.log('Verified offline backup download, review and cancellation on a phone.');
 
+  // A selective restore must survive its own reload without a network, and
+  // changes to a different collection must remain untouched.
+  await page.evaluate(() => {
+    localStorage.removeItem('orbit.saved-readings.v1');
+    localStorage.setItem('orbit.pages', JSON.stringify({ journalBody: 'New offline entry' }));
+  });
+  await spaces.click();
+  await page.locator('#settings-toggle').click();
+  await page.locator('#restore-workspace-file').setInputFiles({ name: 'offline.json', mimeType: 'application/json', buffer });
+  await privacy.locator('[data-choose="none"]').click();
+  await privacy.locator('[data-restore-item="orbit.saved-readings.v1"]').check();
+  await Promise.all([page.waitForEvent('domcontentloaded'), privacy.locator('[data-confirm-restore]').click()]);
+  await page.locator('.shell').waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.saved-readings.v1')), savedPages);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.pages')).journalBody), 'New offline entry');
+  assert.deepEqual(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('orbit.backup-journal.v1')).previous)), ['orbit.saved-readings.v1']);
+  assert.deepEqual(posts, []);
+  console.log('Restored just the missing readings offline while preserving a newer journal.');
+
   await page.locator('#command-input').fill('cilantro');
   await page.getByRole('option', { name: /Garden pages/ }).click();
   await page.locator('.orbit-remote-reader').waitFor();

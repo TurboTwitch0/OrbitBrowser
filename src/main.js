@@ -104,7 +104,9 @@ if (Array.isArray(savedNavigation.visits) && savedNavigation.visits.length) {
 let canvas = savedNavigation.canvas === true;
 const requestedMode = location.hash.toLowerCase();
 let turboEntryAgent = { '#turbo-search': 'search', '#turbo-ai': 'general' }[requestedMode];
-if (turboEntryAgent || requestedMode === '#turboagents' || requestedMode !== '#orbit-dashboard' && /^\/orbitbrowser\/?$/.test(location.pathname)) {
+const opensChat = Boolean(turboEntryAgent || requestedMode === '#turboagents' ||
+  requestedMode !== '#orbit-dashboard' && /^\/orbitbrowser\/?$/.test(location.pathname));
+if (opensChat) {
   const destination = { spaceId: 'home', tabId: 'turboagents' };
   if (visits[visitIndex]?.tabId !== destination.tabId) {
     visits.splice(visitIndex + 1, Infinity, destination);
@@ -113,7 +115,9 @@ if (turboEntryAgent || requestedMode === '#turboagents' || requestedMode !== '#o
   canvas = false;
 }
 let drawerLayout = matchMedia('(max-width: 730px)').matches;
-let mobileSidebar = savedNavigation.drawer === true && drawerLayout;
+// Preserve a drawer on an ordinary reload. An explicit chat link takes
+// priority, otherwise the drawer makes the requested composer inert.
+let mobileSidebar = !opensChat && requestedMode !== '#orbit-dashboard' && savedNavigation.drawer === true && drawerLayout;
 let drawerOpener = '#sidebar-toggle';
 let tabFilter = typeof savedNavigation.filter === 'string' ? savedNavigation.filter.slice(0, 128) : '';
 let disposeCanvas;
@@ -638,16 +642,16 @@ function dialogs() {
       </section>
       <section class="settings-group" aria-labelledby="settings-group-data">
         <h3 id="settings-group-data">Data and backup</h3>
-        <div class="settings-backup">
-          <span>Full workspace backup</span>
+        <div class="settings-backup workspace-backup">
+          <span>${icon('screen', 18)} Full workspace backup</span>
           <p class="dialog-copy">Saved on this device only. Orbit does not sync your work to a cloud account.</p>
-          <p class="dialog-copy" id="full-backup-info">Includes saved chats, notes, boards and settings. Private activity, session drafts and downloaded models are excluded. Keep this unencrypted file safe.</p>
-          <div>
-            <button type="button" class="utility-button" id="export-workspace" aria-describedby="full-backup-info">Download full backup</button>
-            <button type="button" class="utility-button" id="restore-workspace" aria-describedby="restore-workspace-info">Restore full backup</button>
+          <p class="dialog-copy" id="full-backup-info">Includes saved chats, notes, boards and settings. Excludes private activity, session drafts and downloaded models. Keep this unencrypted file safe.</p>
+          <div class="workspace-backup-actions">
+            <button type="button" class="utility-button" id="export-workspace" aria-describedby="full-backup-info">${icon('download', 16)} Download full backup</button>
+            <button type="button" class="utility-button" id="restore-workspace" aria-describedby="restore-workspace-info">${icon('history', 16)} Restore from file</button>
           </div>
           <input type="file" accept=".json,application/json" id="restore-workspace-file" hidden aria-label="Choose a full workspace backup">
-          <p class="dialog-copy" id="restore-workspace-info">Choose a file to review in Privacy Center. Nothing changes until you confirm.</p>
+          <p class="dialog-copy" id="restore-workspace-info">Choose what to restore or add only missing records. Nothing changes until you confirm.</p>
           <p id="workspace-backup-status" class="dialog-copy" role="status"></p>
         </div>
         <div class="settings-backup"><span>Notes backup</span><div><button type="button" class="utility-button" id="export-notes">Export notes</button><button type="button" class="utility-button" id="import-notes">Import notes</button></div><input id="import-notes-file" type="file" accept=".json,application/json" hidden aria-label="Import notes file"><p id="notes-backup-status" class="dialog-copy" role="status"></p></div>
@@ -1740,8 +1744,11 @@ window.addEventListener('hashchange', () => {
     turboEntryAgent = hash === '#turbo-search' ? 'search' : hash === '#turbo-ai' ? 'general' : undefined;
     // Do not remount a chat that is already open; a remount would drop the thread.
     const here = current();
-    if (here.spaceId !== 'home' || here.tabId !== 'turboagents') selectTab('home', 'turboagents');
-    else if (turboEntryAgent) window.dispatchEvent(new CustomEvent('orbit:turbo-agent', { detail: turboEntryAgent }));
+    if (canvas || here.spaceId !== 'home' || here.tabId !== 'turboagents') selectTab('home', 'turboagents');
+    else {
+      if (mobileSidebar) setDrawer(false);
+      if (turboEntryAgent) window.dispatchEvent(new CustomEvent('orbit:turbo-agent', { detail: turboEntryAgent }));
+    }
   }
 });
 if (import.meta.env.PROD) {

@@ -272,6 +272,26 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .settings-group label { margin-top: 1px; color: #ddd6e5; }
 .settings-group .dialog-copy { margin: 1px 0 2px; }
 .settings-group .settings-backup { margin: 0; padding-top: 2px; border-top: 0; }
+#settings-dialog, #settings-form { scroll-padding-block: 14px calc(80px + env(safe-area-inset-bottom)); }
+#settings-form { padding-bottom: 0; }
+#settings-form .settings-footer { margin-bottom: 0; }
+.settings-group .workspace-backup {
+  padding: 14px; gap: 8px; border-radius: 13px;
+  border: 1px solid #ffac7a3b;
+  background: linear-gradient(135deg, #ff8a4912, #ffffff03);
+}
+.workspace-backup > span { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 600; }
+.workspace-backup > span svg { color: #ffa66f; }
+.workspace-backup .utility-button {
+  min-height: 42px; padding: 8px 11px; display: flex; align-items: center; justify-content: center;
+  gap: 7px; font-weight: 550; flex: 1 auto; white-space: nowrap;
+}
+.workspace-backup #export-workspace { background: #ff9f6c; border-color: #ffa979; color: #261309; }
+.workspace-backup #export-workspace:hover { background: #ffb183; }
+.workspace-backup #workspace-backup-status:empty { display: none; }
+.workspace-backup #workspace-backup-status:not(:empty) {
+  padding: 10px; margin: 0; color: #f7eee8; border-radius: 8px; background: #0003;
+}
 .settings-group .settings-backup + .settings-backup {
   margin-top: 4px;
   padding-top: 12px;

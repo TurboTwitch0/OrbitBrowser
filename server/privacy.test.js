@@ -5,7 +5,7 @@ import {
   PRIVACY_KEY, PRIVATE_KEY, TRASH_KEY, JOURNAL_KEY, BACKUP_FORMAT, BACKUP_VERSION,
   writeAllowed, featureEnabled, setFeature, isPrivateSession, setPrivateSession, installPrivacyGuard,
   reloadPrivacy, storageReport, clearStorage, trashEntries, restoreClear, createBackup, validateBackup,
-  restoreBackup, recoverInterruptedWrites, undoLastRestore, quotaStatus, storageBytes,
+  planRestore, restoreBackup, recoverInterruptedWrites, undoLastRestore, quotaStatus, storageBytes,
 } from '../src/privacy.js';
 import { parseWebAddress, publicAddress } from '../src/state.js';
 import { renderMarkdown } from '../src/turbo-chat-tools.js';
@@ -505,4 +505,84 @@ test('an unreadable workspace record cannot produce a seemingly complete export'
     delete localStorage.getItem;
   }
   assert.equal(createBackup().keys['orbit.extra'], 'notes');
+});
+
+test('a selective restore and its undo leave skipped records alone even when another tab edits them', () => {
+  useStorage();
+  seed({ 'orbit.settings': '{"name":"Old"}', 'orbit.pages': '{"journalBody":"Local"}',
+    'orbit.saved-readings.v1': '[]', 'orbit.memory.v1': '[]' });
+  const file = createBackup().json;
+  localStorage.removeItem('orbit.saved-readings.v1');
+  seed({ 'orbit.settings': '{"name":"Current"}', 'orbit.pages': '{"journalBody":"Now"}' });
+  const preview = validateBackup(file);
+  assert.equal(preview.changed, 3);
+  assert.equal(preview.replaced, 2);
+  assert.deepEqual(preview.items.map(item => item.change), ['same', 'replace', 'add', 'replace']);
+  assert.equal(JSON.stringify(preview.items).includes('Current'), false);
+  const plan = planRestore(preview, ['orbit.saved-readings.v1', 'orbit.pages']);
+  assert.equal(plan.added, 1);
+  assert.equal(plan.replaced, 1);
+  seed({ 'orbit.settings': '{"name":"Later"}' });
+  const result = restoreBackup(preview.backup, new Date(), plan.revision, plan.keys);
+  assert.ok(result.ok);
+  assert.equal(result.count, 2);
+  assert.equal(localStorage.getItem('orbit.settings'), '{"name":"Later"}');
+  assert.equal(localStorage.getItem('orbit.pages'), '{"journalBody":"Local"}');
+  assert.equal(localStorage.getItem('orbit.saved-readings.v1'), '[]');
+  const journal = JSON.parse(localStorage.getItem(JOURNAL_KEY));
+  assert.deepEqual(Object.keys(journal.previous).sort(), plan.keys.sort());
+  assert.equal(undoLastRestore().ok, true);
+  assert.equal(localStorage.getItem('orbit.settings'), '{"name":"Later"}');
+  assert.equal(localStorage.getItem('orbit.pages'), '{"journalBody":"Now"}');
+  assert.equal(localStorage.getItem('orbit.saved-readings.v1'), null);
+});
+
+test('selection rejects unknown keys, empty choices, file substitution, corruption and later edits', () => {
+  useStorage();
+  seed({ 'orbit.settings': '{"name":"First"}', 'orbit.pages': '{"journalBody":"Old"}' });
+  const file = createBackup();
+  seed({ 'orbit.settings': '{"name":"Second"}' });
+  const different = createBackup();
+  localStorage.removeItem('orbit.pages');
+  const checked = validateBackup(file.json);
+  for (const keys of [[], [PRIVACY_KEY], ['orbit.pages', 'orbit.pages'], ['orbit.unknown'], null, 'orbit.pages']) {
+    assert.equal(planRestore(checked, keys).ok, false);
+    assert.equal(restoreBackup(file, new Date(), checked.revision, keys).ok, false);
+  }
+  const plan = planRestore(checked, ['orbit.pages']);
+  const confirm = input => restoreBackup(input, new Date(), plan.revision, plan.keys);
+  assert.equal(restoreBackup(file, new Date(), undefined, plan.keys).ok, false);
+  assert.equal(confirm(different).ok, false);
+  assert.match(confirm({ ...file, keys: { ...file.keys, 'orbit.settings': '{}' } }).error, /checksum/);
+  seed({ 'orbit.pages': '{"journalBody":"New work"}' });
+  assert.match(confirm(file).error, /changed after/);
+  assert.equal(localStorage.getItem('orbit.pages'), '{"journalBody":"New work"}');
+  assert.equal(localStorage.getItem(JOURNAL_KEY), null);
+});
+
+test('a failed read never treats saved work as missing at preview, restore or undo', () => {
+  useStorage();
+  seed({ 'orbit.settings': '{"name":"First"}' });
+  const file = createBackup();
+  seed({ 'orbit.settings': '{"name":"Second"}' });
+  const original = localStorage.getItem;
+  let blocked = 'orbit.settings';
+  localStorage.getItem = key => {
+    if (key === blocked) throw new Error('Blocked');
+    return original.call(localStorage, key);
+  };
+  try {
+    assert.equal(validateBackup(file).ok, false);
+    assert.equal(restoreBackup(file).ok, false);
+    blocked = JOURNAL_KEY;
+    assert.equal(restoreBackup(file).ok, false);
+    assert.equal(localStorage.getItem('orbit.settings'), '{"name":"Second"}');
+    blocked = '';
+    assert.equal(restoreBackup(file).ok, true);
+    blocked = 'orbit.settings';
+    assert.equal(undoLastRestore().ok, false);
+    assert.ok(localStorage.getItem(JOURNAL_KEY));
+  } finally { delete localStorage.getItem; }
+  assert.equal(undoLastRestore().ok, true);
+  assert.equal(localStorage.getItem('orbit.settings'), '{"name":"Second"}');
 });

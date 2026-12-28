@@ -4489,6 +4489,26 @@ test('the closed phone drawer skips layout and restores a late first open withou
   assert.ok(await drawer.evaluate(el => el.inert));
 });
 
+test('explicit chat routes override an open phone drawer and Canvas without losing the current draft', async t => {
+  const { page } = await launch(t, '/', { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+  const spaces = page.locator('[data-mobile="spaces"]');
+  const input = page.locator('#turbo-input');
+  await spaces.click();
+  await page.goto(origin + '/orbitbrowser/#turbo-ai');
+  await input.fill('Keep this local draft', { timeout: 5500 });
+  assert.equal(await spaces.getAttribute('aria-expanded'), 'false');
+  await spaces.click();
+  await page.evaluate(() => { location.hash = '#turboagents'; });
+  await page.waitForFunction(() => !document.querySelector('#workspace')?.inert);
+  assert.equal(await input.inputValue(), 'Keep this local draft');
+  await page.locator('[data-mobile="canvas"]').click();
+  await page.locator('.cb-world .cb-card').first().waitFor();
+  await page.evaluate(() => { location.hash = '#turbo-ai'; });
+  await input.waitFor({ timeout: 5500 });
+  assert.equal(await input.inputValue(), 'Keep this local draft');
+  assert.equal(await page.locator('.cb-world').count(), 0);
+});
+
 test('rotating with Spaces open restores the workspace and keeps both drawer controls accessible', async t => {
   const { page } = await launch(t, '/', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const spaces = page.locator('[data-mobile="spaces"]');
@@ -4899,4 +4919,85 @@ test('Canvas a refused save stays available across internal navigation and can b
   assert.equal(await saved(), originalText);
   await button('Redo canvas change').click();
   assert.equal(await saved(), 'Protect this draft');
+});
+
+test('selective restore keeps newer entries, works by keyboard on a phone and undoes only the selected records', async t => {
+  const { page, calls } = await launch(t, '/', { viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
+  const writes = [];
+  page.on('request', request => { if (request.method() !== 'GET') writes.push(request.url()); });
+  const settings = async () => {
+    const spaces = page.locator('[data-mobile="spaces"]');
+    if (await spaces.getAttribute('aria-expanded') !== 'true') await spaces.click();
+    await page.locator('#settings-toggle').click();
+  };
+  await settings();
+  await page.evaluate(() => {
+    localStorage.setItem('orbit.pages', JSON.stringify({ journalBody: 'Old journal' }));
+    localStorage.setItem('orbit.saved-readings.v1', JSON.stringify([{
+      url: 'https://example.org/guide', title: 'Travel guide', paragraphs: ['A quiet beach.'],
+    }]));
+  });
+  const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#export-workspace').click()]);
+  await page.evaluate(() => {
+    localStorage.setItem('orbit.pages', JSON.stringify({ journalBody: 'New journal' }));
+    localStorage.removeItem('orbit.saved-readings.v1');
+  });
+  await page.locator('#restore-workspace-file').setInputFiles(await file.path());
+  const review = page.locator('.pc-review');
+  const confirm = review.locator('[data-confirm-restore]');
+  const reading = review.locator('[data-restore-item="orbit.saved-readings.v1"]');
+  const journal = review.locator('[data-restore-item="orbit.pages"]');
+  await confirm.waitFor();
+  assert.ok(await review.evaluate(el => el.scrollWidth <= el.clientWidth));
+  assert.doesNotMatch(await review.innerText(), /Old journal|New journal|A quiet beach/);
+  assert.equal(await journal.getAttribute('data-change'), 'replace');
+  assert.equal(await reading.getAttribute('data-change'), 'add');
+  await review.locator('[data-choose="none"]').click();
+  assert.ok(await confirm.isDisabled());
+  await journal.press('Space');
+  assert.ok(await journal.isChecked());
+  await review.locator('[data-choose="all"]').click();
+  assert.ok(await reading.isChecked());
+  await review.locator('[data-choose="add"]').press('Enter');
+  assert.ok(await reading.isChecked());
+  assert.equal(await journal.isChecked(), false);
+  assert.match(await review.locator('#pc-restore-count').innerText(), /Add 1 · Replace 0/);
+  await page.evaluate(() => localStorage.setItem('orbit.pages', JSON.stringify({ journalBody: 'Changed after review' })));
+  const body = () => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.pages')).journalBody);
+  await Promise.all([page.waitForEvent('load'), confirm.click()]);
+  assert.equal(await body(), 'Changed after review');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.saved-readings.v1'))[0].title), 'Travel guide');
+  assert.deepEqual(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('orbit.backup-journal.v1')).previous)), ['orbit.saved-readings.v1']);
+  await settings();
+  await page.locator('#open-privacy-center').click();
+  await Promise.all([page.waitForEvent('load'), page.locator('[data-undo-restore]').click()]);
+  assert.equal(await body(), 'Changed after review');
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.saved-readings.v1')), null);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(writes, []);
+});
+
+test('selective restore shows an unchanged file, then blocks new edits to a selected collection', async t => {
+  const { page } = await launch(t);
+  const dialog = await openPrivacyCenter(page);
+  await page.evaluate(() => {
+    localStorage.setItem('orbit.pages', JSON.stringify({ journalBody: 'Old' }));
+  });
+  const [file] = await Promise.all([page.waitForEvent('download'), dialog.locator('[data-backup]').click()]);
+  const input = dialog.locator('[data-backup-file]');
+  const confirm = dialog.locator('[data-confirm-restore]');
+  await input.setInputFiles(await file.path());
+  await confirm.waitFor();
+  assert.ok(await confirm.isDisabled());
+  assert.match(await dialog.locator('#privacy-title').innerText(), /already up to date/i);
+  await dialog.locator('[data-cancel-restore]').click();
+  const save = text => page.evaluate(journalBody => localStorage.setItem('orbit.pages', JSON.stringify({ journalBody })), text);
+  await save('First edit');
+  await input.setInputFiles(await file.path());
+  await dialog.locator('[data-restore-item="orbit.pages"]').waitFor();
+  await save('Latest edit');
+  await confirm.click();
+  await dialog.getByRole('alert').filter({ hasText: /changed after the preview/ }).waitFor();
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('orbit.pages')).journalBody), 'Latest edit');
+  assert.equal(await page.evaluate(() => localStorage.getItem('orbit.backup-journal.v1')), null);
 });
