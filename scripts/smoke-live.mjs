@@ -5,6 +5,7 @@
 // Optional base URL: node scripts/smoke-live.mjs https://example.vercel.app/
 import assert from 'node:assert/strict';
 import { checkRelease } from './check-release.mjs';
+import { publicAddress } from '../src/state.js';
 
 const base = new URL(process.argv[2] || process.env.LIVE_URL || 'https://orbitcloudbrowser.vercel.app/');
 const TIMEOUT_MS = 25000;
@@ -44,6 +45,29 @@ await check('deployed release matches its manifest and assets', async () => {
     expected: process.env.ORBIT_EXPECTED_COMMIT, all: process.env.ORBIT_VERIFY_ASSETS === '1',
   });
   console.log('     commit', result.commit, 'entry', result.entry, 'verified files', result.count, 'bytes', result.bytes);
+});
+
+await check('web search returns relevant public HTTPS links', async () => {
+  const { response, text } = await request('/api/orbit-search', {
+    method: 'POST', headers: { ...SAME_ORIGIN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: 'solar energy' }),
+  });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control') || '', /no-store/);
+  const { provider, results } = parseJSON(text);
+  assert.ok(['mwmbl', 'wiby'].includes(provider));
+  assert.ok(Array.isArray(results) && results.length && results.length <= 12);
+  assert.ok(results.every(row => row.title?.trim() && publicAddress(row.url) && row.url.startsWith('https://')));
+  assert.ok(results.some(row => /solar/i.test(row.title + ' ' + row.snippet)));
+  console.log('     web results', results.length, 'from', provider);
+});
+
+await check('web search rejects a local filter', async () => {
+  const { response } = await request('/api/orbit-search', {
+    method: 'POST', headers: { ...SAME_ORIGIN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: 'is:note example' }),
+  });
+  assert.equal(response.status, 400);
 });
 
 await check('reference search returns a complete stream with real public citations', async () => {

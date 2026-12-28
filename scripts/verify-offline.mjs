@@ -103,7 +103,18 @@ try {
   await page.locator('.orbit-remote-reader').waitFor();
   assert.match(await page.locator('.orbit-remote-excerpt').first().innerText(), /growing cilantro/);
   console.log('Restored a closed reading session from a deferred chunk after an offline reload.');
-  await page.getByRole('button', { name: 'Close browser', exact: true }).click();
+  await enter('.orbit-remote-address input', 'growing cilantro');
+  const results = page.getByRole('region', { name: 'Web results' });
+  await results.getByRole('status').filter({ hasText: /offline/i }).waitFor();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await results.getByRole('link', { name: /Garden pages.*Read offline/ }).click();
+  await page.locator('.orbit-remote-excerpt').filter({ hasText: /growing cilantro/ }).waitFor();
+  await page.getByRole('button', { name: 'Back in browser' }).click();
+  await results.getByRole('status').filter({ hasText: /offline/i }).waitFor();
+  assert.equal(await page.locator('.orbit-remote-address input').inputValue(), 'growing cilantro');
+  assert.deepEqual(posts, []);
+  await page.getByRole('button', { name: 'Back to workspace', exact: true }).click();
+  console.log('Reopened a search offline and followed a matching saved page without a network request.');
   await page.evaluate(() => {
     const board = { id: 'board-garden', title: 'Garden', edges: [], nodes: [
       { id: 'node-prep', title: 'Planting', kind: 'task', tasks: [{ id: 'task-herbs', title: 'Water the herbs' }] },

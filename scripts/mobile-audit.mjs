@@ -5,6 +5,7 @@
 // Run the production build first: npm run build && node scripts/mobile-audit.mjs
 // Set ORBIT_TEST_BROWSER to firefox or webkit to run another engine.
 // ORBIT_AUDIT_OUT can direct each run to a separate JSON report.
+// ORBIT_SEARCH_SHOTS also saves the search view at every viewport.
 
 import { launchCheckBrowser, touchContext } from './browser-checks.mjs';
 import { dirname } from 'node:path';
@@ -291,6 +292,45 @@ async function auditReader(browser, size) {
   await context.close();
 }
 
+async function auditSearch(browser, size) {
+  const context = await touchContext(browser, size, { reducedMotion: 'reduce', serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const resultsList = Array.from({ length: 8 }, (_, index) => ({
+    url: 'https://garden.example.org/articles/' + index,
+    title: 'Garden guide ' + (index + 1) + ' — Growing tomatoes on a small balcony',
+    snippet: 'Planting season, light and watering. ' + (index ? 'A'.repeat(115) : 'Choosing a pot that leaves enough room for roots.'),
+  }));
+  await page.route('**/api/orbit-search', route => route.fulfill({ json: { provider: 'mwmbl', results: resultsList } }));
+  await page.goto(BASE + '/');
+  const input = page.locator('#command-input');
+  await input.fill('growing tomatoes on a balcony');
+  await input.press('Enter');
+  const region = page.getByRole('region', { name: 'Web results' });
+  await region.locator('[data-result]').first().waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  record(size, 'web results', await page.evaluate(scanPage));
+  if (process.env.ORBIT_SEARCH_SHOTS) {
+    const path = process.env.ORBIT_SEARCH_SHOTS + '/' + size.width + 'x' + size.height + '.png';
+    mkdirSync(dirname(path), { recursive: true });
+    await page.screenshot({ path, animations: 'disabled' });
+  }
+  await region.locator('[data-result]').last().focus();
+  const problems = await region.evaluate(list => {
+    const issues = [];
+    const box = list.getBoundingClientRect();
+    const last = document.activeElement.getBoundingClientRect();
+    if (list.scrollWidth > list.clientWidth + 1) issues.push('results scroll horizontally');
+    if (list.clientHeight < 130) issues.push('results pane is too short');
+    if (last.bottom > box.bottom + 1 || last.top < box.top - 1) issues.push('keyboard focus is clipped');
+    const center = document.elementFromPoint(last.left + last.width / 2, last.top + last.height / 2);
+    if (!document.activeElement.contains(center)) issues.push('result covered by a floating element');
+    if ([...list.querySelectorAll('.web-engines a, .web-site a')].some(link => link.offsetHeight < 32)) issues.push('small search controls');
+    return issues;
+  });
+  results.push({ size: size.name, step: 'scroll to last web result', ok: !problems.length, problems });
+  await context.close();
+}
+
 async function auditDraft(browser, size) {
   const context = await touchContext(browser, size);
   const page = await context.newPage();
@@ -365,6 +405,7 @@ const BASE = 'http://127.0.0.1:' + server.httpServer.address().port;
 let browser;
 try {
   browser = await launchCheckBrowser();
+  for (const size of [...SIZES, ...SHORT]) await auditSearch(browser, size);
   for (const size of SIZES) await audit(browser, size);
   for (const size of SHORT) await audit(browser, size);
   for (const size of [{ width: 320, height: 568, name: '320 phone' }, { width: 390, height: 844, name: '390 phone' }, { width: 768, height: 1024, name: '768 tablet' }]) {

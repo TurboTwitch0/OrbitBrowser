@@ -1,5 +1,17 @@
 # Orbit Browser — 15-Hour Autonomous Session Progress
 
+## 2026-12-28 · Web search and page display
+
+Started **2026-12-28 04:28:14 UTC**. Execution deadline **2026-12-29 04:28:12 UTC**.
+
+- 04:31 UTC (3 minutes elapsed). Confirmed a clean `main` and matching production deployment at `f205870`. The baseline build and all 578 unit tests passed. On the public site, “pizza near me”, “Minecraft videos”, “best running shoes under $100” and “how to fix a bike chain” ended at a reference rate limit. YouTube, Google and GitHub all returned public text, but Orbit put an error in front of it. The source address field accepted only URLs. Checked two public web indexes against nine queries. Working on a real results view, reliable access to the original site and automatic display of readable pages.
+
+- 04:42 UTC (14 minutes elapsed). Added the public search API and private-query checks in `c18d817`. The next changes display results in the source browser and switch blocked pages to their readable text. Passed 13 existing browser checks and six new search scenarios in isolated Chromium. Found a further issue with straight apostrophes in search URLs. Checking direct addresses, phone sizing and browser history before deployment.
+
+- 04:49 UTC (21 minutes elapsed). 589 unit tests passed before adding the result-summary regression. Passed all 175 Chromium layout checks including search and keyboard access at 16 sizes. Disconnected reload, searching a saved page and returning to the query worked without a POST in Chromium, Firefox and WebKit. Passed 19 update checks, 297/297 intelligence, 94/94 reliability, 20/20 evidence and npm audit. Found and repaired an apostrophe encoding mismatch. Pinned results survive new searches. A site-specific search at a supported home page opens the original service separately. Checking a final change to summarize displayed results locally without fetching the external engine.
+
+- 04:51 UTC (23 minutes elapsed). Browser implementation and regression tests committed in `14d6401`. The production build, 590 unit tests and 19 service worker checks passed. The initial full browser run passed 184/184. The updated search group, including the new local result summary, passed 10/10. Rechecking the entire suite and 16 viewport sizes. Production is still on `f205870` pending the verified push.
+
 ## 2026-12-28 · Finding cards, recovering work and inspecting evidence
 
 Started **2026-12-28 00:28:13 UTC**. Execution deadline **2026-12-29 00:28:13 UTC**.
