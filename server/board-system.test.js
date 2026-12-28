@@ -297,6 +297,46 @@ test('adding a 61st board preserves every earlier board, including the first', (
   assert.equal(saveNewBoard(boards[0], storage), null);
 });
 
+test('legacy tasks and connections get stable IDs without mutating storage until a real edit', () => {
+  const { board, c } = chain();
+  c.tasks = [{ text: 'Legacy reminder' }, { id: 'task-legacy-0', title: 'Existing reminder' }];
+  for (const edge of board.edges) delete edge.id;
+  const raw = JSON.stringify({ boards: [board] });
+  const storage = memoryStorage({ [BOARD_STORE]: raw });
+  const saved = loadBoardState(storage).boards[0];
+  const tasks = saved.nodes.find(node => node.id === c.id).tasks;
+  assert.notEqual(tasks[0].id, tasks[1].id);
+  assert.equal(tasks[0].title, 'Legacy reminder');
+  assert.deepEqual(saved, loadBoardState(storage).boards[0]);
+  assert.equal(storage.getItem(BOARD_STORE), raw);
+  assert.equal(saveBoardEdit({ ...saved, title: 'Renamed' }, saved, storage).status, 'saved');
+  assert.deepEqual(loadBoardState(storage).boards[0].edges, saved.edges);
+});
+
+test('an unreadable card, duplicate ID or missing connection cannot disappear through an unrelated save', () => {
+  const { board } = chain();
+  for (const bad of [
+    { ...board, nodes: [...board.nodes, { id: 'node-future', kind: 'new-kind', title: 'Keep this' }] },
+    { ...board, nodes: [...board.nodes, board.nodes[0]] },
+    { ...board, edges: [{ from: board.nodes[0].id, to: 'node-gone' }] },
+  ]) {
+    const raw = JSON.stringify({ boards: [bad] });
+    const storage = memoryStorage({ [BOARD_STORE]: raw });
+    const state = loadBoardState(storage);
+    const saved = state.boards[0];
+    assert.ok(state.incomplete.has(saved.id));
+    assert.equal(saveBoardEdit({ ...saved, title: 'Renamed' }, saved, storage).status, 'incomplete');
+    assert.equal(saveBoardState(state, storage), false);
+    assert.equal(storage.getItem(BOARD_STORE), raw);
+    const copy = { ...saved, id: emptyBoard().id };
+    assert.ok(saveNewBoard(copy, storage));
+    const [original, recovered] = JSON.parse(storage.getItem(BOARD_STORE)).boards;
+    assert.deepEqual(original, bad);
+    assert.equal(recovered.nodes.length, saved.nodes.length);
+    assert.equal(new Set(recovered.nodes.map(node => node.id)).size, saved.nodes.length);
+  }
+});
+
 test('an edit to one board preserves other windows and rejects a stale or deleted original', () => {
   const storage = memoryStorage();
   const { board, a } = chain();

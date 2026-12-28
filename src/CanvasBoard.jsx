@@ -241,7 +241,7 @@ export function CanvasBoard({
     }
     if (state.boards.length) {
       const active = state.boards.find(board => board.id === initialBoardId) || state.boards.find(board => board.id === state.activeId) || state.boards[0];
-      return { state, board: active, saved: active, status: 'saved' };
+      return { state, board: active, saved: active, status: state.incomplete?.has(active.id) ? 'incomplete' : 'saved' };
     }
     const board = applyTemplate('brainstorm', emptyBoard({ title: 'My first board' }));
     const result = saveBoardEdit(board, null);
@@ -375,7 +375,8 @@ export function CanvasBoard({
       const changed = !sameBoard(current || null, savedRef.current);
       setBoards(state.boards);
       setSaveState(status => {
-        if (status === 'conflict' || status === 'error') return status;
+        if (status === 'conflict' || status === 'error' || unsaved) return status;
+        if (state.incomplete?.has(boardRef.current.id)) return 'incomplete';
         return changed ? 'stale' : 'saved';
       });
     }
@@ -754,7 +755,7 @@ export function CanvasBoard({
     if (discard) keepDraft(null);
     editStarted.current = false;
     savedRef.current = next;
-    setSaveState('saved');
+    setSaveState(state.incomplete?.has(next.id) ? 'incomplete' : 'saved');
     clearTimeout(viewTimer.current);
     saveView(boardRef.current.id, viewRef.current);
     boardRef.current = next;
@@ -1328,6 +1329,7 @@ export function CanvasBoard({
       aria-label="Infinite canvas. Drag the background to pan. Scroll to zoom.">
       {saveState !== 'saved' && <div className="cb-save-warning" role="alert" onPointerDown={event => event.stopPropagation()}>
         <span>{saveState === 'stale' ? 'This board changed in another window.'
+          : saveState === 'incomplete' ? 'Some items could not be read. Save the visible cards as a copy to keep the original intact.'
           : saveState === 'conflict' ? 'Another window changed this board. Your edits are only in this tab.'
             : isPrivateSession() ? 'Private session. This board is temporary.' : 'Changes stay in this tab until Orbit can save them.'}</span>
         {saveState === 'error' ? <>
@@ -1335,7 +1337,8 @@ export function CanvasBoard({
           <button type="button" onClick={exportMarkdown}>Export Markdown</button>
         </> : <>
           <button type="button" onClick={saveCopy}>Save a copy</button>
-          <button type="button" onClick={loadLatest}>Load latest</button>
+          {saveState === 'incomplete' ? <button type="button" onClick={exportMarkdown}>Export Markdown</button>
+            : <button type="button" onClick={loadLatest}>Load latest</button>}
         </>}
       </div>}
       <div className="cb-world" ref={worldRef} style={{ '--cb-zoom': view.zoom, transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>

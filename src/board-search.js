@@ -1,4 +1,4 @@
-import { BOARD_STORE, BOARD_ID, NODE_ID, TASK_ID, NODE_KINDS, MAX_NODES, MAX_TASKS } from './board-records.js';
+import { BOARD_STORE, BOARD_ID, NODE_ID, TASK_ID, NODE_KINDS, MAX_NODES, MAX_TASKS, recordId } from './board-records.js';
 import { hasCredentials } from './private-input.js';
 
 const safe = (value, max) => typeof value === 'string' && !hasCredentials(value)
@@ -43,7 +43,9 @@ export function boardDocuments(kind) {
       if (!name) continue;
       const shared = { ...common, nodeId: node.id, folder: title };
       const tasks = node.kind === 'task' && Array.isArray(node.tasks)
-        ? node.tasks.slice(0, MAX_TASKS).filter(task => typeof task?.id === 'string' && TASK_ID.test(task.id)) : [];
+        ? node.tasks.slice(0, MAX_TASKS).map((task, i) => task && task.id == null ?
+          { ...task, id: recordId(node.tasks, i, 'task') } : task)
+          .filter(task => typeof task?.id === 'string' && TASK_ID.test(task.id)) : [];
       if (kind === 'task') {
         for (const task of tasks) {
           const taskTitle = safe(task?.title ?? task?.text, 180);

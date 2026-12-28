@@ -1,4 +1,5 @@
 import { parseWebAddress, publicAddress } from './state.js';
+import { BOARD_STORE, validBoardRecord, validBoardStore } from './board-records.js';
 
 // A checksum detects accidental changes. The contents still come from an
 // untrusted file. Validate changes before writing a journal or replacing data.
@@ -82,8 +83,10 @@ function validRecord(key, value) {
       return Array.isArray(value.threads) && value.threads.every(thread => typeof thread?.id === 'string' &&
         Array.isArray(thread.messages) && thread.messages.every(message => strings(message, ['role', 'text'])
           && ['user', 'assistant'].includes(message.role)));
-    case 'orbit.boards.v1': return Array.isArray(value.boards) && value.boards.every(board =>
-      strings(board, ['id', 'title']) && Array.isArray(board.nodes) && Array.isArray(board.edges));
+    case BOARD_STORE: return validBoardStore(value);
+    case 'orbit.board-history.v1': return Object.entries(value).every(([id, entry]) =>
+      [entry?.past, entry?.future].every(stack => Array.isArray(stack) && stack.every(snapshot =>
+        snapshot?.board?.id === id && validBoardRecord(snapshot.board))));
     case 'orbit.research.v1': return Array.isArray(value.projects) && value.projects.every(project =>
       typeof project?.id === 'string' && Array.isArray(project.sources));
     case 'orbit.note-history.v1':

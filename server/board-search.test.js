@@ -62,6 +62,14 @@ test('open task results carry three stable identifiers and stop matching immedia
   assert.equal(matches('is:card seeds')[0].nodeId, tasks.id);
 });
 
+test('missing legacy task IDs are shared with the editor as soon as a result is picked', t => {
+  const { tasks, persist } = setup(t);
+  tasks.tasks = [{ text: 'Legacy task' }];
+  persist();
+  const result = matches('is:task Legacy')[0];
+  assert.equal(result.taskId, createNode('task', tasks).tasks[0].id);
+});
+
 test('unscoped searches and space or site restrictions never read the board store', t => {
   const { reads } = setup(t);
   for (const query of ['watering', 'is:all watering', 'is:note watering', 'is:task in:home', 'is:card site:example.com']) {

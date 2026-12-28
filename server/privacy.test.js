@@ -165,6 +165,32 @@ test('complete backup round-trip keeps unknown app keys and leaves out trash and
   assert.ok(JSON.parse(localStorage.getItem(JOURNAL_KEY)).stage === 'done');
 });
 
+test('backup checks the actual Canvas records, identities and undo snapshots before any replacement', () => {
+  useStorage();
+  const node = { id: 'node-keep', kind: 'task', tasks: [{ text: 'Legacy task' }] };
+  const board = { id: 'board-safe', title: 'Workshop', nodes: [node], edges: [] };
+  const before = JSON.stringify({ boards: [board] });
+  seed({ 'orbit.boards.v1': before });
+  assert.equal(validateBackup(createBackup()).ok, true);
+  for (const boards of [[board, board], [{ ...board, nodes: [null] }], [{ ...board, nodes: [node, node] }],
+    [{ ...board, nodes: [{ ...node, kind: 'unknown' }] }],
+    [{ ...board, nodes: [{ ...node, tasks: Array(25).fill({ title: 'Task' }) }] }],
+    [{ ...board, edges: [{ from: node.id, to: 'node-gone' }] }]]) {
+    seed({ 'orbit.boards.v1': JSON.stringify({ boards }) });
+    const file = createBackup();
+    seed({ 'orbit.boards.v1': before });
+    assert.match(validateBackup(file).error, /Canvas boards/);
+    assert.equal(restoreBackup(file).ok, false);
+    assert.equal(localStorage.getItem('orbit.boards.v1'), before);
+    assert.equal(localStorage.getItem(JOURNAL_KEY), null);
+  }
+  const history = id => JSON.stringify({ [id]: { past: [{ board }], future: [] } });
+  seed({ 'orbit.board-history.v1': history(board.id) });
+  assert.equal(validateBackup(createBackup()).ok, true);
+  seed({ 'orbit.board-history.v1': history('board-other') });
+  assert.match(validateBackup(createBackup()).error, /undo history/);
+});
+
 test('restore validation rejects bad format, version, checksum and size', async () => {
   useStorage();
   seed(await fixture('workspace-seed.json'));

@@ -1,5 +1,6 @@
-import { BOARD_STORE, BOARD_ID, NODE_ID, TASK_ID, MAX_NODES, MAX_TASKS, NODE_KINDS } from './board-records.js';
-export { BOARD_STORE, MAX_NODES, NODE_KINDS } from './board-records.js';
+import { BOARD_STORE, BOARD_ID, NODE_ID, TASK_ID, EDGE_ID, MAX_NODES, MAX_EDGES, MAX_TASKS, NODE_KINDS,
+  recordId, validBoardRecord, validBoardStore } from './board-records.js';
+export { BOARD_STORE, MAX_NODES, MAX_EDGES, NODE_KINDS } from './board-records.js';
 import { parseWikiLinks } from './note-system.js';
 import { publicAddress } from './state.js';
 
@@ -9,7 +10,6 @@ import { publicAddress } from './state.js';
 export const BOARD_HISTORY_STORE = 'orbit.board-history.v1';
 export const BOARD_VIEW_STORE = 'orbit.board-view.v1';
 export const GRID = 8;
-export const MAX_EDGES = 1200;
 export const HISTORY_LIMIT = 40;
 
 export const NODE_COLORS = Object.freeze(['peach', 'mint', 'sky', 'lilac', 'rose', 'sand', 'slate']);
@@ -82,10 +82,11 @@ export function createNode(kind = 'sticky', values = {}) {
 
 export function normalizeTasks(tasks) {
   if (!Array.isArray(tasks)) return [];
-  return tasks.slice(0, MAX_TASKS).flatMap(task => {
+  return tasks.slice(0, MAX_TASKS).flatMap((task, index) => {
     const title = oneLine(task?.title ?? task?.text, 180);
     if (!title) return [];
-    return [{ id: typeof task?.id === 'string' && TASK_ID.test(task.id) ? task.id : newId('task'),
+    const id = recordId(tasks, index, 'task');
+    return [{ id: typeof id === 'string' && TASK_ID.test(id) ? id : newId('task'),
       title, done: task.done === true }];
   });
 }
@@ -100,7 +101,7 @@ export function createEdge(board, from, to, values = {}) {
   const existing = (board.edges || []).some(edge => edge.from === from && edge.to === to);
   if (existing || (board.edges || []).length >= MAX_EDGES) return null;
   return {
-    id: typeof values.id === 'string' && /^edge-[\w-]{4,80}$/.test(values.id) ? values.id : newId('edge'),
+    id: typeof values.id === 'string' && EDGE_ID.test(values.id) ? values.id : newId('edge'),
     from, to, label: oneLine(values.label, 80), arrow: values.arrow !== false,
     color: COLORS.has(values.color) ? values.color : 'slate',
   };
@@ -116,7 +117,7 @@ export function normalizeEdge(edge, nodes) {
   if (!edge || typeof edge !== 'object' || typeof edge.from !== 'string' || typeof edge.to !== 'string') return null;
   if (!nodes.has(edge.from) || !nodes.has(edge.to) || edge.from === edge.to) return null;
   return {
-    id: typeof edge.id === 'string' && /^edge-[\w-]{4,80}$/.test(edge.id) ? edge.id : newId('edge'),
+    id: typeof edge.id === 'string' && EDGE_ID.test(edge.id) ? edge.id : newId('edge'),
     from: edge.from, to: edge.to, label: oneLine(edge.label, 80), arrow: edge.arrow !== false,
     color: COLORS.has(edge.color) ? edge.color : 'slate',
   };
@@ -126,7 +127,8 @@ export function normalizeBoard(input) {
   if (!input || typeof input !== 'object') return null;
   const nodes = Array.isArray(input.nodes) ? input.nodes.slice(0, MAX_NODES).map(normalizeNode).filter(Boolean) : [];
   const ids = new Set(nodes.map(node => node.id));
-  const edges = Array.isArray(input.edges) ? input.edges.slice(0, MAX_EDGES).map(edge => normalizeEdge(edge, ids)).filter(Boolean) : [];
+  const edges = Array.isArray(input.edges) ? input.edges.slice(0, MAX_EDGES).map((edge, i) =>
+    normalizeEdge(edge && edge.id == null ? { ...edge, id: recordId(input.edges, i, 'edge') } : edge, ids)).filter(Boolean) : [];
   const byId = new Map(nodes.map(node => [node.id, node]));
   for (const node of nodes) {
     if (node.frameId && (!byId.has(node.frameId) || byId.get(node.frameId)?.kind !== 'frame')) node.frameId = '';
@@ -156,15 +158,38 @@ export function writeJson(storage, key, value) {
   } catch { return false; }
 }
 
+// Only for a damaged board's read-only source. Give every visible item its
+// own editing target in the preview and any copy. The first occurrence keeps
+// the old ID so existing connections still have a destination.
+function distinguishDuplicates(items, prefix) {
+  const seen = new Set();
+  for (const item of items) {
+    if (seen.has(item.id)) item.id = newId(prefix);
+    seen.add(item.id);
+  }
+}
+
 export function loadBoardState(storage = globalThis.localStorage) {
   const raw = readJson(storage, BOARD_STORE, null);
-  const boards = Array.isArray(raw?.boards) ? raw.boards.map(normalizeBoard).filter(Boolean) : [];
+  const incomplete = new Set();
+  const seen = new Set();
+  const boards = Array.isArray(raw?.boards) ? raw.boards.map(item => {
+    const board = normalizeBoard(item);
+    if (board && (!validBoardRecord(item) || seen.has(board.id) || (raw.version != null && raw.version !== 1))) {
+      incomplete.add(board.id);
+      distinguishDuplicates(board.nodes, 'node');
+      distinguishDuplicates(board.edges, 'edge');
+      for (const card of board.nodes) distinguishDuplicates(card.tasks, 'task');
+    }
+    if (board) seen.add(board.id);
+    return board;
+  }).filter(Boolean) : [];
   const activeId = boards.some(board => board.id === raw?.activeId) ? raw.activeId : boards[0]?.id || '';
-  return { version: 1, boards, activeId };
+  return { version: 1, boards, activeId, ...(incomplete.size && { incomplete }) };
 }
 
 export function saveBoardState(state, storage = globalThis.localStorage) {
-  if (!Array.isArray(state?.boards) || state.boards.some(board => !fitsBoard(board))) return false;
+  if (state?.incomplete?.size || !validBoardStore(state)) return false;
   const boards = state.boards.map(normalizeBoard).filter(Boolean);
   return writeJson(storage, BOARD_STORE, { version: 1, boards, activeId: state?.activeId || boards[0]?.id || '' });
 }
@@ -179,11 +204,6 @@ export function upsertBoard(state, board, { activate = true } = {}) {
 export function removeBoard(state, id) {
   const boards = (state.boards || []).filter(board => board.id !== id);
   return { version: 1, boards, activeId: state.activeId === id ? boards[0]?.id || '' : state.activeId };
-}
-
-function fitsBoard(board) {
-  return Array.isArray(board?.nodes) && board.nodes.length <= MAX_NODES &&
-    Array.isArray(board.edges) && board.edges.length <= MAX_EDGES;
 }
 
 // Keep untouched records byte-for-byte when possible. In particular, a parse
@@ -208,9 +228,11 @@ export function saveBoardEdit(board, expected, storage = globalThis.localStorage
     const state = storedBoards(storage);
     const index = state.boards.findIndex(item => item?.id === board.id);
     const existing = index >= 0 ? state.boards[index] : null;
-    if (existing && !fitsBoard(existing)) return { status: 'error' };
+    if (existing && (!validBoardRecord(existing) || state.boards.some((item, i) => i !== index && item?.id === board.id))) {
+      return { status: 'incomplete' };
+    }
     if (!sameBoard(existing && normalizeBoard(existing), expected)) return { status: 'conflict' };
-    if (!fitsBoard(board)) return { status: 'error' };
+    if (!validBoardRecord(board)) return { status: 'error' };
     const clean = normalizeBoard(board);
     if (!clean || clean.id !== board.id || clean.nodes.length !== board.nodes.length ||
         clean.edges.length !== board.edges.length) return { status: 'error' };
@@ -684,7 +706,7 @@ function travelHistory(board, storage, redo, commit) {
   const entry = history[board.id];
   if (!Array.isArray(entry?.past) || !Array.isArray(entry.future)) return null;
   const target = redo ? entry.future.shift() : entry.past.pop();
-  if (!target?.board || target.board.id !== board.id || !fitsBoard(target.board)) return null;
+  if (!target?.board || target.board.id !== board.id || !validBoardRecord(target.board)) return null;
   const label = oneLine(target.label, 60) || 'Change';
   const next = normalizeBoard({ ...target.board, createdAt: board.createdAt, updatedAt: Date.now() });
   // If the board write fails or conflicts, leave the stored stacks untouched.

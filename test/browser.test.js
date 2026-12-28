@@ -5026,6 +5026,32 @@ test('Canvas editing retains task names, spaces and redo history through a focus
   await page.locator('.cb-card[data-kind=task]').getByText('Pick up lunch').waitFor();
 });
 
+test('Canvas saves the readable part of an incomplete board as a copy without replacing the original', async t => {
+  const { page, button } = await launch(t, '/', { viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true });
+  const original = { id: 'board-older', title: 'Recovered notes', edges: [], nodes: [
+    { id: 'node-known', kind: 'sticky', title: 'Agenda' },
+    { id: 'node-unknown', kind: 'future-format', title: 'Keep this', details: ['Future data'] },
+  ] };
+  await page.evaluate(board => localStorage.setItem('orbit.boards.v1', JSON.stringify({
+    version: 1, activeId: board.id, boards: [board],
+  })), original);
+  const boards = () => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.boards.v1')).boards);
+  await page.locator('[data-mobile="canvas"]').click();
+  assert.match(await page.locator('.cb-save-warning').innerText(), /could not be read/);
+  await page.locator('.cb-title-input').fill('Readable notes');
+  assert.deepEqual(await boards(), [original]);
+  await button('Save a copy').tap();
+  const [unchanged, copy] = await boards();
+  assert.deepEqual(unchanged, original);
+  assert.notEqual(copy.id, original.id);
+  assert.equal(copy.title, 'Readable notes (copy)');
+  assert.equal(copy.nodes[0].title, 'Agenda');
+  await page.reload();
+  await page.locator('.cb-save.is-saved').waitFor();
+  assert.equal(await page.locator('.cb-save-warning').count(), 0);
+  assert.equal(await page.locator('.cb-title-input').inputValue(), copy.title);
+});
+
 test('Canvas conflicting windows keep both versions and offer the latest saved board', async t => {
   const { page, button } = await launch(t);
   await button('Canvas').click();
