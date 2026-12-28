@@ -75,12 +75,11 @@ export function WebResults({ entry, query, engine, onNavigate, controller, onSum
     function updateSaved(event) {
       if (!event.key || event.key === READINGS_KEY) setSaved(readingMatches(fold(query)));
     }
-    window.addEventListener('online', connection);
-    window.addEventListener('offline', connection);
+    window.addEventListener('orbit:connection-change', connection);
     window.addEventListener('storage', updateSaved);
+    connection();
     return () => {
-      window.removeEventListener('online', connection);
-      window.removeEventListener('offline', connection);
+      window.removeEventListener('orbit:connection-change', connection);
       window.removeEventListener('storage', updateSaved);
     };
   }, [query]);
@@ -160,11 +159,13 @@ export function WebResults({ entry, query, engine, onNavigate, controller, onSum
       <div className="web-status">
         <span role="status">{status}</span>
         {loading && <button type="button" onClick={stop}>Stop search</button>}
-        {result && !loading && (online ? <NewTab href={result.provider.url}>{result.provider.name}</NewTab> : result.provider.name)}
+        {result && !loading && (online ? <NewTab href={result.provider.url}>{result.provider.name}</NewTab> : <span className="web-provider">{result.provider.name}</span>)}
       </div>
       {enabled && !pending && (problem || !result) && <div className="web-retry">
-        <NewTab href={links[0].url}>Search on {links[0].label}</NewTab>
-        <NewTab href={searchDestination(query, alternate.toLowerCase())}>Try {alternate}</NewTab>
+        {problem && <>
+          <NewTab href={links[0].url}>Search on {links[0].label}</NewTab>
+          <NewTab href={searchDestination(query, alternate.toLowerCase())}>Try {alternate}</NewTab>
+        </>}
         <button type="button" onClick={refresh}>Retry web search</button>
       </div>}
       {saved.length > 0 && <div className="web-saved">

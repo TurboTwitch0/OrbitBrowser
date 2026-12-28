@@ -37,7 +37,7 @@
 }
 .web-engines a:hover, .web-retry :is(button,a):hover, .web-more:hover { background: #ffae8417; border-color: #ffae845c; }
 .web-retry { margin-bottom: 16px; }
-.web-retry a:first-child { background: #ff996a; color: #251726; font-weight: 640; }
+.web-retry :is(a,button):first-child { background: #ff996a; color: #251726; font-weight: 640; }
 .web-inner .web-direct {
   display: grid;
   grid-template-columns: minmax(0,1fr) auto;
@@ -55,6 +55,7 @@
 .web-inner .web-direct svg { grid-area: 1 / 2 / 3; width: 24px; height: 24px; }
 .web-status, .web-site, .web-saved a { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
 .web-status { min-height: 46px; line-height: 1.55; color: #c7bfd4; margin: 7px 0 0; padding-block: 6px; }
+.web-provider { flex: none; }
 .web-status :is(a,button), .web-site a { min-height: 30px; flex: none; color: #f8bc99; }
 .web-status button { padding: 4px 6px; background: transparent; border: 1px solid var(--remote-border); border-radius: 6px; }
 .web-list { list-style: none; margin: 0; padding: 0; }

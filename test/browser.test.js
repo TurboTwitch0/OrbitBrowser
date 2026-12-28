@@ -546,6 +546,26 @@ test('a search entered offline still waits for consent after a reload and explic
   await page.getByRole('link', { name: 'cycle routes guide', exact: true }).waitFor();
 });
 
+test('an offline launch notices a silent reconnect without a network probe or automatic search', async t => {
+  const { page, button, enter } = await launch(t, '/', {
+    init: () => {
+      // Reproduce an engine changing navigator.onLine without an online event.
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    },
+  });
+  const lookups = [];
+  page.on('request', req => { if (req.method() === 'POST') lookups.push(req.url()); });
+  await enter('#command-input', 'holiday trains');
+  const status = page.locator('.web-status [role=status]');
+  await status.filter({ hasText: /offline/i }).waitFor();
+  await button('Hide offline message').waitFor();
+  await page.evaluate(() => { delete navigator.onLine; });
+  await button('Retry web search').waitFor();
+  assert.equal(await button('Hide offline message').count(), 0);
+  assert.doesNotMatch(await status.innerText(), /offline/i);
+  assert.deepEqual(lookups, []);
+});
+
 test('web search keeps a phone query through errors, shows real external destinations and can retry', async t => {
   const { page, button, enter, calls } = await launch(t, '/', {
     viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true,

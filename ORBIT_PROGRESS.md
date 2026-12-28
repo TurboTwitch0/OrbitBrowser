@@ -18,6 +18,8 @@ Started **2026-12-28 04:28:14 UTC**. Execution deadline **2026-12-29 04:28:12 UT
 
 - 05:06 UTC (38 minutes elapsed). Deployed `7d09b90`. All eight live checks passed and all 64 checked files matched the build (30,962,510 bytes). Verified eight starting searches, four websites, and nine additional searches including Tokyo in Japanese and paella in Spanish. The unmatched test string gave engine links and retry. All 186 browser checks, 175 layout checks, 19 update checks and three offline engines passed. A separate live disconnect test then exposed a refresh that lost 12 links and a stale offline message. Reproduced both failures, kept existing results during refresh, added cross-window updates for saved excerpts and prevented automatic submission of offline queries after reload. Fixed a tab ranking conflict on explicit resubmission. All three new browser regressions and 593 unit tests passed. Verifying this batch in full.
 
+- 05:10 UTC (42 minutes elapsed). GitHub and Vercel published `b408cfd`. Eight live checks and all 64 files matched. On production, 12 results stayed visible after disconnecting and resubmitting. Another search waited until Retry even after a reload. The installed app reopened the matching saved passage without POST requests. A new offline test also caught Firefox on a reload with `navigator.onLine` true and no online event. The fix rechecks this local flag while the page is visible and offline. All 593 unit tests, 16 focused Chromium checks and the complete Firefox offline check passed. Rechecking the build, all browsers and production.
+
 ## 2026-12-28 · Finding cards, recovering work and inspecting evidence
 
 Started **2026-12-28 00:28:13 UTC**. Execution deadline **2026-12-29 00:28:13 UTC**.

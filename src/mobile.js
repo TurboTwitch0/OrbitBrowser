@@ -61,12 +61,29 @@ export function mountMobile({ app, actions }) {
   offline.setAttribute('role', 'status');
   offline.innerHTML = '<span><strong>Offline</strong> · Saved pages and local tools are available</span>' +
     '<button type="button" class="orbit-offline-dismiss" aria-label="Hide offline message" data-offline-hide>' + icon('close', 14) + '</button>';
-  offline.hidden = navigator.onLine;
+  let connected = navigator.onLine !== false;
+  offline.hidden = connected;
   document.body.prepend(offline);
 
-  const syncOnline = event => { offline.hidden = event.type === 'offline' ? false : navigator.onLine; };
+  // After an offline reload Firefox can change navigator.onLine without an
+  // online event. Recheck that local flag only while offline and visible.
+  // Repeated checks must leave a dismissed banner dismissed.
+  let offlineCheck;
+  function syncOnline() {
+    clearTimeout(offlineCheck);
+    const next = navigator.onLine !== false;
+    if (connected !== next) {
+      connected = next;
+      offline.hidden = next;
+      window.dispatchEvent(new Event('orbit:connection-change'));
+    }
+    if (!connected && !document.hidden) offlineCheck = setTimeout(syncOnline, 2000);
+  }
   window.addEventListener('online', syncOnline);
   window.addEventListener('offline', syncOnline);
+  window.addEventListener('pageshow', syncOnline);
+  document.addEventListener('visibilitychange', syncOnline);
+  syncOnline();
   offline.querySelector('[data-offline-hide]').addEventListener('click', () => { offline.hidden = true; });
 
   // ---------- app install ----------
