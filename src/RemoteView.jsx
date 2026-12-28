@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 import { addressIntent, publicAddress, read as readStorage } from './state.js';
 import { publicSearchText, searchDetails, searchVisit } from './search-request.js';
 import { browsingEnabled, siteSearch } from './web-search.js';
-import { refreshResults, useSearchAllowed, WebResults } from './WebResults.jsx';
+import { useSearchAllowed, WebResults } from './WebResults.jsx';
 import { currentSource } from './browser-tabs.js';
 import { getReaderPage } from './online.js';
 import { restorePosition } from './workspace-session.js';
@@ -559,12 +559,13 @@ export function RemoteView({
   const entry = currentSource(tab);
   const source = publicAddress(entry?.url);
   const search = searchDetails(entry);
+  const searchView = useRef(null);
   const [reload, setReload] = useState(0);
-  const key = tab?.id + ':' + tab?.index + ':' + source?.href + (search ? ':results' : '');
+  const key = tab?.id + ':' + tab?.index + ':' + source?.href + (entry?.deferred ? ':deferred' : search ? ':results' : '');
   function navigate(value) {
     if (value === source?.href || value.url === source.href && Boolean(value.search) === Boolean(search)) {
-      if (search) refreshResults(entry);
-      else onPage(tab.id, entry.url, null, 'web');
+      if (search && searchView.current) return searchView.current.refresh();
+      if (!search) onPage(tab.id, entry.url, null, 'web');
       setReload(count => count + 1);
     }
     else return onNavigate(value);
@@ -595,7 +596,7 @@ export function RemoteView({
       canBack={tab?.index > 0} canForward={tab?.index < tab?.entries.length - 1} />
     {source && <BrowserBoundary key={key + ':' + reload + ':' + readerRequest} entry={entry} onSummarize={onSummarize} onClose={onClose}>
       {(readerOnly, attempt) => search ? <WebResults key={attempt} entry={entry} {...search} onNavigate={onNavigate}
-        onRetry={() => setReload(count => count + 1)} onSummarize={onSummarize} /> : <RemoteDocument key={attempt} entry={entry} source={source} readerOnly={readerOnly}
+        controller={searchView} onSummarize={onSummarize} /> : <RemoteDocument key={attempt} entry={entry} source={source} readerOnly={readerOnly}
         passage={passage?.id === tab.id && passage.url === source.href ? passage : null} onLocated={onLocated} onAskPage={onAskPage}
         onSummarize={onSummarize} restore={() => attempt ? null : restorePage(tab.id, entry)}
         onFollow={value => onNavigate(value)}

@@ -107,11 +107,18 @@ try {
   const results = page.getByRole('region', { name: 'Web results' });
   await results.getByRole('status').filter({ hasText: /offline/i }).waitFor();
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await results.locator('.web-saved').getByText(/A chapter about growing cilantro/).waitFor();
+  assert.equal(await results.locator('.web-engines a, .web-retry a').count(), 0);
   await results.getByRole('link', { name: /Garden pages.*Read offline/ }).click();
   await page.locator('.orbit-remote-excerpt').filter({ hasText: /growing cilantro/ }).waitFor();
   await page.getByRole('button', { name: 'Back in browser' }).click();
   await results.getByRole('status').filter({ hasText: /offline/i }).waitFor();
   assert.equal(await page.locator('.orbit-remote-address input').inputValue(), 'growing cilantro');
+  await context.setOffline(false);
+  await results.getByRole('button', { name: 'Retry web search' }).waitFor();
+  assert.doesNotMatch(await results.getByRole('status').innerText(), /offline/i);
+  await context.setOffline(true);
+  await results.getByRole('status').filter({ hasText: /offline/i }).waitFor();
   assert.deepEqual(posts, []);
   await page.getByRole('button', { name: 'Back to workspace', exact: true }).click();
   console.log('Reopened a search offline and followed a matching saved page without a network request.');

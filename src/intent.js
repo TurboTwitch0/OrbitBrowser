@@ -142,7 +142,8 @@ function matchingTabs(spaces, filter, scope = {}) {
     }
     return match ? { type: 'tab', title: tab.title, icon: tab.sourceId || saved ? 'globe' : note ? 'note' : 'tabs',
       subtitle: [kind, space.label, tab.folder].filter(Boolean).join(' · '), tabId: tab.id, spaceId: space.id,
-      sourceId: tab.sourceId, match, saved, note, description: hit?.snippet, quote: hit?.match, url: tab.url } : null;
+      sourceId: tab.sourceId, ...(tab.search === true ? { search: true } : {}),
+      match, saved, note, description: hit?.snippet, quote: hit?.match, url: tab.url } : null;
   })).filter(Boolean).sort(ranked);
 }
 
@@ -414,7 +415,11 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
     { title: 'Autocomplete', rows: completions, score: completions.length ? 44 : 0 },
     { title: filterQuery(query) ? 'Save filter' : 'Save search', rows: query.length >= 2 && query.length <= 120 ? [{ type: 'save-search', icon: 'bookmark', title: 'Save ' + (filterQuery(query) ? 'filter ' : '') + '“' + query + '”', subtitle: 'Saved searches', description: 'Keep this ' + (filterQuery(query) ? 'filter' : 'search') + ' on this device', query, workflow: question ? 'ask' : 'auto' }] : [], score: query.length >= 2 && query.length <= 120 ? 42 : 0 },
   ];
-  if (!internal) sections.push({ title: 'Search & AI', rows: choices, score: question || webRequest ? 94 : 50 });
+  // On an exact resubmission, switching to an open results tab would leave
+  // a failed or offline search stuck. Keep the explicit tab choice below it.
+  const repeat = web && !question && tabs.some(tab => tab.sourceId && tab.search && tab.title === query);
+  if (repeat) add('Search & AI', choices);
+  else if (!internal) sections.push({ title: 'Search & AI', rows: choices, score: question || webRequest ? 94 : 50 });
   for (const section of sections.filter(item => item.score).sort((a, b) => b.score - a.score)) {
     add(section.title, section.rows);
   }

@@ -420,6 +420,132 @@ test('a failed public question in the browser falls back to web results without 
   assert.equal(await page.locator('.orbit-remote-address input').inputValue(), 'What is an axolotl?');
 });
 
+test('web refresh keeps usable links during a delay, an outage, an empty response and cancellation', async t => {
+  const { page, button, enter } = await launch(t);
+  const held = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const query = 'coastal walks';
+  const outcomes = [
+    { json: indexed('Initial') }, { status: 503, json: {} }, { json: { results: [] } },
+    'hold', { json: indexed('Updated') },
+  ];
+  await page.route('**/api/orbit-search', async route => {
+    const next = outcomes.shift();
+    if (next === 'hold') {
+      started.resolve();
+      await held.promise;
+      return route.fulfill({ json: indexed('Cancelled') }).catch(() => {});
+    }
+    await route.fulfill(next);
+  });
+  await enter('#command-input', query);
+  const original = page.getByRole('link', { name: 'Initial guide', exact: true });
+  const status = page.locator('.web-status [role=status]');
+  await original.waitFor();
+  await enter('.orbit-remote-address input', query);
+  await status.filter({ hasText: /couldn’t reach/ }).waitFor();
+  assert.ok(await original.isVisible());
+  const retry = button('Retry web search');
+  await retry.click();
+  await status.filter({ hasText: /No matching pages/i }).waitFor();
+  assert.ok(await original.isVisible());
+  await retry.click();
+  await started.promise;
+  assert.ok(await original.isVisible());
+  await button('Stop search').click();
+  await status.filter({ hasText: /Search stopped/ }).waitFor();
+  assert.ok(await original.isVisible());
+  await retry.click();
+  await page.getByRole('link', { name: 'Updated guide', exact: true }).waitFor();
+  held.resolve();
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator('[data-result]').innerText(), 'Updated guide');
+  assert.equal(outcomes.length, 0);
+});
+
+test('reconnecting keeps previous links, updates saved passages and never sends an offline search without a retry', async t => {
+  const { page, enter, button, calls } = await launch(t, '/', {
+    viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true,
+  });
+  const queries = [];
+  await page.route('**/api/orbit-search', route => {
+    const { query } = route.request().postDataJSON();
+    queries.push(query);
+    return route.fulfill({ json: indexed(query) });
+  });
+  const source = '.orbit-remote-address input';
+  const previous = 'trail maps';
+  const query = 'climbing roses';
+  const status = page.locator('.web-status [role=status]');
+  await enter('#hero-search-input', previous);
+  const original = page.getByRole('link', { name: previous + ' guide', exact: true });
+  await original.waitFor();
+  const other = await page.context().newPage();
+  await other.goto(origin);
+  await page.context().setOffline(true);
+  await enter(source, previous);
+  await status.filter({ hasText: /offline/i }).waitFor();
+  assert.ok(await original.isVisible());
+  await enter(source, query);
+  await page.locator('.web-inner h2').filter({ hasText: query }).waitFor();
+  await status.filter({ hasText: /offline/i }).waitFor();
+  assert.equal(await page.locator('.web-engines a, .web-retry a, [data-result]').count(), 0);
+  await other.evaluate(() => localStorage.setItem('orbit.saved-readings.v1', JSON.stringify([{
+    url: 'https://example.org/garden', title: 'Plant care', paragraphs: ['Tie climbing roses to the trellis.'],
+  }])));
+  await page.locator('.web-saved').getByText(/to the trellis/).waitFor();
+  await page.getByRole('link', { name: /Plant care.*Read offline/ }).click();
+  await page.locator('.orbit-remote-excerpt').waitFor();
+  assert.equal(await page.evaluate(() => [...CSS.highlights.get('orbit-reader-hit')][0].toString()), query);
+  await button('Back in browser').click();
+  await page.locator('.web-saved').waitFor();
+  await other.evaluate(() => localStorage.removeItem('orbit.saved-readings.v1'));
+  await page.locator('.web-saved').waitFor({ state: 'hidden' });
+  await page.context().setOffline(false);
+  await button('Retry web search').waitFor();
+  assert.doesNotMatch(await status.innerText(), /offline/i);
+  assert.deepEqual(queries, [previous]);
+  assert.deepEqual(calls, []);
+  await button('Retry web search').click();
+  await page.getByRole('link', { name: query + ' guide', exact: true }).waitFor();
+  await button('Back in browser').click();
+  await original.waitFor();
+  assert.deepEqual(queries, [previous, query]);
+});
+
+test('a search entered offline still waits for consent after a reload and explicit resubmission works', async t => {
+  const { page, button, enter } = await launch(t);
+  const queries = [];
+  await page.route('**/api/orbit-search', route => {
+    const { query } = route.request().postDataJSON();
+    queries.push(query);
+    return route.fulfill({ json: indexed(query) });
+  });
+  // Load deferred application code before disconnecting the test context.
+  await enter('#command-input', 'cycle routes');
+  await page.locator('[data-result]').waitFor();
+  const status = page.locator('.web-status [role=status]');
+  const term = 'river crossings';
+  await page.context().setOffline(true);
+  await enter('.orbit-remote-address input', term);
+  await page.locator('.web-inner h2').filter({ hasText: term }).waitFor();
+  await status.filter({ hasText: /offline/i }).waitFor();
+  await page.context().setOffline(false);
+  await button('Retry web search').waitFor();
+  await page.reload();
+  await page.locator('.web-inner h2').filter({ hasText: term }).waitFor();
+  await button('Retry web search').waitFor();
+  assert.deepEqual(queries, ['cycle routes']);
+  const command = page.locator('#command-input');
+  await command.fill(term);
+  assert.match(await page.locator('#command-input-suggestions [role=option]').first().innerText(), /Search the web in Orbit/);
+  await command.press('Enter');
+  await page.getByRole('link', { name: term + ' guide', exact: true }).waitFor();
+  assert.deepEqual(queries, ['cycle routes', term]);
+  await button('Back in browser').click();
+  await page.getByRole('link', { name: 'cycle routes guide', exact: true }).waitFor();
+});
+
 test('web search keeps a phone query through errors, shows real external destinations and can retry', async t => {
   const { page, button, enter, calls } = await launch(t, '/', {
     viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true,

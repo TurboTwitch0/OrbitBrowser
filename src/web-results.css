@@ -68,10 +68,11 @@
 .web-bottom { display: flex; flex-wrap: wrap; gap: 8px; }
 .web-bottom button.web-more { cursor: pointer; }
 .web-bottom button.web-more:hover { background: #ffae8417; color: #ffbc94; }
-.web-list p { font-size: clamp(13px, 2.5cqw, 15px); line-height: 1.58; color: #c4bdd0; margin: 6px 0 0; }
+.web-list p, .web-saved p { font-size: clamp(13px, 2.5cqw, 15px); line-height: 1.58; color: #c4bdd0; margin: 6px 0 0; }
 .web-credit { font-size: 12px; line-height: 1.55; color: #c4bdd0; margin: 0 0 16px; }
 .web-credit a { display: inline-flex; align-items: center; color: #ffbf9e; }
 .web-saved h3 { margin: 0 0 6px; }
+.web-saved p { margin: 0 0 8px; }
 .web-saved a { padding: 8px 0; font-size: 14px; }
 .web-saved a span { font-size: 12px; flex: none; color: #a6dbbc; }
 .web-pending { padding: 16px 0; border-top: 1px solid var(--remote-border); }

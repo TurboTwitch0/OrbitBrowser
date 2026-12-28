@@ -3,10 +3,18 @@ import { createRoot } from 'react-dom/client';
 import { createPortal, flushSync } from 'react-dom';
 import { RemoteView } from './RemoteView.jsx';
 import { resultSources } from './WebResults.jsx';
+import { browsingEnabled } from './web-search.js';
 import { DOCK_STORAGE, MAX_TABS, RESUME_STORAGE, activateSource, addSourceTabs, closeSourceTab, currentSource, duplicateSourceTab, navigateSource, reopenClosedSourceTab, restoreDock, sourceEntry, togglePinSourceTab } from './browser-tabs.js';
 import { read, save } from './state.js';
 import { getReaderPage } from './online.js';
 import { sourceRecord, sourceWarning } from './source-storage.js';
+
+// Remember when the search was submitted without web access. Reopening
+// that history entry later must not silently send the text to an index.
+function submittedVisit(value) {
+  return value?.search === true && (navigator.onLine === false || !browsingEnabled())
+    ? { ...value, deferred: true } : value;
+}
 
 // Keep the separate chunk and render as soon as it resolves. Suspending a
 // second time after the panel import delayed even a preloaded composer.
@@ -202,7 +210,7 @@ export function App({ workspace, bridge, split, legacy }) {
   }
 
   function openMany(values, spaceId = workspace.activeSpace().id) {
-    const { state, skipped } = addSourceTabs(dockRef.current, values, spaceId);
+    const { state, skipped } = addSourceTabs(dockRef.current, values.map(submittedVisit), spaceId);
     if (skipped) workspace.notify('Close a source tab to make room for more pages.', 'error');
     if (state === dockRef.current) return false;
     setDock(() => state);
@@ -213,7 +221,8 @@ export function App({ workspace, bridge, split, legacy }) {
     if (!sourceEntry(value)) return false;
     const active = dockRef.current.tabs.find(tab => tab.id === dockRef.current.activeId);
     const previous = currentSource(active);
-    if (value.search && previous?.search && value.url === previous.url && dockRef.current.visible) {
+    if (value.search === true && previous?.search && value.url === previous.url && dockRef.current.visible) {
+      if (previous.deferred) return navigate(value);
       // Remounting retries an empty or failed search. A successful visit
       // retains its results and position without a duplicate request.
       setReaderRequest(count => count + 1);
@@ -221,7 +230,7 @@ export function App({ workspace, bridge, split, legacy }) {
     }
     // Consecutive searches belong to the same history. Keep pinned tabs and
     // open sites intact, and switch to existing results if already open.
-    if (value.search && previous?.search && dockRef.current.visible && !active.pinned &&
+    if (value.search === true && previous?.search && dockRef.current.visible && !active.pinned &&
         active.spaceId === workspace.activeSpace().id && !dockRef.current.tabs.some(tab =>
           tab.spaceId === active.spaceId && currentSource(tab).url === value.url)) {
       return navigate(value);
@@ -299,9 +308,11 @@ export function App({ workspace, bridge, split, legacy }) {
   }
 
   function navigate(value) {
-    if (!sourceEntry(value)) return false;
-    setPassage(null);
-    setDock(current => navigateSource(current, value));
+    const entry = sourceEntry(value);
+    if (!entry) return false;
+    setPassage(value.quote && entry.view?.mode === 'reader'
+      ? { id: dockRef.current.activeId, quote: value.quote, url: entry.url } : null);
+    setDock(current => navigateSource(current, submittedVisit(value)));
     return true;
   }
 

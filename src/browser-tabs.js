@@ -14,7 +14,8 @@ export function sourceEntry(value) {
   if (!url || url.origin === globalThis.location?.origin) return null;
   if (data.search === true) {
     const search = searchDetails(data);
-    return search && { url: url.href, title: search.query.slice(0, 180), search: true, excerpt: '' };
+    return search && { url: url.href, title: search.query.slice(0, 180), search: true, excerpt: '',
+      ...(data.deferred === true ? { deferred: true } : {}) };
   }
   const mode = data.view?.mode;
   const top = data.view?.scrollTop;
@@ -100,6 +101,12 @@ export function restoreDock(saved) {
   };
 }
 
+function replaceCurrent(tab, entry) {
+  const entries = [...tab.entries];
+  entries[tab.index] = entry;
+  return { ...tab, entries };
+}
+
 export function addSourceTabs(dock, sources, spaceId) {
   const tabs = [...dock.tabs];
   let first;
@@ -115,12 +122,10 @@ export function addSourceTabs(dock, sources, spaceId) {
       }
       tab = { id: id(), spaceId, entries: [entry], index: 0, pinned: false };
       tabs.push(tab);
-    } else if (entry.view || entry.search && !currentSource(tab).search) {
+    } else if (entry.view || entry.search && (!currentSource(tab).search || (currentSource(tab).deferred && !entry.deferred))) {
       // An offline reading must open in Reader, even when its tab was in Web view.
       const index = tabs.indexOf(tab);
-      const entries = [...tab.entries];
-      entries[tab.index] = entry;
-      tab = { ...tab, entries };
+      tab = replaceCurrent(tab, entry);
       tabs[index] = tab;
     }
     first ??= tab;
@@ -133,7 +138,13 @@ export function navigateSource(dock, value) {
   const entry = sourceEntry(value);
   if (!entry) return dock;
   const tabs = dock.tabs.map(tab => {
-    if (tab.id !== dock.activeId || currentSource(tab).url === entry.url && currentSource(tab).search === entry.search) return tab;
+    if (tab.id !== dock.activeId) return tab;
+    const current = currentSource(tab);
+    if (current.url === entry.url && current.search === entry.search) {
+      // An explicit retry authorizes this visit without adding another Back step.
+      if (current.deferred && !entry.deferred) return replaceCurrent(tab, entry);
+      return tab;
+    }
     const entries = [...tab.entries.slice(0, tab.index + 1), entry].slice(-MAX_HISTORY);
     return { ...tab, usedAt: Date.now(), entries, index: entries.length - 1 };
   });

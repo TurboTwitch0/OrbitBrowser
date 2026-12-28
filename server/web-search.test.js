@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { webMatches } from '../api/orbit-search.js';
 import { validBackupValue } from '../src/backup-validation.js';
-import { DOCK_STORAGE, currentSource, restoreDock, sourceEntry } from '../src/browser-tabs.js';
+import { DOCK_STORAGE, addSourceTabs, currentSource, navigateSource, restoreDock, sourceEntry } from '../src/browser-tabs.js';
 import { suggestions } from '../src/intent.js';
 import { publicSearchText, searchDestination, searchDetails, searchVisit } from '../src/search-request.js';
 import { engineLinks, findWebPages, searchProblem, siteSearch, webShortcut } from '../src/web-search.js';
@@ -75,6 +75,29 @@ test('web visits preserve international queries and punctuation through tabs, ba
     assert.equal(searchDetails(searchVisit(preface + ' lemon cake')).query, 'lemon cake');
   }
   assert.equal(searchDetails(searchVisit('search engine design')).query, 'search engine design');
+});
+
+test('an offline search remains deferred through restore and releases only its own history entry on resubmission', () => {
+  const first = searchVisit('cycle routes');
+  const second = searchVisit('river crossings');
+  const waiting = { ...second, deferred: true };
+  const { state } = addSourceTabs(restoreDock(null), [first], 'home');
+  const stored = JSON.stringify(navigateSource(state, waiting));
+  assert.ok(validBackupValue(DOCK_STORAGE, stored));
+  const restored = restoreDock(JSON.parse(stored));
+  assert.equal(currentSource(restored.tabs[0]).deferred, true);
+  const tab = restored.tabs[0];
+  const option = { ...currentSource(tab), id: tab.id, sourceId: tab.id, category: 'web' };
+  const groups = suggestions(second.title, [{ id: 'home', label: 'Home', tabs: [option] }], []).groups;
+  assert.equal(groups[0].items[0].type, 'search');
+  assert.ok(groups.some(group => group.items.some(item => item.sourceId === tab.id)));
+  for (const dock of [navigateSource(restored, second), addSourceTabs(restored, [second], 'home').state]) {
+    assert.equal(dock.tabs.length, 1);
+    assert.equal(dock.tabs[0].entries.length, 2);
+    assert.deepEqual(dock.tabs[0].entries[0], sourceEntry(first));
+    assert.deepEqual(currentSource(dock.tabs[0]), sourceEntry(second));
+  }
+  assert.equal(currentSource(restored.tabs[0]).deferred, true);
 });
 
 test('nonpublic inputs and tampered search visits never become automatic index requests', () => {
