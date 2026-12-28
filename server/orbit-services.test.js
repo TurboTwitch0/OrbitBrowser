@@ -57,6 +57,27 @@ test('ordinary web searches only send submitted public text to a fixed index', a
   ] });
 });
 
+test('the public index receives the topic, place or product in a natural-language lookup', async () => {
+  for (const [query, expected] of [
+    ['how to fix a bike chain', 'bike chain repair'],
+    ['weather in London', 'London weather forecast'],
+    ['Will it rain in Texas?', 'Texas weather forecast'],
+    ['Is it snowing in New York today?', 'New York weather forecast'],
+    ['What is the price of gold today?', 'gold price today'],
+    ['Where is the nearest supermarket?', 'supermarket near me'],
+    ['what is the latest AI news?', 'latest AI news'],
+    ['"weather in London"', '"weather in London"'],
+  ]) {
+    const seen = [];
+    const search = createSearchHandler({ fetchIndex: async url => {
+      seen.push(url.searchParams.get('q'));
+      return Response.json({ results: [{ url: 'https://example.org/topic', title: expected }] });
+    } });
+    assert.equal((await run(search, { query })).statusCode, 200);
+    assert.deepEqual(seen, [expected], query);
+  }
+});
+
 test('web results exclude untrusted URLs, deduplicate pages and rank the requested subject', () => {
   const result = (url, title = 'Orbit guide') => ({ url, title, content: '<b>A</b> guide to Orbit' });
   const rows = webMatches('Orbit', 'mwmbl', { results: [

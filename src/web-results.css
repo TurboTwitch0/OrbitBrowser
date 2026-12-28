@@ -51,6 +51,7 @@
   border-radius: 13px;
 }
 .web-direct small { color: #dfc8c3; font-size: 12px; }
+.web-hint { color: #cdc4da; font-size: 13px; line-height: 1.5; margin: 10px 0 0; }
 .web-inner .web-direct svg { grid-area: 1 / 2 / 3; width: 24px; height: 24px; }
 .web-status, .web-site, .web-saved a { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
 .web-status { min-height: 46px; line-height: 1.55; color: #c7bfd4; margin: 7px 0 0; padding-block: 6px; }

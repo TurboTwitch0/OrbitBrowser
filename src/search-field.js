@@ -241,7 +241,8 @@ export function bindSearchField(form, {
     }
     // Applying a saved filter must return to local results, including when
     // the item has since been removed. Never submit the filter as a prompt.
-    if (choice.type === 'complete' || (choice.type === 'saved' && choice.filter)) {
+    if (choice.type === 'complete' || (choice.type === 'saved' && choice.filter) ||
+        (choice.type === 'correction' && choice.workflow === 'tabs')) {
       setText(choice.title);
       focus();
       render();

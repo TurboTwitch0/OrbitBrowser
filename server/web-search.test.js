@@ -7,19 +7,36 @@ import { suggestions } from '../src/intent.js';
 import { publicSearchText, searchDestination, searchDetails, searchVisit } from '../src/search-request.js';
 import { engineLinks, findWebPages, searchProblem, siteSearch, webShortcut } from '../src/web-search.js';
 import { runWorkflow } from '../src/workflows.js';
+import { fixSpelling, workspaceCorrection } from '../src/query-fix.js';
+
+test('a workspace spelling suggestion cannot silently change a public question', () => {
+  const spaces = [{ id: 'home', label: 'Home', tabs: [
+    { id: 'today', title: 'Good morning', category: 'dashboard' },
+    { id: 'chem', title: 'Reaction rates', folder: 'Chemistry', category: 'notes' },
+  ] }];
+  const query = 'what is the price of gold today?';
+  assert.match(workspaceCorrection(query, spaces), /price of good/);
+  const choice = suggestions(query, spaces, []).groups[0].items[0];
+  assert.equal(choice.type, 'search');
+  assert.equal(choice.title, query);
+  assert.equal(suggestions('chemsitry', spaces, []).groups[0].items[0].workflow, 'tabs');
+  assert.equal(fixSpelling('Constructor in JavaScript'), '');
+});
 
 test('summarizing a search uses the displayed excerpts and never requests an external search page', async t => {
   const network = t.mock.method(globalThis, 'fetch', () => { throw new Error('Unexpected request'); });
   const visit = searchVisit('oranges', 'google');
   const results = [{ url: 'https://example.org/citrus', title: 'Citrus fruit', excerpt: 'Oranges are citrus fruits.' },
-    { url: 'https://example.org/growing', title: 'Growing oranges', excerpt: '' }];
+    { url: 'https://example.org/growing', title: 'Growing oranges', excerpt: '2 Comments This recipe is missing some of the ingredi…' },
+    { url: 'https://example.com/guide', title: 'Citrus guide', excerpt: '' }];
   const summarize = page => runWorkflow('Summarize this page', {
     workflow: 'summarize', signal: new AbortController().signal, context: { page, spaces: [], webTabs: [] },
   });
   const summary = await summarize({ ...visit, results });
   assert.deepEqual(summary.citations, results.map(row => row.url));
-  assert.deepEqual(summary.points, [results[0].excerpt, results[1].title]);
+  assert.deepEqual(summary.points, [results[0].excerpt, results[1].title, results[2].title]);
   assert.equal(summary.private, true);
+  assert.equal(summary.confidence, undefined);
   assert.equal((await summarize(visit)).kind, 'unavailable');
   assert.equal(network.mock.callCount(), 0);
 });
@@ -27,12 +44,16 @@ test('summarizing a search uses the displayed excerpts and never requests an ext
 test('ordinary topics open web results while questions, computations and workspace actions retain their routes', () => {
   const first = query => suggestions(query, [], []).groups[0]?.items[0];
   for (const q of ['youtube', 'minecraft videos', 'pizza near me', 'weather in London',
-    'how to fix a bike chain', 'where to buy shoes', '日本のお菓子', 'receta de paella']) {
+    'how to fix a bike chain', 'where to buy shoes', '日本のお菓子', 'receta de paella',
+    'Who won the latest World Cup?', 'Will it rain in Texas?', 'Who is the current prime minister of Canada?',
+    'Which store is open now?', 'What time does the zoo close?', 'What is the latest version of React?']) {
     assert.equal(first(q).type, 'search', q);
   }
   assert.equal(first('example.com').type, 'website');
   assert.equal(first('15% of 200').type, 'instant');
   assert.equal(first('What is photosynthesis?').webFallback, true);
+  assert.equal(first('What is the difference between weather and climate?').type, 'ask');
+  assert.equal(first('Why does it rain?').type, 'ask');
   for (const q of ['my calendar', 'my saved chats', 'show my tasks', 'saved readings about exams', 'my notes', '/model draft a note']) {
     const choices = suggestions(q, [], []).groups.flatMap(group => group.items);
     assert.equal(choices.some(item => item.type === 'search' || item.webFallback || ['web', 'research'].includes(item.workflow)), false, q);
@@ -86,6 +107,9 @@ test('site search destinations are fixed and only appear for recognized home pag
   assert.equal(webShortcut('a new unknown company'), null);
   assert.equal(new URL(webShortcut('cats & dogs on YouTube').url).searchParams.get('search_query'), 'cats & dogs');
   assert.equal(new URL(webShortcut('bakery near me').url).searchParams.get('query'), 'bakery near me');
+  assert.match(webShortcut('bakery near me').note, /location/);
+  assert.match(webShortcut('Who won the latest World Cup?').note, /publication date/);
+  assert.equal(new URL(webShortcut('Will it rain tomorrow?').url).searchParams.get('q'), 'Will it rain tomorrow?');
 });
 
 test('ranking favors a matching domain, avoids incidental mentions and removes account menus', () => {
@@ -102,6 +126,12 @@ test('ranking favors a matching domain, avoids incidental mentions and removes a
   ] });
   assert.equal(rows.length, 1);
   assert.equal(rows[0].snippet, '');
+  for (const [term, title] of [['rain', 'Ukraine'], ['AI', 'Mail'], ['car', 'Credit cards']]) {
+    assert.deepEqual(webMatches(term, 'mwmbl', { results: [{ title, url: 'https://example.org/' }] }), []);
+  }
+  const entry = title => ({ results: [{ title, url: 'https://example.org/' }] });
+  assert.equal(webMatches('rain', 'mwmbl', entry('Spring rains')).length, 1);
+  assert.equal(webMatches('東京都', 'mwmbl', entry('東京都の観光スポット')).length, 1);
 });
 
 test('the browser bounds and checks web links before displaying an index response', async t => {

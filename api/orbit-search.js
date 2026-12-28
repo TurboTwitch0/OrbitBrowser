@@ -12,13 +12,31 @@ const services = {
 const clean = (value, cap) => typeof value === 'string'
   ? value.slice(0, cap * 5).replace(/<[^<>]*>/g, ' ').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, cap) : '';
 const fold = value => value.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '');
-const stopWords = new Set('a an with this for the of and or how what where can does to from on in is it which who when why you find search best'.split(' '));
+const stopWords = new Set('a an with this for the of and or how what where can does do will to from on in is it which who when why you find search best'.split(' '));
+const tokens = text => text.match(/[\p{L}\p{N}]+(?:\+\+|#)?/gu) || [];
+
+// "rain" is not a match for "Ukraine", nor "AI" for "mail". Keep phrases
+// searchable in scripts which commonly omit spaces between words.
+function hasTerm(text) {
+  const words = new Set(tokens(text));
+  return term => words.has(term) || (term.length > 2 && (words.has(term + 's') ||
+    term.endsWith('s') && words.has(term.slice(0, -1)))) ||
+    /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(term) && text.includes(term);
+}
 
 // Preserve the verb's meaning when the index treats a question as a loose
 // bag of words. Keep quoted searches and the user's original URL intact.
 function indexTopic(query) {
   const repair = /^how (?:to|do i|can i) (?:fix|repair) (?:(?:a|an|my|the) )?([\p{L}\p{N} -]{2,90})[?!.]*$/iu.exec(query);
   if (repair) return repair[1].trim() + ' repair';
+  const rain = /^(?:will it (?:rain|snow)|is it (?:raining|snowing)|will there be (?:rain|snow)) (?:in|near) ([\p{L} ,'-]{2,65}?)(?: today| tomorrow| tonight)?[?!.]*$/iu.exec(query);
+  if (rain) return rain[1].trim() + ' weather forecast';
+  const nearby = /^(?:where (?:is|are) (?:the )?|find (?:the )?)nearest ([\p{L} -]{2,60})[?!.]*$/iu.exec(query);
+  if (nearby) return nearby[1].trim() + ' near me';
+  const price = /^what(?:'s| is) the (?:current )?price of ([\p{L}\p{N} -]{2,55}?)( today| now)?[?!.]*$/iu.exec(query);
+  if (price) return price[1].trim() + ' price' + (price[2] || '');
+  const news = /^what(?:'s| is) the (latest [\p{L}\p{N} -]{2,60} news)[?!.]*$/iu.exec(query);
+  if (news) return news[1];
   const forecast = /^(?:what(?:'s| is) (?:the )?)?(?:weather|forecast)(?: in| for)? ([\p{L} ,'-]{2,65})[?!.]*$/iu.exec(query);
   return forecast ? forecast[1].trim() + ' weather forecast' : query;
 }
@@ -29,7 +47,7 @@ export function webMatches(query, provider, payload, ownHost) {
   const items = provider === 'mwmbl' ? payload?.results : payload;
   if (!Array.isArray(items)) throw new Error('Invalid search response');
   const phrase = fold(query);
-  const words = phrase.match(/[\p{L}\p{N}]+(?:\+\+|#)?/gu) || [];
+  const words = tokens(phrase);
   const domainTerm = words.join('');
   const terms = [...new Set(words.filter(word => !stopWords.has(word)))].slice(0, 18);
   const ranked = [];
@@ -44,14 +62,15 @@ export function webMatches(query, provider, payload, ownHost) {
     const description = clean(secondary ? item?.Snippet || item?.Description : item?.content, 380);
     // Some indexes quote the account menu instead of the repository.
     const snippet = host === 'github.com' && /^Saved searches Use saved searches\b/i.test(description) ? '' : description;
-    const heading = name + ' ' + host;
-    const body = fold(snippet);
-    const titles = terms.filter(word => heading.includes(word)).length;
-    const hits = terms.filter(word => heading.includes(word) || body.includes(word)).length;
+    const exactDomain = host.split('.')[0] === domainTerm;
+    const inTitle = hasTerm(name + ' ' + host);
+    const inBody = hasTerm(fold(snippet));
+    const titles = exactDomain ? terms.length : terms.filter(inTitle).length;
+    const hits = exactDomain ? terms.length : titles + terms.filter(word => !inTitle(word) && inBody(word)).length;
     if ((terms.length && !hits) || (secondary && hits < Math.ceil(terms.length * 0.6))) continue;
     const profile = /^(?:github\.com|twitter\.com|x\.com|instagram\.com)$/.test(host) &&
       /^\/[^/]+\/?$/.test(url.pathname) && !phrase.includes(host.split('.')[0]);
-    const score = (host.split('.')[0] === domainTerm ? 17 : name === phrase ? 12 : name.includes(phrase) ? 6 : 0)
+    const score = (exactDomain ? 17 : name === phrase ? 12 : name.includes(phrase) ? 6 : 0)
       - (profile ? 13 : 0)
       + (terms.length ? (titles * 5 + hits * 7) / terms.length : 0) + 6 / Math.sqrt(index + 1);
     ranked.push({ title, snippet, url: url.href, host, score, hits });

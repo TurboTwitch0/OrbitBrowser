@@ -39,7 +39,7 @@ export function fixSpelling(query) {
   let changed = false;
   const fixed = query.replace(WORD, word => {
     const lower = word.toLowerCase();
-    const right = MISSPELLINGS[lower];
+    const right = Object.hasOwn(MISSPELLINGS, lower) && MISSPELLINGS[lower];
     if (!right || right === lower) return word;
     changed = true;
     if (word[0] === word[0].toUpperCase()) return right[0].toUpperCase() + right.slice(1);

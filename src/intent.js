@@ -5,6 +5,7 @@ import { objectFromStorage } from './state.js';
 import { fold, matchScore } from './match.js';
 import { workspaceRequest } from './workspace-request.js';
 import { publicSearchText } from './search-request.js';
+import { currentWebTopic } from './freshness.js';
 import { matchNormalizedText, matchTerms, textMatch } from './passages.js';
 import { fixSpelling, relatedSearches, workspaceCorrection } from './query-fix.js';
 import { loadReadings } from './readings.js';
@@ -359,23 +360,29 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
     return { groups };
   }
 
-  // A misspelled query still finds real tabs and answers after correction.
+  const web = !internal && Boolean(publicSearchText(query));
+  const workflow = chooseWorkflow(query);
+  const liveTopic = web && currentWebTopic(query);
+  // Workspace vocabulary is private and can be a poor dictionary for a
+  // public question. Only use it to suggest a concrete local destination.
   if (!answer && !internal && !invalid && !url && !tabs.length && !names.length && !recent.length && query.length >= 4) {
-    const corrected = workspaceCorrection(target, spaces) || fixSpelling(query);
-    if (corrected) {
+    const common = fixSpelling(query);
+    const guess = !common && !liveTopic && !aiQuery.test(query) && !/["“”]/.test(query) && workspaceCorrection(target, spaces);
+    const corrected = common || guess;
+    const matches = corrected ? matchingTabs(spaces, fold(corrected)).slice(0, 4) : [];
+    if (common || matches.length) {
       const display = /^[A-Z]/.test(query) ? corrected[0].toUpperCase() + corrected.slice(1) : corrected;
       const askCorrected = aiQuery.test(corrected) || workspaceRequest(corrected);
       const items = [{ type: 'correction', icon: askCorrected ? 'sparkles' : 'search', title: display,
-        subtitle: askCorrected ? 'Ask Turbo AI' : 'Search the web', workflow: askCorrected ? 'ask' : 'auto',
-        description: 'Corrected from “' + query + '”' },
-        ...matchingTabs(spaces, fold(corrected)).slice(0, 4)];
+        subtitle: guess ? 'Find in your workspace' : askCorrected ? 'Ask Turbo AI' : 'Search the web',
+        workflow: guess ? 'tabs' : askCorrected ? 'ask' : 'auto',
+        description: 'Corrected from “' + query + '”' }, ...matches];
       add('Did you mean', items);
     }
   }
 
-  const web = !internal && Boolean(publicSearchText(query));
-  const webRequest = web && /^(?:how to |where (?:to|can i (?:buy|find|watch|download)) |search |look up |find )|\b(?:near me|nearby|directions to|opening hours|weather|forecast)\b/i.test(query);
-  const workflow = chooseWorkflow(query);
+  const webRequest = web && (liveTopic && (workflow === 'auto' || liveTopic === 'version' && workflow === 'code') ||
+    /^(?:how to |where (?:to|can i (?:buy|find|watch|download)) |search |look up |find )|\b(?:near me|nearby|nearest|directions to|opening hours|open now|(?:when|what time) (?:does|do) .+ (?:open|close))\b/i.test(query));
   const question = !web || !webRequest && (aiQuery.test(query) || workflow !== 'auto');
   const ask = { type: 'ask', title: query, icon: 'sparkles', subtitle: 'Ask Turbo AI',
     workflow: !web && workflow === 'auto' ? 'tabs' : question && workflow !== 'auto' && !aiQuery.test(query) ? workflow : 'ask', webFallback: web && question };

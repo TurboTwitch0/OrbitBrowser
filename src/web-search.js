@@ -2,6 +2,7 @@ import { publicAddress, read } from './state.js';
 import { request } from './web-request.js';
 import { searchDestination } from './search-request.js';
 import { featureEnabled } from './privacy.js';
+import { currentWebTopic } from './freshness.js';
 
 export const dashboardKey = 'orbit.agent-workspace.v1';
 // The user can turn browsing off even if saving chats has been disabled or
@@ -59,15 +60,26 @@ export function webShortcut(query) {
   const name = query.trim().toLowerCase().replace(/^(?:open|go to|visit|launch)\s+/, '').replace(/\s+(?:website|official site|homepage)$/, '');
   const target = shortcuts.get(name.replaceAll(' ', ''));
   if (target) return { label: 'Open ' + target.name, url: target.url };
-  if (/\b(?:near me|nearby|directions to|directions from)\b/.test(name)) {
-    return { label: 'Find on Google Maps', url: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query) };
+  if (/\b(?:near me|nearby|nearest|directions to|directions from)\b/.test(name)) {
+    return { label: 'Find on Google Maps', url: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query),
+      note: 'Orbit doesn’t use your location. Add a city or open Maps for nearby places.' };
   }
   if (/\b(?:youtube|videos?)\b/.test(name)) {
     const term = query.replace(/^(?:search )?youtube(?: for)?\s+|\s+on youtube$/i, '') || query;
     return { label: 'Search YouTube', url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(term) };
   }
-  if (/\b(?:weather|forecast)\b/.test(name)) {
-    return { label: 'Check the forecast', url: searchDestination(query, 'google') };
+  const topic = currentWebTopic(query);
+  if (topic === 'weather') {
+    return { label: 'Check the forecast', url: searchDestination(query, 'google'),
+      note: 'Weather changes quickly. Open a forecast to check the time and location.' };
+  }
+  if (['news', 'result', 'current', 'person'].includes(topic)) {
+    return { label: 'See recent coverage', url: 'https://news.google.com/search?q=' + encodeURIComponent(query),
+      note: 'Web results can include older reports. Check the publication date.' };
+  }
+  if (topic === 'price' || topic === 'version') {
+    return { label: topic === 'price' ? 'Check current prices' : 'Check the latest release',
+      url: searchDestination(query, 'google'), note: 'Search excerpts can be out of date. Check the original page for updates.' };
   }
   return null;
 }

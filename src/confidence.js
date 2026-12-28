@@ -13,7 +13,7 @@ export function explainConfidence(result) {
   if (!result || typeof result !== 'object' || typeof result.text !== 'string') return result;
   if (!Array.isArray(result.sources) || !result.sources.length) return result;
   if (['unavailable', 'clarify', 'address', 'market'].includes(result.kind)) return result;
-  if (result.instant || result.fresh || result.repeat || result.confidence?.note) return result;
+  if (result.instant || result.searchDigest || result.fresh || result.repeat || result.confidence?.note) return result;
   if (result.styled === 'one-sentence') return result;
   const urls = new Set(result.sources.map(source => source?.url).filter(Boolean));
   const sources = [...urls];

@@ -41,6 +41,15 @@ export function currentInfo(text) {
   return null;
 }
 
+// A browser submission can open search results for live topics. Keep the
+// specialized chart, conversion, and arithmetic routes where they apply.
+export function currentWebTopic(text) {
+  const kind = currentInfo(text)?.kind;
+  if (kind === 'market' || kind === 'currency') return '';
+  if (kind === 'price' && /\d\s*(?:[+*/÷×%-]|\b(?:plus|times|minus|divided by|percent)\b)/i.test(text)) return '';
+  return kind || '';
+}
+
 const messages = {
   weather: 'I can’t check live weather on this device, and I won’t guess a forecast. Open a weather site or search the web for the current conditions.',
   price: 'I can’t check live prices on this device. Prices change by the minute, so use a live market or store page. I won’t guess a number.',

@@ -548,6 +548,33 @@ test('saved searches and repeated submissions preserve punctuation, history and 
   await page.getByText(first + ' guide', { exact: true }).waitFor();
 });
 
+test('current browser topics go to real links, keep the original wording and explain date and location limits', async t => {
+  const { page, enter, calls } = await launch(t);
+  const searches = [];
+  await page.route('**/api/orbit-search', route => {
+    const { query } = route.request().postDataJSON();
+    searches.push(query);
+    return route.fulfill({ json: indexed(query) });
+  });
+  const cases = [
+    ['what is the price of gold today?', 'www.google.com', /out of date/],
+    ['Who won the latest World Cup?', 'news.google.com', /publication date/],
+    ['Will it rain tomorrow?', 'www.google.com', /forecast/],
+    ['Where is the nearest supermarket?', 'www.google.com', /location/],
+  ];
+  for (const [query, host, note] of cases) {
+    await enter('#hero-search-input', query);
+    await page.getByText(query + ' guide', { exact: true }).waitFor();
+    const link = new URL(await page.locator('.web-direct').getAttribute('href'));
+    assert.equal(link.hostname, host);
+    assert.equal(link.searchParams.get('q') || link.searchParams.get('query'), query);
+    assert.match(await page.locator('.web-hint').innerText(), note);
+    assert.equal(await page.locator('.orbit-remote-address input').inputValue(), query);
+  }
+  assert.deepEqual(calls, []);
+  assert.deepEqual(searches, cases.map(([query]) => query));
+});
+
 test('a typed web query can be summarized on device with links back to the results', async t => {
   const { page, enter, button, calls } = await launch(t, '/', { viewport: { width: 390, height: 844 }, hasTouch: true });
   const queries = [];
@@ -565,6 +592,7 @@ test('a typed web query can be summarized on device with links back to the resul
   assert.match(await digest.innerText(), /riverside cycle trail/);
   assert.match(await digest.innerText(), /East trail map/);
   assert.match(await digest.innerText(), /search titles and excerpts/);
+  assert.equal(await digest.locator('.or-confidence').count(), 0);
   assert.deepEqual(queries, [{ query: 'cycling routes' }]);
   assert.deepEqual(calls, []);
   await button('Resume browser').click();

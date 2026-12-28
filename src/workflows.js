@@ -233,9 +233,10 @@ async function summarize(question, { source, context, previous, browse, signal, 
     const entries = (Array.isArray(item.results) ? item.results : []).filter(entry =>
       publicAddress(entry?.url) && typeof entry.title === 'string' && entry.title.trim()).slice(0, 5);
     if (!entries.length) return { ...failure('Open a result or retry the search before summarizing.', 'Summarize'), private: true };
-    const points = entries.map(entry => keySentences(entry.excerpt || '')[0] || entry.title);
+    const points = entries.map(entry => keySentences(entry.excerpt || '').find(line =>
+      /[.!?。！？]$/u.test(line) && !/\.{2,}$|^\d+\s+comments?\b/i.test(line)) || entry.title);
     return digest('Summarize', 'Top results for ' + item.title, points, entries, {
-      private: true, citations: entries.map(entry => entry.url),
+      private: true, searchDigest: true, citations: entries.map(entry => entry.url),
       caveat: 'Based on search titles and excerpts. Open a source to check the full page.',
     });
   }

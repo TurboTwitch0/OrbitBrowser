@@ -116,6 +116,7 @@ export function WebResults({ entry, query, engine, onNavigate, onRetry, onSummar
       {shortcut && allowed && <NewTab className="web-direct" href={shortcut.url}>
         <strong>{shortcut.label}</strong><small>{new URL(shortcut.url).hostname.replace(/^www\./, '')}</small>
       </NewTab>}
+      {shortcut?.note && allowed && <p className="web-hint">{shortcut.note}</p>}
       <div className="web-status">
         <span role="status">{status}</span>
         {loading && <button type="button" onClick={stop}>Stop search</button>}
