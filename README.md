@@ -177,6 +177,8 @@ Try **Rewrite this politely: Bring the report.**, **Sort numbers in descending o
 
 ## Verification
 
+The [December 28 workspace review](docs/audit/2026-12-28-workspace.md) covers board recovery, local task search, claim attribution, browser checks and real offline replies.
+
 The [December reliability audit](docs/audit/README.md) includes mobile screenshots, performance measurements, and the checks for lost edits and private chat data. The [follow-up mobile measurements](docs/performance/2026-12-26-follow-up.md) cover cold startup, saved sessions, search and the first drawer open. The [local model report](docs/local-ai.md#offline-reply-comparison) includes the complete replies from the same 20 prompts on three configurations.
 
 ```sh
