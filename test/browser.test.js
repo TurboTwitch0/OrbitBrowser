@@ -4329,6 +4329,21 @@ test('landscape Canvas leaves cards, zoom and the last menu item reachable above
   };
   assert.ok(await zoom.evaluate(visible));
   assert.ok((await page.locator('.cb-viewport').boundingBox()).height >= 140);
+  await button('Add card').waitFor();
+  assert.ok(await page.locator('.cb-toolbar').evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+    'all landscape toolbar controls fit without horizontal scrolling');
+  await button('Zoom to fit').click();
+  await page.locator('.cb-card').first().dblclick();
+  await page.locator('.cb-inspector').waitFor();
+  await page.waitForFunction(() => {
+    const side = document.querySelector('.cb-inspector').getBoundingClientRect();
+    const hud = document.querySelector('.cb-hud').getBoundingClientRect();
+    return side.x > 0 && hud.right <= side.x + 1 && [...document.querySelectorAll('.cb-card')].every(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= side.x && rect.bottom <= hud.top;
+    });
+  });
+  await button('Close card settings').click();
   await page.waitForFunction(() => [...document.querySelectorAll('.cb-card')].some(el => {
     const r = el.getBoundingClientRect();
     return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + 24));
@@ -4487,6 +4502,28 @@ test('the closed phone drawer skips layout and restores a late first open withou
   await page.keyboard.press('Escape');
   await drawer.waitFor({ state: 'hidden' });
   assert.ok(await drawer.evaluate(el => el.inert));
+});
+
+test('Canvas keeps the focused card editor visible while a phone keyboard shrinks the viewport', async t => {
+  const { page } = await launch(t, '/', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await page.locator('[data-mobile="canvas"]').click();
+  await page.locator('.cb-card').first().dblclick();
+  const input = page.locator('.cb-fields textarea');
+  await input.fill('Keep this text');
+  await input.evaluate(el => el.setSelectionRange(5, 9));
+  for (const height of [471, 370, 310, 844]) {
+    await page.setViewportSize({ width: 390, height });
+    await page.waitForFunction(() => {
+      const el = document.querySelector('.cb-fields textarea');
+      const r = el.getBoundingClientRect();
+      const fields = el.closest('.cb-fields').getBoundingClientRect();
+      return document.activeElement === el && r.top >= fields.top && r.bottom <= fields.bottom &&
+        document.elementFromPoint(r.left + 18, r.bottom - 10) === el;
+    });
+    assert.deepEqual(await input.evaluate(el => [el.selectionStart, el.selectionEnd]), [5, 9]);
+  }
+  await page.keyboard.type('new');
+  assert.equal(await input.inputValue(), 'Keep new text');
 });
 
 test('explicit chat routes override an open phone drawer and Canvas without losing the current draft', async t => {

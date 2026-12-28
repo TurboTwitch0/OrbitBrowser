@@ -403,7 +403,7 @@ export function fitBoardView(nodes, {
   const padding = height < 300 ? 12 : !readable && width <= 640 ? 32 : 80;
   const fit = Math.min(
     (available - 48) / (bounds.width + padding * 2),
-    (height - 48) / (bounds.height + padding * 2),
+    (height - (height < 300 ? 16 : 48)) / (bounds.height + padding * 2),
   );
   // Start a small screen at the first cards. Explicit Fit still shows the board.
   const startAtCorner = readable && width <= 640 && !(sidePanel && inspectorWidth);

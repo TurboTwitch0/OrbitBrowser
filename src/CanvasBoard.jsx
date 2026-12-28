@@ -13,6 +13,22 @@ import { isPrivateSession } from './privacy.js';
 import { CARD_LABELS as KIND_LABEL, boardMap, revealBoardItem } from './board-navigation.js';
 import './canvas-board.css';
 
+// A wide, short phone still has room for an editor beside its cards.
+const usesSidePanel = () => window.matchMedia('(min-width: 641px), (min-width: 500px) and (max-height: 530px)').matches;
+
+// A virtual keyboard can resize the workspace without moving focus. Scroll
+// only the editor, leaving the board position and the text selection intact.
+function revealField(field) {
+  if (!field?.matches('input, textarea, select')) return;
+  const fields = field.closest('.cb-fields');
+  if (!fields) return;
+  const box = fields.getBoundingClientRect();
+  const rect = field.getBoundingClientRect();
+  if (rect.top < box.top + 5 || rect.bottom > box.bottom - 5) {
+    fields.scrollTop += rect.top - box.top - Math.max(5, (box.height - rect.height) / 2);
+  }
+}
+
 const MIN_ZOOM = 0.12;
 const MAX_ZOOM = 3;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -364,7 +380,7 @@ export function CanvasBoard({
     const viewport = viewportRef.current;
     const rect = viewport.getBoundingClientRect();
     const panel = inspectorRef.current?.getBoundingClientRect();
-    const side = panel && window.matchMedia('(min-width: 641px)').matches;
+    const side = panel && usesSidePanel();
     const hud = viewport.querySelector('.cb-hud');
     return {
       width: Math.max(1, viewport.clientWidth - (side ? panel.width : 0)),
@@ -392,7 +408,7 @@ export function CanvasBoard({
     setConnectFrom('');
     selectNode(node.id);
     // The mobile sheet would cover the match. Enter or a tap opens the editor.
-    setInspectorOpen(edit || window.matchMedia('(min-width: 641px)').matches);
+    setInspectorOpen(edit || usesSidePanel());
     cancelAnimationFrame(jumpFrame.current);
     jumpFrame.current = requestAnimationFrame(() => {
       if (!viewportRef.current) return;
@@ -415,7 +431,7 @@ export function CanvasBoard({
     setView(fitBoardView(boardRef.current.nodes, {
       width: viewport.clientWidth, height: viewport.clientHeight - viewport.querySelector('.cb-hud').offsetHeight, readable,
       inspectorWidth: inspectorRef.current?.offsetWidth || 0,
-      sidePanel: window.matchMedia('(min-width: 641px)').matches,
+      sidePanel: usesSidePanel(),
     }), { fit: readable ? 'auto' : 'all' });
     if (!animate) setZoomNotice('Fit to view');
   }, []);
@@ -425,7 +441,7 @@ export function CanvasBoard({
   function adjustSelection() {
     const viewport = viewportRef.current;
     if (!viewport) return;
-    const sideWidth = window.matchMedia('(min-width: 641px)').matches ? inspectorRef.current?.offsetWidth || 0 : 0;
+    const sideWidth = usesSidePanel() ? inspectorRef.current?.offsetWidth || 0 : 0;
     const changed = panelWidth.current !== sideWidth;
     panelWidth.current = sideWidth;
     if (changed && fitMode.current && boardRef.current.nodes.length) {
@@ -441,7 +457,10 @@ export function CanvasBoard({
   useLayoutEffect(() => {
     if (gesture.current) adjustAfterGesture.current = true;
     else adjustSelection();
-  }, [showInspector, finding, selectedId]);
+  }, [showInspector, finding, selectedId, size.width, size.height]);
+  useLayoutEffect(() => {
+    if (inspectorRef.current?.contains(document.activeElement)) revealField(document.activeElement);
+  }, [size.width, size.height]);
 
   function zoomCenter(factor) {
     const area = visibleArea();
@@ -1129,7 +1148,8 @@ export function CanvasBoard({
   };
   const selectedSet = useMemo(() => new Set(selection), [selection]);
 
-  const small = size.width > 0 && size.width < 540;
+  const small = size.width > 0 && (size.width < 540 ||
+    (size.width < 900 && window.matchMedia('(max-height: 530px)').matches));
   const historyButtons = <div className="cb-history-buttons" role="group" aria-label="Canvas history">
     <button type="button" className="cb-icon" onClick={undo} disabled={saveState !== 'saved' || !historyInfo.canUndo} aria-label="Undo canvas change" title="Undo (Ctrl+Z)"><Icon name="undo" /></button>
     <button type="button" className="cb-icon" onClick={redo} disabled={saveState !== 'saved' || !historyInfo.canRedo} aria-label="Redo canvas change" title="Redo (Ctrl+Shift+Z)"><Icon name="redo" /></button>
@@ -1170,7 +1190,7 @@ export function CanvasBoard({
             onEdit={renameBoard}
             onBlur={finishInspectorEdit} />
           <span className={`cb-save is-${saveState}`} role="status">
-            {saveState === 'saved' ? 'Saved on this device' : saveState === 'stale' ? 'Newer version' : 'Not saved'}
+            {saveState === 'saved' ? <>Saved<span> on this device</span></> : saveState === 'stale' ? 'Newer version' : 'Not saved'}
           </span>
         </div>
         <button type="button" className="cb-icon cb-find" ref={findRef} onClick={openFinder}
@@ -1316,7 +1336,8 @@ export function CanvasBoard({
       </div>
     </div>
 
-    {showInspector && <aside ref={inspectorRef} className="cb-inspector" aria-label="Card settings">
+    {showInspector && <aside ref={inspectorRef} className="cb-inspector" aria-label="Card settings"
+      onFocusCapture={event => revealField(event.target)}>
       <header>
         <strong>{outline ? 'Board outline' : selectedEdge ? 'Connection' : selectedNode ? KIND_LABEL[selectedNode.kind] : selection.length + ' cards'}</strong>
         <button type="button" className="cb-icon" onClick={closePanel} aria-label="Close card settings"><Icon name="close" size={14} /></button>
