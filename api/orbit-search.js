@@ -1,4 +1,5 @@
 import { setTimeout as wait } from 'node:timers/promises';
+import { decodeHTMLStrict } from 'entities';
 import { publicPost, sendJSON } from '../server/requests.js';
 import { publicAddress } from '../src/state.js';
 import { publicSearchText } from '../src/search-request.js';
@@ -9,8 +10,13 @@ const services = {
   mwmbl: 'https://api.mwmbl.org/api/v2/search/',
   wiby: 'https://wiby.me/json/',
 };
-const clean = (value, cap) => typeof value === 'string'
-  ? value.slice(0, cap * 5).replace(/<[^<>]*>/g, ' ').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, cap) : '';
+// Indexes may escape punctuation and accented words. Decode complete
+// entities once before ranking and display. Never decode a destination URL.
+function clean(value, cap) {
+  if (typeof value !== 'string') return '';
+  return decodeHTMLStrict(value.slice(0, cap * 5)).replace(/<[a-z!/?][^<>]*>/gi, ' ')
+    .replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, cap);
+}
 const fold = value => value.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '');
 const stopWords = new Set('a an with this for the of and or how what where can does do will to from on in is it which who when why you find search best'.split(' '));
 const tokens = text => text.match(/[\p{L}\p{N}]+(?:\+\+|#)?/gu) || [];

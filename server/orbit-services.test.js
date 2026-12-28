@@ -94,6 +94,18 @@ test('web results exclude untrusted URLs, deduplicate pages and rank the request
   ]), []);
 });
 
+test('search titles and excerpts decode entities once before ranking and keep the original address', () => {
+  const url = 'https://example.org/guide?a=1&b=2';
+  const wiby = webMatches('astronomy', 'wiby', [{
+    URL: url, Title: 'Astronomy &amp; Space', Snippet: 'It&#39;s a &#34;clear&#34; night.&nbsp;A &lt; B. &#x202e;Stars',
+  }]);
+  assert.deepEqual(wiby, [{ title: 'Astronomy & Space', snippet: 'It\'s a "clear" night. A < B. Stars', url }]);
+  const primary = webMatches('café', 'mwmbl', { results: [{
+    url, title: '<b>Caf&eacute;</b> &amp; tea', content: 'A literal &amp;amp; plus &lt;b&gt;milk&lt;/b&gt;',
+  }] });
+  assert.deepEqual(primary, [{ title: 'Café & tea', snippet: 'A literal &amp; plus milk', url }]);
+});
+
 test('a missing, broken, oversized or rate-limited web index can yield real results from a second provider', async () => {
   for (const first of [() => Response.json({ results: [] }), () => Response.json({}), () => new Response('private provider text'),
     () => Response.json({ results: ['x'.repeat(400000)] }), () => { throw new TypeError('disconnected'); },
