@@ -1,6 +1,7 @@
 import { BOARD_STORE, BOARD_ID, NODE_ID, TASK_ID, MAX_NODES, MAX_TASKS, NODE_KINDS } from './board-records.js';
 export { BOARD_STORE, MAX_NODES, NODE_KINDS } from './board-records.js';
 import { parseWikiLinks } from './note-system.js';
+import { publicAddress } from './state.js';
 
 // Local-first visual board engine. The React studio is only a view: every
 // layout, edit, export and history step is a pure function here, so it can be
@@ -24,7 +25,9 @@ const number = (value, min, max, fallback = 0) => Number.isFinite(Number(value))
   ? clamp(Number(value), min, max) : fallback;
 const text = (value, limit) => String(value ?? '').replace(/\u0000/g, '').slice(0, limit);
 const oneLine = (value, limit) => text(value, limit).replace(/\s+/g, ' ').trim();
-const publicUrl = value => {
+// Preserve old http(s) values when editing another card. Preview, navigation,
+// search and export each require the stricter public address check.
+const storedUrl = value => {
   const raw = String(value ?? '').trim();
   if (!raw) return '';
   try {
@@ -64,8 +67,8 @@ export function createNode(kind = 'sticky', values = {}) {
     title: oneLine(values.title, 120),
     text: text(values.text, 4000),
     color: COLORS.has(values.color) ? values.color : 'peach',
-    url: publicUrl(values.url),
-    imageUrl: publicUrl(values.imageUrl),
+    url: storedUrl(values.url),
+    imageUrl: storedUrl(values.imageUrl),
     noteId: typeof values.noteId === 'string' && /^note-[a-f0-9-]{36}$/.test(values.noteId) ? values.noteId : '',
     sourceId: typeof values.sourceId === 'string' ? oneLine(values.sourceId, 120) : '',
     frameId: typeof values.frameId === 'string' && NODE_ID.test(values.frameId) ? values.frameId : '',
@@ -815,7 +818,8 @@ export function boardToMarkdown(board) {
       return;
     }
     lines.push('### ' + heading, '');
-    if (node.url) lines.push('[' + node.url + '](' + node.url + ')', '');
+    const url = publicAddress(node.url)?.href;
+    if (url) lines.push('[' + url + '](' + url.replaceAll('(', '%28').replaceAll(')', '%29') + ')', '');
     if (node.text) lines.push(node.text.trim(), '');
   };
   if (loose.length) { lines.push('## Cards', ''); for (const node of loose) section(node); }
@@ -877,7 +881,8 @@ export function boardToSvg(board) {
     const fill = COLOR_HEX[node.color] || COLOR_HEX.peach;
     parts.push(`<rect x="${node.x + ox}" y="${node.y + oy}" width="${node.w}" height="${node.h}" rx="14" fill="#25283c" stroke="${fill}" stroke-width="2"/>`);
     parts.push(`<text x="${node.x + ox + 16}" y="${node.y + oy + 28}" fill="#f4f4fb" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="700">${svgEscape(node.title.slice(0, 42))}</text>`);
-    if (node.url) parts.push(`<text x="${node.x + ox + 16}" y="${node.y + oy + 50}" fill="#9fc6dc" font-family="Inter, system-ui, sans-serif" font-size="11">${svgEscape(node.url.slice(0, 46))}</text>`);
+    const url = publicAddress(node.url)?.href;
+    if (url) parts.push(`<text x="${node.x + ox + 16}" y="${node.y + oy + 50}" fill="#9fc6dc" font-family="Inter, system-ui, sans-serif" font-size="11">${svgEscape(url.slice(0, 46))}</text>`);
     else if (node.kind === 'task') {
       node.tasks.slice(0, 4).forEach((task, index) => parts.push(`<text x="${node.x + ox + 16}" y="${node.y + oy + 52 + index * 20}" fill="#cdd2e3" font-family="Inter, system-ui, sans-serif" font-size="12">${task.done ? '☑' : '☐'} ${svgEscape(task.title.slice(0, 34))}</text>`));
     } else if (node.text) {
@@ -956,7 +961,7 @@ export function boardFromSources(sources, { topic = 'Research', plan = [] } = {}
   const board = emptyBoard({ title: topic ? 'Research · ' + topic : 'Research board' });
   const root = createNode('sticky', { x: 0, y: 0, w: 250, h: 140, title: topic || 'Research', text: 'Built from the sources and steps in the answer.', color: 'sand' });
   board.nodes = [root];
-  const valid = (Array.isArray(sources) ? sources : []).filter(source => publicUrl(source?.url)).slice(0, 14);
+  const valid = (Array.isArray(sources) ? sources : []).filter(source => publicAddress(source?.url)).slice(0, 14);
   valid.forEach((source, index) => {
     const card = createNode('website', { x: 420, y: (index - (valid.length - 1) / 2) * 190, title: source.title || source.url, url: source.url, text: (source.excerpt || '').slice(0, 200), color: ['mint', 'sky', 'lilac'][index % 3] });
     board.nodes.push(card);

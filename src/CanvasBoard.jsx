@@ -10,6 +10,7 @@ import {
 import { BoardOutline } from './BoardOutline.jsx';
 import { downloadText } from './backup-download.js';
 import { isPrivateSession } from './privacy.js';
+import { publicAddress } from './state.js';
 import { CARD_LABELS as KIND_LABEL, boardMap, revealBoardItem } from './board-navigation.js';
 import './canvas-board.css';
 
@@ -96,9 +97,67 @@ function intersects(a, b) {
   return a.x < b.right && a.x + a.w > b.left && a.y < b.bottom && a.y + a.h > b.top;
 }
 
+// Restored boards can contain links chosen by somebody else. Show the host
+// first. Loading one card never grants permission to another card or URL.
+function ImagePreview({ url, title }) {
+  const [phase, setPhase] = useState('idle');
+  const address = publicAddress(url);
+  useEffect(() => {
+    if (phase !== 'loading') return;
+    const timeout = setTimeout(() => setPhase('failed'), 15000);
+    return () => clearTimeout(timeout);
+  }, [phase]);
+
+  if (!address) return <span className="cb-image-empty"><Icon name="image" size={24} />
+    {url ? 'Check the image address' : 'Add an image link'}</span>;
+  return <>
+    {(phase === 'loading' || phase === 'ready') && <img crossOrigin="anonymous" referrerPolicy="no-referrer"
+      src={address.href} alt={title} draggable="false" onLoad={() => setPhase('ready')} onError={() => setPhase('failed')} />}
+    {phase !== 'ready' && <div className="cb-image-prompt">
+      <span className="cb-host">{address.hostname}</span>
+      {phase === 'failed' && <span role="status">Image unavailable</span>}
+      <button className="cb-card-link" type="button" onClick={event => {
+        event.stopPropagation();
+        setPhase(phase === 'loading' ? 'idle' : 'loading');
+      }}>{phase === 'loading' ? 'Cancel loading' : phase === 'failed' ? 'Retry image' : 'Load image'}</button>
+    </div>}
+  </>;
+}
+
+function CardAddress({ node, onSave, onOpen, onError }) {
+  const [draft, setDraft] = useState(null);
+  const hint = React.useId();
+  const field = node.kind === 'image' ? 'imageUrl' : 'url';
+  const value = draft ?? node[field];
+  const address = publicAddress(value);
+  const invalid = Boolean(value.trim() && !address);
+  function commit() {
+    if (draft == null) return;
+    if (invalid) onError('Address unchanged. Use a public HTTPS link without login details or access tokens.', 'error');
+    else if (node[field] !== (address?.href || '')) onSave({ [field]: address?.href || '' });
+    setDraft(null);
+  }
+  return <>
+    <label>{field === 'url' ? 'Web address' : 'Image address'}
+      <input data-card-address value={value} inputMode="url" placeholder="https://" autoComplete="off" spellCheck={false}
+        aria-invalid={invalid} aria-describedby={invalid || field === 'imageUrl' ? hint : undefined}
+        onChange={event => setDraft(event.target.value)} onBlur={commit}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
+          if (event.key === 'Escape') { event.stopPropagation(); setDraft(null); }
+        }} />
+    </label>
+    {invalid ? <p className="cb-muted" id={hint}>Use a public HTTPS address without login details or access tokens.</p>
+      : field === 'imageUrl' && <p className="cb-muted" id={hint}>Choose Load image on the card to contact the image host.</p>}
+    {field === 'url' && address && <button type="button" className="cb-secondary" onClick={() => onOpen?.(address.href)}>
+      <Icon name="website" size={14} />Open website</button>}
+  </>;
+}
+
 const NodeCard = memo(function NodeCard({ node, selected, register, onPointerDown, onDoubleClick, onOpenNote, onOpenUrl, onToggleTask, onAddTask }) {
   const label = KIND_LABEL[node.kind] || 'Card';
-  const host = node.url ? (() => { try { return new URL(node.url).hostname.replace(/^www\./, ''); } catch { return ''; } })() : '';
+  const address = node.url && publicAddress(node.url);
   return <article
     ref={element => register(node.id, element)}
     className={`cb-card cb-kind-${node.kind} cb-color-${node.color}${selected ? ' is-selected' : ''}`}
@@ -122,12 +181,12 @@ const NodeCard = memo(function NodeCard({ node, selected, register, onPointerDow
       <button type="button" className="cb-card-add" onClick={event => { event.stopPropagation(); onAddTask(node.id); }}>+ Task</button>
     </div>}
     {node.kind === 'website' && <div className="cb-website">
-      <p className="cb-host">{host || 'No address'}</p>
+      <p className="cb-host">{address ? address.hostname.replace(/^www\./, '') : node.url ? 'Check the address' : 'No address'}</p>
       {node.text && <p className="cb-preview">{node.text.slice(0, 120)}</p>}
-      {node.url && <button type="button" className="cb-card-link" onClick={event => { event.stopPropagation(); onOpenUrl(node.url); }}>Open site</button>}
+      {address && <button type="button" className="cb-card-link" onClick={event => { event.stopPropagation(); onOpenUrl(address.href); }}>Open site</button>}
     </div>}
     {node.kind === 'image' && <div className="cb-image">
-      {node.imageUrl ? <img src={node.imageUrl} alt={node.title} loading="lazy" draggable="false" onError={event => { event.currentTarget.hidden = true; }} /> : <span className="cb-image-empty"><Icon name="image" size={26} />Add an image link</span>}
+      <ImagePreview key={node.imageUrl} url={node.imageUrl} title={node.title} />
     </div>}
     {(['sticky', 'note', 'text'].includes(node.kind)) && <div className="cb-card-body">
       <p>{node.text || 'Double-click to edit.'}</p>
@@ -211,7 +270,6 @@ export function CanvasBoard({
   const [status, setStatus] = useState('');
   const [historyInfo, setHistoryInfo] = useState(() => historyFor(boot.board.id));
   const [zoomNotice, setZoomNotice] = useState('');
-  const [urlDraft, setUrlDraft] = useState(null);
 
   const rootRef = useRef(null);
   const viewportRef = useRef(null);
@@ -564,7 +622,6 @@ export function CanvasBoard({
     root.focus({ preventScroll: true });
   }, []);
 
-  useEffect(() => { setUrlDraft(null); }, [selectedId, selectedEdge]);
 
   // Toolbar buttons can remove themselves from the page, which drops focus to
   // the body. Listen on the window so shortcuts keep working after any action.
@@ -1180,7 +1237,11 @@ export function CanvasBoard({
     ['connect', 'Connect (C)', ICONS.connect],
   ];
 
-  return <section onKeyDown={event => {
+  return <section onPointerDownCapture={event => {
+    // A card pointerdown can replace the entire inspector before blur fires.
+    const field = document.activeElement;
+    if (field !== event.target && field?.matches('[data-card-address]')) field.blur();
+  }} onKeyDown={event => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || menu) return;
     if (finding) { event.preventDefault(); closePanel(); }
     else if (selection.length || selectedEdge || connectFrom || tool !== 'select') {
@@ -1377,15 +1438,8 @@ export function CanvasBoard({
         {selectedNode.kind !== 'frame' && <label>Text<textarea value={selectedNode.text} rows={5} maxLength={4000}
           onChange={event => updateSelectedNode({ text: event.target.value })}
           onBlur={finishInspectorEdit} /></label>}
-        {(selectedNode.kind === 'website' || selectedNode.kind === 'image') && <label>{selectedNode.kind === 'website' ? 'Web address' : 'Image address'}
-          <input value={urlDraft?.id === selectedNode.id ? urlDraft.value : (selectedNode.kind === 'website' ? selectedNode.url : selectedNode.imageUrl)} inputMode="url" placeholder="https://"
-            onChange={event => {
-              setUrlDraft({ id: selectedNode.id, value: event.target.value });
-              updateSelectedNode(selectedNode.kind === 'website' ? { url: event.target.value } : { imageUrl: event.target.value });
-            }}
-            onBlur={() => { setUrlDraft(null); finishInspectorEdit(); }} /></label>}
-          {urlDraft?.id === selectedNode.id && urlDraft.value && !(selectedNode.kind === 'website' ? selectedNode.url : selectedNode.imageUrl) && <p className="cb-muted">Use a full http or https address.</p>}
-        {selectedNode.kind === 'website' && selectedNode.url && <button type="button" className="cb-secondary" onClick={() => onOpenUrl?.(selectedNode.url)}><Icon name="website" size={14} />Open website</button>}
+        {(selectedNode.kind === 'website' || selectedNode.kind === 'image') && <CardAddress key={selectedNode.id}
+          node={selectedNode} onSave={patch => { updateSelectedNode(patch); finishInspectorEdit(); }} onOpen={onOpenUrl} onError={say} />}
         {selectedNode.noteId && <button type="button" className="cb-secondary" onClick={() => onOpenNote?.(selectedNode.noteId)}><Icon name="note" size={14} />Open note</button>}
         <label>Color<select value={selectedNode.color} onChange={event => { apply(updateNode(boardRef.current, selectedNode.id, { color: event.target.value }), 'Change color'); }}>
           {NODE_COLORS.map(color => <option key={color} value={color}>{color}</option>)}

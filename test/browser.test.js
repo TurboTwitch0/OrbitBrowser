@@ -198,6 +198,53 @@ test('Canvas search expands to all boards, refreshes after another window edits,
   assert.equal(await page.locator('#orbit-dashboard-query').count(), 0);
 });
 
+test('Canvas does not contact image hosts on open or edit and can retry an explicitly requested preview', async t => {
+  const { page, enter, button } = await launch(t);
+  const host = 'https://media.example.org';
+  await page.evaluate(host => {
+    const board = { id: 'board-photo', title: 'Photos', edges: [], nodes: [
+      { id: 'node-photo', kind: 'image', title: 'Landscape', x: 0, y: 0, imageUrl: host + '/spring.jpg' },
+      { id: 'node-other', kind: 'sticky', title: 'Notes', x: 280, y: 0 },
+    ] };
+    localStorage.setItem('orbit.boards.v1', JSON.stringify({ version: 1, activeId: board.id, boards: [board] }));
+  }, host);
+  const images = [];
+  await page.route(host + '/**', async route => {
+    images.push({ url: route.request().url(), headers: await route.request().allHeaders() });
+    if (images.length === 1) return route.abort();
+    return route.fulfill({ contentType: 'image/svg+xml', headers: { 'Access-Control-Allow-Origin': '*' },
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><circle r="8"/></svg>' });
+  });
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.boards.v1')).boards[0].nodes[0].imageUrl);
+  await enter('#command-input', 'is:card Landscape');
+  const field = page.getByLabel('Image address');
+  await field.waitFor();
+  assert.equal(await page.locator('.cb-image img').count(), 0);
+  await field.fill(host + '/');
+  await field.pressSequentially('garden.svg');
+  assert.equal(await stored(), host + '/spring.jpg');
+  await field.press('Enter');
+  assert.equal(await stored(), host + '/garden.svg');
+  await field.fill(host + '/garden.svg?token=private');
+  assert.equal(await field.getAttribute('aria-invalid'), 'true');
+  await field.press('Tab');
+  assert.equal(await field.inputValue(), host + '/garden.svg');
+  assert.ok(!await page.evaluate(() => JSON.stringify(localStorage).includes('token=private')));
+  assert.deepEqual(images, []);
+  await button('Load image').click();
+  await page.getByText('Image unavailable', { exact: true }).waitFor();
+  await button('Retry image').click();
+  await page.waitForFunction(() => document.querySelector('.cb-image img')?.naturalWidth === 30);
+  assert.deepEqual(images.map(r => r.url), [host + '/garden.svg', host + '/garden.svg']);
+  assert.ok(images.every(r => !r.headers.referer && !r.headers.cookie));
+  await field.fill(host + '/new.jpg');
+  await page.locator('[data-node-id="node-other"]').click();
+  assert.equal(await stored(), host + '/new.jpg');
+  await button('Load image').waitFor();
+  assert.equal(await page.locator('.cb-image img').count(), 0);
+  assert.equal(images.length, 2);
+});
+
 test('both search bars group results, switch spaces and tabs, and reject unsafe addresses', async t => {
   const { page, calls, enter } = await launch(t);
   await page.keyboard.press('Control+k');

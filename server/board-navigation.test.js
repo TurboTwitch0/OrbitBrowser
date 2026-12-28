@@ -1,7 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createNode } from '../src/board-system.js';
+import { boardToMarkdown, boardToSvg, createNode, emptyBoard, normalizeBoard } from '../src/board-system.js';
 import { boardMap, findBoardItems, revealBoardItem } from '../src/board-navigation.js';
+
+test('Canvas keeps legacy addresses intact without publishing credential links in previews or exports', () => {
+  const board = emptyBoard();
+  board.nodes = [
+    createNode('website', { title: 'Old link', url: 'https://example.org/view?token=hidden' }),
+    createNode('website', { title: 'Public', url: 'https://example.org/fern_(plant)' }),
+  ];
+  const saved = normalizeBoard(board);
+  assert.equal(saved.nodes[0].url, board.nodes[0].url);
+  assert.equal(findBoardItems(saved.nodes, 'hidden').length, 0);
+  assert.doesNotMatch(boardToMarkdown(saved), /token=hidden/);
+  assert.doesNotMatch(boardToSvg(saved), /token=hidden/);
+  assert.match(boardToMarkdown(saved), /\(https:\/\/example\.org\/fern_%28plant%29\)/);
+});
 
 test('board search ranks titles first and finds card details, URLs, frames and incomplete tasks', () => {
   const items = [

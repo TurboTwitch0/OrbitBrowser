@@ -1,4 +1,5 @@
 import { fold, matchScore } from './match.js';
+import { publicAddress } from './state.js';
 import { nodeBounds } from './board-system.js';
 
 export const CARD_LABELS = {
@@ -15,7 +16,7 @@ export function findBoardItems(nodes, query = '', openTasks = false) {
     const tasks = node.tasks?.filter(task => !openTasks || !task.done) || [];
     if (openTasks && !tasks.length) continue;
     const kind = CARD_LABELS[node.kind];
-    const fields = [...tasks.map(task => task.title), node.text, node.url].filter(Boolean);
+    const fields = [...tasks.map(task => task.title), node.text, node.url && publicAddress(node.url)?.href].filter(Boolean);
     const title = matchScore(node.title, needle);
     let score = title >= 80 ? title + 30 : title;
     let detail = fields[0] || kind;
