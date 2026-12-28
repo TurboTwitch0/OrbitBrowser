@@ -417,3 +417,22 @@
 @media (prefers-reduced-motion: reduce) {
   .cb-tool, .cb-icon, .cb-action, .cb-zoom button, .cb-card { transition: none; }
 }
+
+/* The last saved board stays available while a conflicting draft is open. */
+.cb-save-warning {
+  position: absolute; top: 10px; left: 10px; right: 10px; z-index: 6;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 10px 12px;
+  border: 1px solid #ffb68561; border-radius: 12px; background: #2e2330;
+  box-shadow: 0 4px 18px #05071955; color: #ffe3d0; font-size: 12px; line-height: 1.4;
+  max-height: calc(100% - 20px); overflow: auto; touch-action: pan-y;
+}
+.cb-save-warning span { flex: 1 1 205px; }
+.cb-save-warning button {
+  border: 1px solid #ffdbbd45; background: #ffffff08; color: #ffe9e0;
+  border-radius: 7px; font-size: 12px; min-height: 36px; padding: 0 10px; cursor: pointer;
+}
+.cb-save-warning button:first-of-type { background: #ffa47f; color: #291a22; font-weight: 620; }
+.cb-save.is-conflict, .cb-save.is-stale { color: #ffbd97; }
+@media (min-width: 641px) {
+  .cb-root.has-inspector .cb-save-warning { right: 310px; }
+}

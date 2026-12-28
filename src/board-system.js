@@ -156,20 +156,21 @@ export function writeJson(storage, key, value) {
 
 export function loadBoardState(storage = globalThis.localStorage) {
   const raw = readJson(storage, BOARD_STORE, null);
-  const boards = Array.isArray(raw?.boards) ? raw.boards.map(normalizeBoard).filter(Boolean).slice(0, 60) : [];
+  const boards = Array.isArray(raw?.boards) ? raw.boards.map(normalizeBoard).filter(Boolean) : [];
   const activeId = boards.some(board => board.id === raw?.activeId) ? raw.activeId : boards[0]?.id || '';
   return { version: 1, boards, activeId };
 }
 
 export function saveBoardState(state, storage = globalThis.localStorage) {
-  const boards = (state?.boards || []).map(normalizeBoard).filter(Boolean).slice(0, 60);
+  if (!Array.isArray(state?.boards) || state.boards.some(board => !fitsBoard(board))) return false;
+  const boards = state.boards.map(normalizeBoard).filter(Boolean);
   return writeJson(storage, BOARD_STORE, { version: 1, boards, activeId: state?.activeId || boards[0]?.id || '' });
 }
 
 export function upsertBoard(state, board, { activate = true } = {}) {
   const clean = normalizeBoard(board);
   if (!clean) return state;
-  const boards = (state.boards || []).filter(item => item.id !== clean.id).concat(clean).slice(-60);
+  const boards = (state.boards || []).filter(item => item.id !== clean.id).concat(clean);
   return { version: 1, boards, activeId: activate ? clean.id : state.activeId };
 }
 
@@ -178,16 +179,61 @@ export function removeBoard(state, id) {
   return { version: 1, boards, activeId: state.activeId === id ? boards[0]?.id || '' : state.activeId };
 }
 
+function fitsBoard(board) {
+  return Array.isArray(board?.nodes) && board.nodes.length <= MAX_NODES &&
+    Array.isArray(board.edges) && board.edges.length <= MAX_EDGES;
+}
+
+// Keep untouched records byte-for-byte when possible. In particular, a parse
+// failure must never turn an existing workspace into a new one-board store.
+function storedBoards(storage) {
+  const raw = storage.getItem(BOARD_STORE);
+  if (raw === null) return { version: 1, boards: [], activeId: '' };
+  const state = JSON.parse(raw);
+  if (!Array.isArray(state?.boards) || (state.version != null && state.version !== 1)) throw new Error('Unreadable board data');
+  return state;
+}
+
+export function sameBoard(a, b) {
+  return a === b || Boolean(a && b && a.id === b.id && a.title === b.title &&
+    JSON.stringify(a.nodes) === JSON.stringify(b.nodes) && JSON.stringify(a.edges) === JSON.stringify(b.edges));
+}
+
+// Compare the particular board the editor loaded, not just a timestamp or
+// active tab. Edits to other boards in another window must survive this save.
+export function saveBoardEdit(board, expected, storage = globalThis.localStorage) {
+  try {
+    const state = storedBoards(storage);
+    const index = state.boards.findIndex(item => item?.id === board.id);
+    const existing = index >= 0 ? state.boards[index] : null;
+    if (existing && !fitsBoard(existing)) return { status: 'error' };
+    if (!sameBoard(existing && normalizeBoard(existing), expected)) return { status: 'conflict' };
+    if (!fitsBoard(board)) return { status: 'error' };
+    const clean = normalizeBoard(board);
+    if (!clean || clean.id !== board.id || clean.nodes.length !== board.nodes.length ||
+        clean.edges.length !== board.edges.length) return { status: 'error' };
+    if (index < 0) state.boards.push(clean);
+    else state.boards[index] = clean;
+    state.activeId = clean.id;
+    if (!writeJson(storage, BOARD_STORE, state)) return { status: 'error' };
+    return { status: 'saved', board: clean, state };
+  } catch {
+    return { status: 'error' };
+  }
+}
+
 export function activateBoard(id, storage = globalThis.localStorage) {
-  const state = loadBoardState(storage);
-  if (!state.boards.some(board => board.id === id)) return false;
-  return saveBoardState({ ...state, activeId: id }, storage);
+  try {
+    const state = storedBoards(storage);
+    if (!state.boards.some(board => board?.id === id)) return false;
+    return writeJson(storage, BOARD_STORE, { ...state, activeId: id });
+  } catch {
+    return false;
+  }
 }
 
 export function saveNewBoard(board, storage = globalThis.localStorage) {
-  const state = loadBoardState(storage);
-  const next = upsertBoard(state, board);
-  return saveBoardState(next, storage) ? next : null;
+  return saveBoardEdit(board, null, storage).state || null;
 }
 
 export function newBoardState({ title = 'Untitled board', template = 'blank' } = {}) {
@@ -271,6 +317,7 @@ export function connectNodes(board, from, to, values = {}) {
 }
 
 export function groupNodes(board, ids) {
+  if (board.nodes.length >= MAX_NODES) return { board, frame: null, error: 'No space for a frame. Remove a card first.' };
   const chosen = board.nodes.filter(node => ids.includes(node.id) && node.kind !== 'frame');
   if (chosen.length < 1) return { board, frame: null };
   const left = Math.min(...chosen.map(node => node.x)) - 34;
@@ -294,6 +341,9 @@ export function ungroupNodes(board, ids) {
 export function duplicateSelection(board, ids) {
   const chosen = board.nodes.filter(node => ids.includes(node.id));
   if (!chosen.length) return { board, ids: [] };
+  if (board.nodes.length + chosen.length > MAX_NODES) {
+    return { board, ids: [], error: 'Not enough space to duplicate those cards.' };
+  }
   const map = new Map();
   const copies = chosen.map(node => {
     const copy = { ...node, id: newId('node'), x: node.x + 28, y: node.y + 28,
@@ -305,6 +355,9 @@ export function duplicateSelection(board, ids) {
   const edges = board.edges.filter(edge => map.has(edge.from) && map.has(edge.to)).map(edge => ({
     ...edge, id: newId('edge'), from: map.get(edge.from), to: map.get(edge.to),
   }));
+  if (board.edges.length + edges.length > MAX_EDGES) {
+    return { board, ids: [], error: 'Not enough space to duplicate those connections.' };
+  }
   return { board: { ...board, nodes: [...board.nodes, ...copies], edges: [...board.edges, ...edges] }, ids: copies.map(node => node.id) };
 }
 
@@ -606,7 +659,7 @@ export function saveHistory(history, storage = globalThis.localStorage) {
 export function recordHistory(board, label = 'Change', storage = globalThis.localStorage) {
   if (!board?.id) return loadHistory(storage);
   const history = loadHistory(storage);
-  const entry = history[board.id] || { past: [], future: [] };
+  const entry = Array.isArray(history[board.id]?.past) ? history[board.id] : { past: [], future: [] };
   const snapshot = { board: snapshotBoard(board), label: oneLine(label, 60), at: Date.now() };
   entry.past = [...entry.past, snapshot].slice(-HISTORY_LIMIT);
   entry.future = [];
@@ -624,27 +677,29 @@ export function historyFor(boardId, storage = globalThis.localStorage) {
   return { canUndo: Boolean(entry?.past?.length), canRedo: Boolean(entry?.future?.length), count: entry?.past?.length || 0 };
 }
 
-export function undoBoard(board, storage = globalThis.localStorage) {
+function travelHistory(board, storage, redo, commit) {
   const history = loadHistory(storage);
   const entry = history[board.id];
-  if (!entry?.past?.length) return null;
-  const previous = entry.past.pop();
-  // Redo must return to the state that was on screen before this undo.
-  entry.future = [{ board: snapshotBoard(board), label: previous.label, at: Date.now() }, ...entry.future].slice(0, HISTORY_LIMIT);
-  history[board.id] = entry;
-  saveHistory(history, storage);
-  return { board: normalizeBoard({ ...previous.board, updatedAt: Date.now() }), label: previous.label };
+  if (!Array.isArray(entry?.past) || !Array.isArray(entry.future)) return null;
+  const target = redo ? entry.future.shift() : entry.past.pop();
+  if (!target?.board || target.board.id !== board.id || !fitsBoard(target.board)) return null;
+  const label = oneLine(target.label, 60) || 'Change';
+  const next = normalizeBoard({ ...target.board, createdAt: board.createdAt, updatedAt: Date.now() });
+  // If the board write fails or conflicts, leave the stored stacks untouched.
+  if (commit && !commit(next)) return null;
+  const current = { board: snapshotBoard(board), label, at: Date.now() };
+  if (redo) entry.past = [...entry.past, current].slice(-HISTORY_LIMIT);
+  else entry.future = [current, ...entry.future].slice(0, HISTORY_LIMIT);
+  const recorded = saveHistory(history, storage);
+  return { board: next, label, recorded };
 }
 
-export function redoBoard(board, storage = globalThis.localStorage) {
-  const history = loadHistory(storage);
-  const entry = history[board.id];
-  if (!entry?.future?.length) return null;
-  const next = entry.future.shift();
-  entry.past = [...entry.past, next].slice(-HISTORY_LIMIT);
-  history[board.id] = entry;
-  saveHistory(history, storage);
-  return { board: normalizeBoard({ ...next.board, updatedAt: Date.now() }), label: next.label };
+export function undoBoard(board, storage = globalThis.localStorage, commit) {
+  return travelHistory(board, storage, false, commit);
+}
+
+export function redoBoard(board, storage = globalThis.localStorage, commit) {
+  return travelHistory(board, storage, true, commit);
 }
 
 export function clearHistory(boardId, storage = globalThis.localStorage) {

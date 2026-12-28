@@ -1,13 +1,15 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  BOARD_TEMPLATES, GRID, NODE_COLORS, activateBoard, addNode, applyTemplate, boardFileName,
+  BOARD_STORE, BOARD_TEMPLATES, GRID, NODE_COLORS, activateBoard, addNode, applyTemplate, boardFileName, boardId,
   boardToMarkdown, boardToSvg, connectNodes, createTask, duplicateSelection,
   emptyBoard, fitBoardView, groupNodes, historyFor, intelligentLayout, loadBoardState, loadView,
   moveNodes, redoBoard, recordHistory, removeEdges, removeNodes,
-  saveBoardState, saveView, taskCounts, undoBoard, ungroupNodes, updateEdge, updateNode, upsertBoard,
+  sameBoard, saveBoardEdit, saveView, taskCounts, undoBoard, ungroupNodes, updateEdge, updateNode, upsertBoard,
 } from './board-system.js';
 import { BoardOutline } from './BoardOutline.jsx';
+import { downloadText } from './backup-download.js';
+import { isPrivateSession } from './privacy.js';
 import { CARD_LABELS as KIND_LABEL, boardMap, revealBoardItem } from './board-navigation.js';
 import './canvas-board.css';
 
@@ -124,24 +126,56 @@ const NodeLayer = memo(function NodeLayer(props) {
   return <NodeCard {...props} />;
 });
 
+// Keep rejected edits in this tab while the user makes space or changes
+// views. Never persist a conflict over the newer board in another window.
+let unsaved = null;
+function warnBeforeLeaving(event) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+function keepDraft(value) {
+  unsaved = value;
+  if (value) window.addEventListener('beforeunload', warnBeforeLeaving);
+  else window.removeEventListener('beforeunload', warnBeforeLeaving);
+}
+
+// Normalization trims whitespace and drops empty tasks. Let people clear a
+// field while typing and commit only valid names. Blurring restores a blank.
+function NameField({ value, onEdit, onBlur, allowEmpty = false, ...props }) {
+  const [draft, setDraft] = useState(null);
+  return <input {...props} value={draft ?? value}
+    onChange={event => {
+      const text = event.target.value;
+      setDraft(text);
+      if (allowEmpty || text.trim()) onEdit(text);
+    }}
+    onBlur={() => { setDraft(null); onBlur(); }}
+    onKeyDown={event => {
+      if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur();
+    }} />;
+}
+
 export function CanvasBoard({
   onSwitchTabs, onOpenNote, onOpenUrl, notify, initialBoardId,
 }) {
   const boot = useMemo(() => {
     const state = loadBoardState();
+    if (unsaved && unsaved.private === isPrivateSession()) {
+      return { ...unsaved, state: upsertBoard(state, unsaved.board) };
+    }
     if (state.boards.length) {
       const active = state.boards.find(board => board.id === initialBoardId) || state.boards.find(board => board.id === state.activeId) || state.boards[0];
-      return { state, board: active };
+      return { state, board: active, saved: active, status: 'saved' };
     }
     const board = applyTemplate('brainstorm', emptyBoard({ title: 'My first board' }));
-    const next = upsertBoard(state, board);
-    saveBoardState(next);
-    return { state: next, board };
+    const result = saveBoardEdit(board, null);
+    return { state: upsertBoard(state, board), board, saved: result.board || null, status: result.status };
   }, [initialBoardId]);
 
   const [boards, setBoards] = useState(() => boot.state.boards);
   const [board, setBoard] = useState(() => boot.board);
   const boardRef = useRef(boot.board);
+  const savedRef = useRef(boot.saved);
   const [selection, setSelection] = useState([]);
   const [selectedEdge, setSelectedEdge] = useState('');
   const [view, setViewState] = useState(() => loadView(boot.board.id));
@@ -156,7 +190,7 @@ export function CanvasBoard({
   const [menuPos, setMenuPos] = useState({ left: 8, top: 64 });
   const [inspectorOpen, setInspectorOpen] = useState(() => (globalThis.innerWidth || 800) > 760);
   const [finding, setFinding] = useState(false);
-  const [saveState, setSaveState] = useState('saved');
+  const [saveState, setSaveState] = useState(boot.status);
   const [status, setStatus] = useState('');
   const [historyInfo, setHistoryInfo] = useState(() => historyFor(boot.board.id));
   const [zoomNotice, setZoomNotice] = useState('');
@@ -225,23 +259,73 @@ export function CanvasBoard({
     }
   }
 
-  function persist(next, label, { history = true } = {}) {
-    if (history) recordHistory(boardRef.current, label);
-    const updated = { ...next, updatedAt: Date.now() };
-    boardRef.current = updated;
-    setBoard(updated);
-    const current = loadBoardState();
-    const state = upsertBoard(current, updated);
-    const ok = saveBoardState(state);
-    setBoards(state.boards);
-    setSaveState(ok ? 'saved' : 'error');
-    setHistoryInfo(historyFor(updated.id));
-    if (!ok) say('Changes are not saved. Check site storage.', 'error');
-    return updated;
+  function acceptSave(result) {
+    savedRef.current = result.board;
+    boardRef.current = result.board;
+    setBoard(result.board);
+    setBoards(result.state.boards.filter(item => typeof item?.id === 'string' && typeof item.title === 'string'));
+    setSaveState('saved');
+    keepDraft(null);
   }
 
-  function apply(next, label, options) {
-    return persist(next, label, options);
+  function apply(next, label, { group = false } = {}) {
+    // After a quota error the visible draft can differ from the last commit.
+    // Undo must return to the persisted version even after leaving Canvas.
+    const previous = savedRef.current;
+    const updated = { ...next, updatedAt: Date.now() };
+    const result = saveBoardEdit(updated, savedRef.current);
+    if (result.status !== 'saved') {
+      boardRef.current = updated;
+      setBoard(updated);
+      setSaveState(result.status);
+      keepDraft({ board: updated, saved: savedRef.current, status: result.status, private: isPrivateSession() });
+      return;
+    }
+    acceptSave(result);
+    // Record the start of a typing session only on its first actual change.
+    // Merely focusing a field must not erase redo history.
+    if (previous && (!group || !editStarted.current)) {
+      recordHistory(previous, label);
+      setHistoryInfo(historyFor(updated.id));
+    }
+    editStarted.current = group;
+    return result.board;
+  }
+
+  useEffect(() => {
+    function checkOtherWindow(event) {
+      if (event.key !== BOARD_STORE && event.key !== null) return;
+      const state = loadBoardState();
+      const current = state.boards.find(item => item.id === boardRef.current.id);
+      const changed = !sameBoard(current || null, savedRef.current);
+      setBoards(state.boards);
+      setSaveState(status => {
+        if (status === 'conflict' || status === 'error') return status;
+        return changed ? 'stale' : 'saved';
+      });
+    }
+    window.addEventListener('storage', checkOtherWindow);
+    return () => window.removeEventListener('storage', checkOtherWindow);
+  }, []);
+
+  function saveCopy() {
+    const current = boardRef.current;
+    const copy = { ...current, id: boardId(), title: current.title.slice(0, 72) + ' (copy)', createdAt: Date.now(), updatedAt: Date.now() };
+    const result = saveBoardEdit(copy, null);
+    if (!result.board) return say('Could not save a copy. Free storage or export this board first.', 'error');
+    clearTimeout(viewTimer.current);
+    acceptSave(result);
+    saveView(copy.id, viewRef.current);
+    setHistoryInfo(historyFor(copy.id));
+    editStarted.current = false;
+    say('Saved a separate copy. The original board is unchanged.');
+  }
+
+  function loadLatest() {
+    const current = loadBoardState().boards.find(item => item.id === boardRef.current.id);
+    if (!current) return say('The original is no longer available. Save a copy to keep this board.', 'error');
+    if (unsaved && !window.confirm('Discard unsaved edits in this tab and load the latest saved board?')) return;
+    if (switchBoard(current.id, { discard: true })) say('Loaded the latest saved board.');
   }
 
   function selectNode(id, additive = false) {
@@ -258,13 +342,6 @@ export function CanvasBoard({
     setSelection([]);
     setSelectedEdge('');
     editStarted.current = false;
-  }
-
-  function beginEdit(label = 'Edit card') {
-    if (editStarted.current) return;
-    editStarted.current = true;
-    recordHistory(boardRef.current, label);
-    setHistoryInfo(historyFor(boardRef.current.id));
   }
 
   // Stable card props: a zoom or pan changes only the world transform, so a
@@ -397,6 +474,7 @@ export function CanvasBoard({
     const viewport = viewportRef.current;
     if (!viewport) return;
     const wheel = event => {
+      if (event.target.closest('.cb-save-warning')) return;
       event.preventDefault();
       markGesture();
       const bounds = viewport.getBoundingClientRect();
@@ -521,7 +599,7 @@ export function CanvasBoard({
   function duplicate() {
     if (!selection.length) return;
     const result = duplicateSelection(boardRef.current, selection);
-    if (!result.ids.length) return;
+    if (!result.ids.length) return result.error && say(result.error, 'error');
     apply(result.board, 'Duplicate cards');
     setSelection(result.ids);
     say('Copied ' + result.ids.length + (result.ids.length === 1 ? ' card' : ' cards'));
@@ -530,7 +608,7 @@ export function CanvasBoard({
   function groupSelection() {
     if (selection.filter(id => boardRef.current.nodes.find(node => node.id === id)?.kind !== 'frame').length < 1) return;
     const result = groupNodes(boardRef.current, selection);
-    if (!result.frame) return;
+    if (!result.frame) return result.error && say(result.error, 'error');
     apply(result.board, 'Group cards');
     setSelection([result.frame.id]);
     say('Grouped into a frame');
@@ -543,33 +621,27 @@ export function CanvasBoard({
     clearSelection();
   }
 
-  function undo() {
-    const result = undoBoard(boardRef.current);
+  function travel(redo) {
+    if (saveState !== 'saved') return say('Resolve the save warning first.', 'error');
+    const change = redo ? redoBoard : undoBoard;
+    const result = change(boardRef.current, undefined, next => {
+      const saved = saveBoardEdit(next, savedRef.current);
+      if (saved.board) acceptSave(saved);
+      else if (saved.status === 'conflict') setSaveState('stale');
+      else say('Could not save this change. Free some storage and retry.', 'error');
+      return Boolean(saved.board);
+    });
     if (!result) return;
-    boardRef.current = result.board;
-    setBoard(result.board);
     setSelection(current => current.filter(id => result.board.nodes.some(node => node.id === id)));
-    const state = upsertBoard(loadBoardState(), result.board);
-    setBoards(state.boards);
-    saveBoardState(state);
+    setSelectedEdge('');
     setHistoryInfo(historyFor(result.board.id));
     editStarted.current = false;
-    say('Undid ' + result.label.toLowerCase());
+    if (!result.recorded) return say('Board saved. There was no room to update undo history.', 'error');
+    say((redo ? 'Redid ' : 'Undid ') + result.label.toLowerCase());
   }
 
-  function redo() {
-    const result = redoBoard(boardRef.current);
-    if (!result) return;
-    boardRef.current = result.board;
-    setBoard(result.board);
-    setSelection(current => current.filter(id => result.board.nodes.some(node => node.id === id)));
-    const state = upsertBoard(loadBoardState(), result.board);
-    setBoards(state.boards);
-    saveBoardState(state);
-    setHistoryInfo(historyFor(result.board.id));
-    editStarted.current = false;
-    say('Redid ' + result.label.toLowerCase());
-  }
+  function undo() { travel(false); }
+  function redo() { travel(true); }
 
   function tidy() {
     const next = intelligentLayout(boardRef.current);
@@ -578,11 +650,16 @@ export function CanvasBoard({
     say('Tidied the board. Overlap and crossings are reduced.');
   }
 
-  function switchBoard(id) {
+  function switchBoard(id, { discard = false } = {}) {
+    if (unsaved && !discard) return say('Save a copy or resolve the unsaved edits before switching boards.', 'error');
     const state = loadBoardState();
     const next = state.boards.find(item => item.id === id);
     if (!next) return;
-    activateBoard(id);
+    if (state.activeId !== id && !activateBoard(id)) return say('Could not switch boards. Check site storage.', 'error');
+    if (discard) keepDraft(null);
+    editStarted.current = false;
+    savedRef.current = next;
+    setSaveState('saved');
     clearTimeout(viewTimer.current);
     saveView(boardRef.current.id, viewRef.current);
     boardRef.current = next;
@@ -597,18 +674,21 @@ export function CanvasBoard({
     requestAnimationFrame(() => {
       if (saved.zoom === 1 && saved.x === 0 && saved.y === 0) fitView(false, true);
     });
+    return true;
   }
 
   function createBoardFromTemplate(templateId) {
+    if (unsaved) return say('Resolve the unsaved edits before creating a board.', 'error');
     clearTimeout(viewTimer.current);
     saveView(boardRef.current.id, viewRef.current);
     const template = BOARD_TEMPLATES.find(item => item.id === templateId);
     const next = applyTemplate(templateId, emptyBoard({ title: template?.label || 'New board' }));
-    const state = upsertBoard(loadBoardState(), next);
-    saveBoardState(state);
-    setBoards(state.boards);
-    boardRef.current = next;
-    setBoard(next);
+    const result = saveBoardEdit(next, null);
+    if (!result.board) {
+      setMenu('');
+      return say('Could not save a new board. Check site storage. Your current board is unchanged.', 'error');
+    }
+    acceptSave(result);
     setFinding(false);
     clearSelection();
     setHistoryInfo(historyFor(next.id));
@@ -620,21 +700,19 @@ export function CanvasBoard({
 
   function renameBoard(title) {
     const next = { ...boardRef.current, title };
-    apply(next, 'Rename board', { history: false });
+    apply(next, 'Rename board', { group: true });
   }
 
-  function updateSelectedNode(patch, { record = false } = {}) {
+  function updateSelectedNode(patch) {
     if (!selectedId) return;
-    if (record) beginEdit();
-    apply(updateNode(boardRef.current, selectedId, patch), 'Edit card', { history: false });
+    apply(updateNode(boardRef.current, selectedId, patch), 'Edit card', { group: true });
   }
 
   function toggleTask(nodeId, taskId) {
     const node = boardRef.current.nodes.find(item => item.id === nodeId);
     if (!node) return;
     const tasks = node.tasks.map(task => task.id === taskId ? { ...task, done: !task.done } : task);
-    beginEdit('Change task');
-    apply(updateNode(boardRef.current, nodeId, { tasks }), 'Change task', { history: false });
+    apply(updateNode(boardRef.current, nodeId, { tasks }), 'Change task');
   }
 
   function addTask(nodeId) {
@@ -650,10 +728,9 @@ export function CanvasBoard({
     editStarted.current = false;
   }
 
-  function updateEdgeLabel(value, record = false) {
+  function updateEdgeLabel(value) {
     if (!selectedEdge) return;
-    if (record) beginEdit('Edit connection');
-    apply(updateEdge(boardRef.current, selectedEdge, { label: value }), 'Edit connection', { history: false });
+    apply(updateEdge(boardRef.current, selectedEdge, { label: value }), 'Edit connection', { group: true });
   }
 
   // ------------------------------------------------------------------ pointer
@@ -958,18 +1035,11 @@ export function CanvasBoard({
 
   function download(name, content, type) {
     try {
-      const blob = new Blob([content], { type });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url; link.download = name;
-      document.body.appendChild(link); link.click(); link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1200);
-      say('Downloaded ' + name);
+      downloadText(name, content, type);
+      say('Download requested for ' + name);
       setMenu('');
-      return true;
     } catch {
       say('Could not export the board in this browser.', 'error');
-      return false;
     }
   }
 
@@ -1000,13 +1070,7 @@ export function CanvasBoard({
         canvas.toBlob(png => {
           URL.revokeObjectURL(url);
           if (!png) { say('PNG export failed. Use SVG instead.', 'error'); return; }
-          const pngUrl = URL.createObjectURL(png);
-          const link = document.createElement('a');
-          link.href = pngUrl; link.download = boardFileName(boardRef.current, 'png');
-          document.body.appendChild(link); link.click(); link.remove();
-          setTimeout(() => URL.revokeObjectURL(pngUrl), 1200);
-          say('Downloaded ' + link.download);
-          setMenu('');
+          download(boardFileName(boardRef.current, 'png'), png, 'image/png');
         }, 'image/png');
       } catch {
         URL.revokeObjectURL(url);
@@ -1067,8 +1131,8 @@ export function CanvasBoard({
 
   const small = size.width > 0 && size.width < 540;
   const historyButtons = <div className="cb-history-buttons" role="group" aria-label="Canvas history">
-    <button type="button" className="cb-icon" onClick={undo} disabled={!historyInfo.canUndo} aria-label="Undo canvas change" title="Undo (Ctrl+Z)"><Icon name="undo" /></button>
-    <button type="button" className="cb-icon" onClick={redo} disabled={!historyInfo.canRedo} aria-label="Redo canvas change" title="Redo (Ctrl+Shift+Z)"><Icon name="redo" /></button>
+    <button type="button" className="cb-icon" onClick={undo} disabled={saveState !== 'saved' || !historyInfo.canUndo} aria-label="Undo canvas change" title="Undo (Ctrl+Z)"><Icon name="undo" /></button>
+    <button type="button" className="cb-icon" onClick={redo} disabled={saveState !== 'saved' || !historyInfo.canRedo} aria-label="Redo canvas change" title="Redo (Ctrl+Shift+Z)"><Icon name="redo" /></button>
   </div>;
   const zoomPercent = round(view.zoom * 100);
   const toolButtons = [
@@ -1102,12 +1166,11 @@ export function CanvasBoard({
           </select>
         </label>
         <div className="cb-board-name">
-          <input className="cb-title-input" value={board.title} aria-label="Board title" maxLength={80}
-            onFocus={() => beginEdit('Rename board')}
-            onChange={event => renameBoard(event.target.value)}
+          <NameField key={board.id} className="cb-title-input" value={board.title} aria-label="Board title" maxLength={80}
+            onEdit={renameBoard}
             onBlur={finishInspectorEdit} />
           <span className={`cb-save is-${saveState}`} role="status">
-            {saveState === 'saved' ? 'Saved on this device' : 'Not saved'}
+            {saveState === 'saved' ? 'Saved on this device' : saveState === 'stale' ? 'Newer version' : 'Not saved'}
           </span>
         </div>
         <button type="button" className="cb-icon cb-find" ref={findRef} onClick={openFinder}
@@ -1163,6 +1226,18 @@ export function CanvasBoard({
       onPointerDown={onViewportPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp} onLostPointerCapture={event => { if (gesture.current?.pointerId === event.pointerId) gesture.current = null; }}
       aria-label="Infinite canvas. Drag the background to pan. Scroll to zoom.">
+      {saveState !== 'saved' && <div className="cb-save-warning" role="alert" onPointerDown={event => event.stopPropagation()}>
+        <span>{saveState === 'stale' ? 'This board changed in another window.'
+          : saveState === 'conflict' ? 'Another window changed this board. Your edits are only in this tab.'
+            : isPrivateSession() ? 'Private session. This board is temporary.' : 'Changes stay in this tab until Orbit can save them.'}</span>
+        {saveState === 'error' ? <>
+          {!isPrivateSession() && <button type="button" onClick={() => apply(boardRef.current, 'Retry save')}>Retry save</button>}
+          <button type="button" onClick={exportMarkdown}>Export Markdown</button>
+        </> : <>
+          <button type="button" onClick={saveCopy}>Save a copy</button>
+          <button type="button" onClick={loadLatest}>Load latest</button>
+        </>}
+      </div>}
       <div className="cb-world" ref={worldRef} style={{ '--cb-zoom': view.zoom, transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
         {frameList.map(frame => <section key={frame.id}
           className={`cb-frame cb-color-${frame.color}${selection.includes(frame.id) ? ' is-selected' : ''}`}
@@ -1248,27 +1323,22 @@ export function CanvasBoard({
       </header>
       {outline ? <BoardOutline key={board.id} nodes={board.nodes} onChoose={chooseFromOutline} onDismiss={dismissOutline}
         searchRef={searchRef} autoFocus={finding} /> : selectedEdgeNode ? <div className="cb-fields">
-        <label>Label<input value={selectedEdgeNode.label} maxLength={80}
-          onFocus={() => beginEdit('Edit connection')}
-          onChange={event => updateEdgeLabel(event.target.value)}
+        <label>Label<NameField key={selectedEdge} value={selectedEdgeNode.label} maxLength={80} allowEmpty
+          onEdit={updateEdgeLabel}
           onBlur={finishInspectorEdit} placeholder="e.g. Yes" /></label>
         <label className="cb-check"><input type="checkbox" checked={selectedEdgeNode.arrow} onChange={event => {
-          beginEdit('Edit connection');
-          apply(updateEdge(boardRef.current, selectedEdge, { arrow: event.target.checked }), 'Edit connection', { history: false });
+          apply(updateEdge(boardRef.current, selectedEdge, { arrow: event.target.checked }), 'Edit connection');
         }} />Arrow head</label>
         <button type="button" className="cb-danger" onClick={() => { apply(removeEdges(boardRef.current, [selectedEdge]), 'Delete connection'); setSelectedEdge(''); }}><Icon name="trash" size={14} />Delete connection</button>
       </div> : selectedNode ? <div className="cb-fields">
-        <label>Title<input value={selectedNode.title} maxLength={120}
-          onFocus={() => beginEdit()}
-          onChange={event => updateSelectedNode({ title: event.target.value })}
+        <label>Title<NameField key={selectedNode.id} value={selectedNode.title} maxLength={120}
+          onEdit={title => updateSelectedNode({ title })}
           onBlur={finishInspectorEdit} /></label>
         {selectedNode.kind !== 'frame' && <label>Text<textarea value={selectedNode.text} rows={5} maxLength={4000}
-          onFocus={() => beginEdit()}
           onChange={event => updateSelectedNode({ text: event.target.value })}
           onBlur={finishInspectorEdit} /></label>}
         {(selectedNode.kind === 'website' || selectedNode.kind === 'image') && <label>{selectedNode.kind === 'website' ? 'Web address' : 'Image address'}
           <input value={urlDraft?.id === selectedNode.id ? urlDraft.value : (selectedNode.kind === 'website' ? selectedNode.url : selectedNode.imageUrl)} inputMode="url" placeholder="https://"
-            onFocus={() => beginEdit()}
             onChange={event => {
               setUrlDraft({ id: selectedNode.id, value: event.target.value });
               updateSelectedNode(selectedNode.kind === 'website' ? { url: event.target.value } : { imageUrl: event.target.value });
@@ -1277,18 +1347,17 @@ export function CanvasBoard({
           {urlDraft?.id === selectedNode.id && urlDraft.value && !(selectedNode.kind === 'website' ? selectedNode.url : selectedNode.imageUrl) && <p className="cb-muted">Use a full http or https address.</p>}
         {selectedNode.kind === 'website' && selectedNode.url && <button type="button" className="cb-secondary" onClick={() => onOpenUrl?.(selectedNode.url)}><Icon name="website" size={14} />Open website</button>}
         {selectedNode.noteId && <button type="button" className="cb-secondary" onClick={() => onOpenNote?.(selectedNode.noteId)}><Icon name="note" size={14} />Open note</button>}
-        <label>Color<select value={selectedNode.color} onChange={event => { beginEdit(); apply(updateNode(boardRef.current, selectedNode.id, { color: event.target.value }), 'Change color', { history: false }); }}>
+        <label>Color<select value={selectedNode.color} onChange={event => { apply(updateNode(boardRef.current, selectedNode.id, { color: event.target.value }), 'Change color'); }}>
           {NODE_COLORS.map(color => <option key={color} value={color}>{color}</option>)}
         </select></label>
         {selectedNode.kind === 'task' && <div className="cb-task-editor">
           <span className="cb-field-title">Tasks</span>
           {selectedNode.tasks.map(task => <div key={task.id} className="cb-task-row">
             <input type="checkbox" checked={task.done} aria-label={task.title} onChange={() => toggleTask(selectedNode.id, task.id)} />
-            <input value={task.title} aria-label="Task text" maxLength={180}
-              onFocus={() => beginEdit('Edit task')}
-              onChange={event => {
-                const tasks = selectedNode.tasks.map(item => item.id === task.id ? { ...item, title: event.target.value } : item);
-                apply(updateNode(boardRef.current, selectedNode.id, { tasks }), 'Edit task', { history: false });
+            <NameField value={task.title} aria-label="Task text" maxLength={180}
+              onEdit={title => {
+                const tasks = selectedNode.tasks.map(item => item.id === task.id ? { ...item, title } : item);
+                apply(updateNode(boardRef.current, selectedNode.id, { tasks }), 'Edit task', { group: true });
               }}
               onBlur={finishInspectorEdit} />
             <button type="button" className="cb-icon" aria-label="Delete task" onClick={() => {

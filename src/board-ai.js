@@ -45,7 +45,10 @@ function planSteps(turn) {
 
 function savedBoard(board, extra) {
   const saved = saveNewBoard(board);
-  if (!saved) return null;
+  if (!saved) return {
+    kind: 'unavailable', label: 'Canvas', agent: 'tabs', private: true, sources: [],
+    heading: 'Board not saved', text: 'Orbit could not save the new board. Check site storage and private session settings, then try again.',
+  };
   const nodes = board.nodes.length;
   const edges = board.edges.length;
   return {

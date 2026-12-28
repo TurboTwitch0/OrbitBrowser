@@ -5,7 +5,7 @@ import {
   boardFileName, boardFromNotes, boardFromSources, boardFromTabs, boardToMarkdown, boardToSvg,
   connectNodes, createNode, createTask, declutter, duplicateSelection, edgeCrossings, emptyBoard,
   fitBoardView, flowLayout, groupNodes, historyFor, intelligentLayout, loadBoardState, mindMapLayout, moveNodes,
-  nodeBounds, normalizeBoard, overlapScore, recordHistory, redoBoard, removeNodes, saveBoardState,
+  nodeBounds, normalizeBoard, overlapScore, recordHistory, redoBoard, removeNodes, saveBoardEdit, saveBoardState, saveNewBoard,
   undoBoard, updateNode, upsertBoard,
 } from '../src/board-system.js';
 import { boardAiAnswer, boardAiRequest } from '../src/board-ai.js';
@@ -285,4 +285,64 @@ test('Canvas AI parses visual requests and builds a real editable board from not
     if (previous === undefined) delete globalThis.localStorage;
     else globalThis.localStorage = previous;
   }
+});
+
+test('adding a 61st board preserves every earlier board, including the first', () => {
+  const storage = memoryStorage();
+  const boards = Array.from({ length: 61 }, (_, i) => emptyBoard({ title: 'Board ' + i }));
+  for (const board of boards) assert.ok(saveNewBoard(board, storage));
+  const roundTrip = loadBoardState(storage);
+  assert.deepEqual(roundTrip.boards.map(board => board.id), boards.map(board => board.id));
+  assert.equal(roundTrip.activeId, boards.at(-1).id);
+  assert.equal(saveNewBoard(boards[0], storage), null);
+});
+
+test('an edit to one board preserves other windows and rejects a stale or deleted original', () => {
+  const storage = memoryStorage();
+  const { board, a } = chain();
+  const other = emptyBoard({ title: 'Parallel' });
+  saveNewBoard(board, storage);
+  saveNewBoard(other, storage);
+  const original = loadBoardState(storage).boards[0];
+  assert.equal(saveBoardEdit({ ...other, title: 'Second window' }, other, storage).status, 'saved');
+  const first = updateNode(original, a.id, { title: 'First window' });
+  assert.equal(saveBoardEdit(first, original, storage).status, 'saved');
+  const before = storage.dump();
+  assert.equal(saveBoardEdit({ ...original, title: 'Late' }, original, storage).status, 'conflict');
+  assert.deepEqual(storage.dump(), before);
+  assert.equal(loadBoardState(storage).boards[1].title, 'Second window');
+  storage.removeItem(BOARD_STORE);
+  assert.equal(saveBoardEdit(first, first, storage).status, 'conflict');
+  assert.equal(storage.getItem(BOARD_STORE), null);
+});
+
+test('a corrupt store, refused write or oversized board cannot replace a workspace', () => {
+  const { board, a } = chain();
+  for (const raw of ['{', '{}', '{"version":12,"boards":[]}']) {
+    const blocked = memoryStorage({ [BOARD_STORE]: raw });
+    assert.equal(saveNewBoard(board, blocked), null);
+    assert.equal(blocked.getItem(BOARD_STORE), raw);
+  }
+  const storage = memoryStorage();
+  const huge = { ...board, nodes: Array.from({ length: 600 }, () => createNode()) };
+  assert.ok(duplicateSelection(huge, [huge.nodes[0].id]).error);
+  assert.ok(groupNodes(huge, [huge.nodes[0].id]).error);
+  assert.equal(saveNewBoard({ ...huge, nodes: [...huge.nodes, a] }, storage), null);
+  storage.setItem = () => false;
+  assert.equal(saveBoardEdit(board, null, storage).status, 'error');
+  assert.equal(storage.getItem(BOARD_STORE), null);
+});
+
+test('undo and redo transfer the current snapshot and leave history alone after a blocked save', () => {
+  const storage = memoryStorage();
+  const { board, a } = chain();
+  const edited = updateNode(board, a.id, { title: 'New name' });
+  recordHistory(board, 'Rename', storage);
+  const before = storage.dump();
+  assert.equal(undoBoard(edited, storage, () => false), null);
+  assert.deepEqual(storage.dump(), before);
+  const first = undoBoard(edited, storage).board;
+  const second = redoBoard(first, storage).board;
+  assert.equal(second.nodes[0].title, 'New name');
+  assert.equal(undoBoard(second, storage).board.nodes[0].title, 'A');
 });

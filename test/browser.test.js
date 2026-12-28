@@ -4811,3 +4811,92 @@ test('Canvas on a small phone keeps fitted titles, short actions and a single ac
   await page.locator('.cb-task-editor').waitFor();
   assert.equal(await page.locator('.cb-card').count(), 7);
 });
+
+test('Canvas editing retains task names, spaces and redo history through a focus change', async t => {
+  const { page, button } = await launch(t);
+  await button('Canvas').click();
+  await button('Add task card').click();
+  const task = page.getByRole('textbox', { name: 'Task text' });
+  const title = page.locator('.cb-fields').getByRole('textbox', { name: 'Title', exact: true });
+  await task.fill('');
+  assert.equal(await task.count(), 1);
+  await task.pressSequentially('Pick up lunch');
+  await task.blur();
+  assert.equal(await task.inputValue(), 'Pick up lunch');
+  await title.fill('');
+  await title.pressSequentially('Friday meeting');
+  await title.blur();
+  assert.equal(await title.inputValue(), 'Friday meeting');
+  await button('Undo canvas change').click();
+  assert.equal(await title.inputValue(), 'Task list');
+  await title.focus();
+  await title.blur();
+  assert.ok(await button('Redo canvas change').isEnabled());
+  await button('Redo canvas change').click();
+  assert.equal(await title.inputValue(), 'Friday meeting');
+  await button('Undo canvas change').click();
+  assert.equal(await title.inputValue(), 'Task list');
+  await task.fill('');
+  await task.blur();
+  assert.equal(await task.inputValue(), 'Pick up lunch');
+  await page.reload();
+  await page.locator('.cb-card[data-kind=task]').getByText('Pick up lunch').waitFor();
+});
+
+test('Canvas conflicting windows keep both versions and offer the latest saved board', async t => {
+  const { page, button } = await launch(t);
+  await button('Canvas').click();
+  await page.locator('.cb-card').first().click();
+  const other = await page.context().newPage();
+  other.setDefaultTimeout(6000);
+  await other.goto(origin);
+  if (await other.locator('#canvas-toggle').getAttribute('aria-pressed') !== 'true') await other.locator('#canvas-toggle').click();
+  await other.locator('.cb-card').first().click();
+  const editor = p => p.locator('.cb-fields').getByRole('textbox', { name: 'Title', exact: true });
+  const boards = () => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.boards.v1')).boards);
+  await editor(other).fill('Updated elsewhere');
+  await page.locator('.cb-save.is-stale').waitFor();
+  await editor(page).fill('My alternative');
+  await page.locator('.cb-save.is-conflict').waitFor();
+  assert.deepEqual((await boards()).map(board => board.nodes[0].title), ['Updated elsewhere']);
+  await button('Save a copy').click();
+  assert.deepEqual((await boards()).map(board => board.nodes[0].title), ['Updated elsewhere', 'My alternative']);
+  assert.equal(await page.locator('.cb-save-warning').count(), 0);
+  await page.getByRole('combobox', { name: 'Choose a board' }).selectOption({ label: 'Brainstorm' });
+  await editor(other).fill('Next update');
+  await button('Load latest').click();
+  assert.equal(await page.locator('.cb-card h3').first().innerText(), 'Next update');
+  assert.equal((await boards()).length, 2);
+  await other.close();
+});
+
+test('Canvas a refused save stays available across internal navigation and can be retried', async t => {
+  const { page, button } = await launch(t);
+  await button('Canvas').click();
+  await page.locator('.cb-card').first().click();
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'orbit.boards.v1') throw new DOMException('Full', 'QuotaExceededError');
+      return original.call(this, key, value);
+    };
+    window.restoreBoardWrites = () => { Storage.prototype.setItem = original; };
+  });
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.boards.v1')).boards[0].nodes[0].text);
+  const originalText = await saved();
+  await page.locator('.cb-fields textarea').fill('Protect this draft');
+  await button('Retry save').waitFor();
+  assert.notEqual(await saved(), 'Protect this draft');
+  await button('Canvas').click();
+  await page.locator('#hero-search-input').waitFor();
+  await button('Canvas').click();
+  await page.locator('.cb-card').first().getByText('Protect this draft').waitFor();
+  await page.evaluate(() => window.restoreBoardWrites());
+  await button('Retry save').click();
+  await page.locator('.cb-save.is-saved').waitFor();
+  assert.equal(await saved(), 'Protect this draft');
+  await button('Undo canvas change').click();
+  assert.equal(await saved(), originalText);
+  await button('Redo canvas change').click();
+  assert.equal(await saved(), 'Protect this draft');
+});
