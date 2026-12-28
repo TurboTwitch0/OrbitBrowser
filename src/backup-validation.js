@@ -1,4 +1,5 @@
 import { parseWebAddress, publicAddress } from './state.js';
+import { searchDetails } from './search-request.js';
 import { BOARD_STORE, validBoardRecord, validBoardStore } from './board-records.js';
 
 // A checksum detects accidental changes. The contents still come from an
@@ -50,6 +51,7 @@ function validList(key, list) {
 }
 
 function validVisit(entry) {
+  if (entry?.search === true) return Boolean(searchDetails(entry));
   return Boolean(publicAddress(typeof entry === 'string' ? entry : entry?.url));
 }
 

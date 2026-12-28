@@ -17,6 +17,7 @@ import { clearStudyProgress } from './study-progress.js';
 import { mountOrbitApp } from './workspace-shell.js';
 import { bindSearchField, searchBox } from './search-field.js';
 import { rememberSearch } from './intent.js';
+import { searchDestination as engineDestination, searchVisit } from './search-request.js';
 import { openSavedAnswer } from './saved-answer.js';
 import { isAnswer, loadAnswerNotes, noteEditor, notesForBackup, planTasks, saveAnswerNotes } from './notes.js';
 import { todayOverview } from './today.js';
@@ -833,6 +834,10 @@ function renderWorkspace(tab, space = currentSpace()) {
           workflow: 'summarize', previous: { result },
         }),
         openSources: sources => orbitWorkspace.openMany(sources),
+        openSearch: question => {
+          const entry = searchVisit(question, settings.engine);
+          return entry && orbitWorkspace.open(entry);
+        },
         saveAnswer: (question, text, sources, destination) => saveAnswer({ question, text, sources, destination }),
         openTab: selectTab,
         openSpace: selectSpace,
@@ -992,8 +997,7 @@ function hideToast() {
 }
 
 function searchDestination(query) {
-  const base = settings.engine === 'google' ? 'https://www.google.com/search?q=' : 'https://duckduckgo.com/?q=';
-  return base + encodeURIComponent(query);
+  return engineDestination(query, settings.engine);
 }
 
 // The dialog stays in the page between visits. Refill it from saved settings and
@@ -1146,7 +1150,7 @@ function chooseIntent(choice, query) {
       if (/^\/orbitbrowser\/?$/.test(address.pathname)) return selectTab('home', 'turboagents');
       if (address.pathname === '/') return selectTab('home', 'today');
     }
-    if (orbitWorkspace.open(choice.url)) return;
+    if (orbitWorkspace.open({ url: choice.url, direct: true })) return;
     showToast('This address could not open in Orbit.', 'error');
     return false;
   }
@@ -1169,6 +1173,17 @@ function chooseIntent(choice, query) {
     showToast('Keep questions under 1,201 characters.', 'error');
     return false;
   }
+  if (choice.type === 'search' || (choice.workflow === 'auto' && ['recent', 'saved', 'correction'].includes(choice.type))) {
+    const visit = searchVisit(question, settings.engine);
+    if (visit) {
+      if (!orbitWorkspace.open(visit)) return false;
+      return;
+    }
+    if (choice.type === 'search') {
+      showToast('Use a shorter public search without private details.', 'error');
+      return false;
+    }
+  }
   if (choice.workflow === 'web') {
     const url = searchDestination(question);
     if (!publicAddress(url)) {
@@ -1181,7 +1196,7 @@ function chooseIntent(choice, query) {
     rememberSearch(question, 'web');
     return;
   }
-  orbitWorkspace.ask({ question, workflow: choice.workflow });
+  orbitWorkspace.ask({ question, workflow: choice.workflow, webFallback: choice.webFallback === true });
 }
 
 function saveAnswer({ question, text, sources = [], spaceId = current().spaceId, destination = 'notes', result }) {
@@ -1529,7 +1544,7 @@ app.addEventListener('click', async event => {
     return;
   }
   const link = event.target.closest('a[href]');
-  if (link && event.button === 0 && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+  if (link && !link.matches('.turbo-web-link') && event.button === 0 && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
     const card = link.closest('.turbo-search-card');
     if (orbitWorkspace.open({ url: link.href, title: link.textContent.trim(), excerpt: card?.querySelector('p')?.textContent })) {
       event.preventDefault();

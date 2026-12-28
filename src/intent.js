@@ -4,6 +4,7 @@ import { hasCredentials, isPrivateSearch, modelRequest, privacyNotice } from './
 import { objectFromStorage } from './state.js';
 import { fold, matchScore } from './match.js';
 import { workspaceRequest } from './workspace-request.js';
+import { publicSearchText } from './search-request.js';
 import { matchNormalizedText, matchTerms, textMatch } from './passages.js';
 import { fixSpelling, relatedSearches, workspaceCorrection } from './query-fix.js';
 import { loadReadings } from './readings.js';
@@ -220,7 +221,7 @@ function highlightMatches(filter) {
   }).sort(ranked).slice(0, 2);
 }
 
-function readingMatches(filter) {
+export function readingMatches(filter) {
   if (!filter || filter.length < 3 || filter.length > 120) return [];
   return loadReadings().flatMap(reading => {
     const titleScore = matchScore(reading.title, filter);
@@ -330,7 +331,7 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
   const recent = history.map(item => ({
     type: 'recent', workflow: item.workflow, icon: 'clock', title: item.query, match: matchScore(item.query, term),
     subtitle: agentById(item.workflow) ? '@' + agentById(item.workflow).name :
-      item.workflow === 'ask' ? 'Turbo AI' : item.workflow === 'web' ? provider : 'Sources',
+      item.workflow === 'ask' ? 'Turbo AI' : item.workflow === 'web' ? provider : 'Web search',
   })).filter(item => item.match).sort(ranked);
   if (!query) {
     add('Recent searches', recent);
@@ -365,18 +366,27 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
       const display = /^[A-Z]/.test(query) ? corrected[0].toUpperCase() + corrected.slice(1) : corrected;
       const askCorrected = aiQuery.test(corrected) || workspaceRequest(corrected);
       const items = [{ type: 'correction', icon: askCorrected ? 'sparkles' : 'search', title: display,
-        subtitle: askCorrected ? 'Ask Turbo AI' : 'Search with sources', workflow: askCorrected ? 'ask' : 'auto',
+        subtitle: askCorrected ? 'Ask Turbo AI' : 'Search the web', workflow: askCorrected ? 'ask' : 'auto',
         description: 'Corrected from “' + query + '”' },
         ...matchingTabs(spaces, fold(corrected)).slice(0, 4)];
       add('Did you mean', items);
     }
   }
 
-  const question = aiQuery.test(query) || workspaceRequest(query);
-  const ask = { type: 'ask', title: query, icon: 'sparkles', subtitle: 'Ask Turbo AI', workflow: 'ask' };
-  const search = { type: 'ask', title: query, icon: 'search', subtitle: 'Search with sources', workflow: 'auto' };
-  const choices = question ? [ask, search] : [search, ask];
-  choices.push({ type: 'ask', title: query, icon: 'globe', subtitle: 'Open ' + provider + ' in a new tab', workflow: 'web' });
+  const web = !internal && Boolean(publicSearchText(query));
+  const webRequest = web && /^(?:how to |where (?:to|can i (?:buy|find|watch|download)) |search |look up |find )|\b(?:near me|nearby|directions to|opening hours|weather|forecast)\b/i.test(query);
+  const workflow = chooseWorkflow(query);
+  const question = !web || !webRequest && (aiQuery.test(query) || workflow !== 'auto');
+  const ask = { type: 'ask', title: query, icon: 'sparkles', subtitle: 'Ask Turbo AI',
+    workflow: !web && workflow === 'auto' ? 'tabs' : question && workflow !== 'auto' && !aiQuery.test(query) ? workflow : 'ask', webFallback: web && question };
+  const research = { type: 'ask', title: query, icon: 'study', subtitle: 'Search with sources', workflow: 'research' };
+  const search = { type: 'search', title: query, icon: 'search', subtitle: 'Search the web in Orbit', workflow: 'auto' };
+  const choices = web ? [ask, research] : [ask];
+  if (web) {
+    if (question) choices.push(search);
+    else choices.unshift(search);
+    choices.push({ type: 'ask', title: query, icon: 'globe', subtitle: 'Open ' + provider + ' in a new tab', workflow: 'web' });
+  }
   const related = relatedSearches(query, history).filter(item => !recent.some(row => row.title === item.query)).map(item => ({
     type: 'recent', workflow: item.workflow, icon: 'search', title: item.query, match: 40, quote: undefined,
     subtitle: 'Related search' + (agentById(item.workflow) ? ' · @' + agentById(item.workflow).name : ''),
@@ -397,7 +407,7 @@ export function suggestions(value, spaces, history, selectedAgent, engine = 'duc
     { title: 'Autocomplete', rows: completions, score: completions.length ? 44 : 0 },
     { title: filterQuery(query) ? 'Save filter' : 'Save search', rows: query.length >= 2 && query.length <= 120 ? [{ type: 'save-search', icon: 'bookmark', title: 'Save ' + (filterQuery(query) ? 'filter ' : '') + '“' + query + '”', subtitle: 'Saved searches', description: 'Keep this ' + (filterQuery(query) ? 'filter' : 'search') + ' on this device', query, workflow: question ? 'ask' : 'auto' }] : [], score: query.length >= 2 && query.length <= 120 ? 42 : 0 },
   ];
-  if (!internal) sections.push({ title: 'Search & AI', rows: choices, score: question ? 94 : 50 });
+  if (!internal) sections.push({ title: 'Search & AI', rows: choices, score: question || webRequest ? 94 : 50 });
   for (const section of sections.filter(item => item.score).sort((a, b) => b.score - a.score)) {
     add(section.title, section.rows);
   }

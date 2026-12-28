@@ -85,6 +85,17 @@ test('pages that need JavaScript are labelled, and titles fall back to metadata 
   assert.equal(extractReaderText('<main><h1>Only a heading</h1></main>').title, 'Only a heading');
 });
 
+test('a scripted home page does not substitute its legal links for content', () => {
+  const shell = '<title>Example</title><script src="/app.js"></script>' +
+    '<div>TermsPrivacyMoreAboutPressCopyrightContact usCreatorsAdvertiseDevelopers</div>';
+  const preview = extractReaderText('<meta name="description" content="A video service.">' + shell);
+  assert.deepEqual(preview.paragraphs, ['A video service.']);
+  assert.equal(preview.descriptionOnly, true);
+  assert.equal(extractReaderText(shell).requiresJavaScript, true);
+  const article = 'Privacy terms govern advertising. Here is a summary of copyright rules.';
+  assert.deepEqual(extractReaderText('<script></script><p>' + article + '</p>').paragraphs, [article]);
+});
+
 test('a table-of-contents class must be a whole token, not part of a feature name', () => {
   const page = extractReaderText('<html class="client-nojs vector-feature-toc-pinned"><head><title>River</title></head>' +
     '<body><main><p>A river carries sediment to the sea.</p></main></body></html>');

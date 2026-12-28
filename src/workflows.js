@@ -227,6 +227,18 @@ async function summarize(question, { source, context, previous, browse, signal, 
     else if (invalid) return failure('Use a public HTTPS address or paste the passage you want to summarize.', 'Summarize');
     else content = text;
   }
+  // A search tab's URL is a link to the user's external engine. Only
+  // summarize what Orbit displayed, without sending the query there.
+  if (item?.search === true) {
+    const entries = (Array.isArray(item.results) ? item.results : []).filter(entry =>
+      publicAddress(entry?.url) && typeof entry.title === 'string' && entry.title.trim()).slice(0, 5);
+    if (!entries.length) return { ...failure('Open a result or retry the search before summarizing.', 'Summarize'), private: true };
+    const points = entries.map(entry => keySentences(entry.excerpt || '')[0] || entry.title);
+    return digest('Summarize', 'Top results for ' + item.title, points, entries, {
+      private: true, citations: entries.map(entry => entry.url),
+      caveat: 'Based on search titles and excerpts. Open a source to check the full page.',
+    });
+  }
   if (item) {
     title = item.title;
     content = item.paragraphs?.join(' ') || item.excerpt || '';

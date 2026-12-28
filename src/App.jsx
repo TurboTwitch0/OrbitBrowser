@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, us
 import { createRoot } from 'react-dom/client';
 import { createPortal, flushSync } from 'react-dom';
 import { RemoteView } from './RemoteView.jsx';
+import { resultSources } from './WebResults.jsx';
 import { DOCK_STORAGE, MAX_TABS, RESUME_STORAGE, activateSource, addSourceTabs, closeSourceTab, currentSource, duplicateSourceTab, navigateSource, reopenClosedSourceTab, restoreDock, sourceEntry, togglePinSourceTab } from './browser-tabs.js';
 import { read, save } from './state.js';
 import { getReaderPage } from './online.js';
@@ -87,7 +88,11 @@ export function App({ workspace, bridge, split, legacy }) {
   const [resuming, setResuming] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [stacked, setStacked] = useState(() => matchMedia('(max-width: 740px)').matches);
-  const [singlePane, setSinglePane] = useState(() => matchMedia(singlePaneQuery).matches);
+  const [compactPane, setSinglePane] = useState(() => matchMedia(singlePaneQuery).matches);
+  const activeTab = dock.tabs.find(tab => tab.id === dock.activeId);
+  // Keep search and the pages reached from it at full height on a phone.
+  const singlePane = compactPane || Boolean(stacked && activeTab?.entries.some((entry, index) =>
+    index <= activeTab.index && (entry.search || entry.direct)));
   const outer = useRef(split);
   const dashboardFailed = useRef(false);
   useLayoutEffect(() => {
@@ -188,7 +193,12 @@ export function App({ workspace, bridge, split, legacy }) {
   function snapshot() {
     const context = workspace.snapshot();
     const webTabs = sources();
-    return { ...context, webTabs, page: webTabs.find(tab => tab.active) };
+    const page = webTabs.find(tab => tab.active);
+    if (page?.search) {
+      const tab = dockRef.current.tabs.find(tab => tab.id === page.id);
+      return { ...context, webTabs, page: { ...page, results: resultSources(currentSource(tab)) } };
+    }
+    return { ...context, webTabs, page };
   }
 
   function openMany(values, spaceId = workspace.activeSpace().id) {
@@ -203,6 +213,19 @@ export function App({ workspace, bridge, split, legacy }) {
     if (!sourceEntry(value)) return false;
     const active = dockRef.current.tabs.find(tab => tab.id === dockRef.current.activeId);
     const previous = currentSource(active);
+    if (value.search && previous?.search && value.url === previous.url && dockRef.current.visible) {
+      // Remounting retries an empty or failed search. A successful visit
+      // retains its results and position without a duplicate request.
+      setReaderRequest(count => count + 1);
+      return true;
+    }
+    // Consecutive searches belong to the same history. Keep pinned tabs and
+    // open sites intact, and switch to existing results if already open.
+    if (value.search && previous?.search && dockRef.current.visible && !active.pinned &&
+        active.spaceId === workspace.activeSpace().id && !dockRef.current.tabs.some(tab =>
+          tab.spaceId === active.spaceId && currentSource(tab).url === value.url)) {
+      return navigate(value);
+    }
     if (!openMany([value])) return false;
     const { activeId, tabs } = dockRef.current;
     const entry = currentSource(tabs.find(tab => tab.id === activeId));
@@ -261,7 +284,7 @@ export function App({ workspace, bridge, split, legacy }) {
   async function preparePage({ tabId, spaceId, url }, signal) {
     const current = () => sources().find(tab => tab.id === tabId && tab.spaceId === spaceId && tab.url === url);
     const source = current();
-    if (!source || source.paragraphs?.length) return;
+    if (!source || source.search || source.paragraphs?.length) return;
     const page = await getReaderPage(url, signal, { citation: true });
     signal.throwIfAborted();
     if (!current()) return;
@@ -277,6 +300,7 @@ export function App({ workspace, bridge, split, legacy }) {
 
   function navigate(value) {
     if (!sourceEntry(value)) return false;
+    setPassage(null);
     setDock(current => navigateSource(current, value));
     return true;
   }

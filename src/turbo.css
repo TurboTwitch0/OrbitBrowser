@@ -552,7 +552,7 @@
   font-size: 11px;
 }
 .turbo-search-credit a { color: inherit; }
-.turbo-search-fallback { display: flex; justify-content: center; }
+.turbo-search-fallback { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; }
 
 .turbo-bottom {
   width: min(100%, 780px);

@@ -176,11 +176,20 @@ export function extractReaderText(html) {
       break;
     }
   }
-  if (!unique.size && description) unique.add(description);
+  // Some interactive sites return only legal/navigation links to a text
+  // reader. Those are not the requested content, even when joined into one
+  // long paragraph. Prefer the site's own description when it has one.
+  if (unique.size && unique.size <= 4 && /<script\b/i.test(html)) {
+    const sample = [...unique].join(' ');
+    if (sample.length <= 450 && /privacy/i.test(sample) && /terms|copyright/i.test(sample)
+        && /advertising|advertise|business solutions|©/i.test(sample) && !/[.!?]\s+\p{Lu}/u.test(sample)) unique.clear();
+  }
+  const descriptionOnly = !unique.size && Boolean(description);
+  if (descriptionOnly) unique.add(description);
   const requiresJavaScript = !unique.size && (appShell.test(html) || /<script\b/i.test(html));
   return {
     title: clean(title || ogTitle || heading).slice(0, 180), paragraphs: [...unique], truncated,
-    requiresJavaScript,
+    requiresJavaScript, ...(descriptionOnly && { descriptionOnly: true }),
   };
 }
 

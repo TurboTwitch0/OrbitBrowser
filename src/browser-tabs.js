@@ -1,4 +1,5 @@
 import { publicAddress } from './state.js';
+import { searchDetails } from './search-request.js';
 
 export const DOCK_STORAGE = 'orbit.source-browser.v1';
 export const RESUME_STORAGE = 'orbit.resume.v1';
@@ -11,6 +12,10 @@ export function sourceEntry(value) {
   const data = typeof value === 'string' ? { url: value } : value;
   const url = publicAddress(data?.url);
   if (!url || url.origin === globalThis.location?.origin) return null;
+  if (data.search === true) {
+    const search = searchDetails(data);
+    return search && { url: url.href, title: search.query.slice(0, 180), search: true, excerpt: '' };
+  }
   const mode = data.view?.mode;
   const top = data.view?.scrollTop;
   const view = (mode === 'reader' || mode === 'web' || (mode === 'excerpt' && data.excerpt))
@@ -19,6 +24,7 @@ export function sourceEntry(value) {
     url: url.href,
     title: typeof data.title === 'string' && data.title.trim() ? data.title.trim().slice(0, 180) : url.hostname,
     excerpt: typeof data.excerpt === 'string' ? data.excerpt.trim().slice(0, 1600) : '',
+    ...(data.direct === true ? { direct: true } : {}),
     ...(view ? { view } : {}),
   };
 }
@@ -109,7 +115,7 @@ export function addSourceTabs(dock, sources, spaceId) {
       }
       tab = { id: id(), spaceId, entries: [entry], index: 0, pinned: false };
       tabs.push(tab);
-    } else if (entry.view) {
+    } else if (entry.view || entry.search && !currentSource(tab).search) {
       // An offline reading must open in Reader, even when its tab was in Web view.
       const index = tabs.indexOf(tab);
       const entries = [...tab.entries];
@@ -127,7 +133,7 @@ export function navigateSource(dock, value) {
   const entry = sourceEntry(value);
   if (!entry) return dock;
   const tabs = dock.tabs.map(tab => {
-    if (tab.id !== dock.activeId || currentSource(tab).url === entry.url) return tab;
+    if (tab.id !== dock.activeId || currentSource(tab).url === entry.url && currentSource(tab).search === entry.search) return tab;
     const entries = [...tab.entries.slice(0, tab.index + 1), entry].slice(-MAX_HISTORY);
     return { ...tab, usedAt: Date.now(), entries, index: entries.length - 1 };
   });

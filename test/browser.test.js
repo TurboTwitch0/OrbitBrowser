@@ -353,12 +353,287 @@ test('typed and clicked mentions route private workspace lookups and follow-ups 
   assert.equal(await page.evaluate(() => localStorage.getItem('orbit.recent-searches.v1')), null);
 });
 
+function indexed(query, url = 'https://results.example.org/guide') {
+  return { provider: 'mwmbl', results: [{ title: query + ' guide', url, snippet: 'An indexed excerpt about ' + query + '.' }] };
+}
+
+test('web results open inside Orbit from both fields, keep focus and scroll on Back and work in the source bar', async t => {
+  const { page, enter, calls, button } = await launch(t);
+  const searched = [];
+  await page.route('**/api/orbit-search', route => {
+    const body = route.request().postDataJSON();
+    searched.push(body);
+    const results = Array.from({ length: 12 }, (_, index) => ({
+      title: body.query + ' result ' + index, snippet: 'An excerpt about ' + body.query, url: 'https://example.org/page/' + index,
+    }));
+    return route.fulfill({ json: { provider: 'mwmbl', results } });
+  });
+  const query = 'C++ tutorials & examples';
+  await page.locator('#hero-search-input').fill(query);
+  assert.deepEqual(searched, []);
+  await page.locator('#hero-search-input').press('Enter');
+  const row = page.locator('[data-result]').nth(8);
+  await row.focus();
+  await page.waitForFunction(() => document.querySelector('[data-search-results]').scrollTop > 0);
+  const top = await page.locator('[data-search-results]').evaluate(el => el.scrollTop);
+  assert.equal(await page.locator('.web-engines a').first().getAttribute('href'), 'https://duckduckgo.com/?q=C%2B%2B%20tutorials%20%26%20examples');
+  await row.press('Enter');
+  await page.locator('.orbit-remote-reader').waitFor();
+  assert.deepEqual(calls, [{ url: 'https://example.org/page/8' }]);
+  assert.equal(await page.locator('.orbit-source-tab').count(), 1);
+  assert.equal(await page.locator('iframe, .orbit-recovery').count(), 0);
+  await button('Back in browser').click();
+  await page.waitForFunction(() => document.activeElement?.textContent.endsWith('result 8'));
+  assert.equal(await page.locator('[data-search-results]').evaluate(el => el.scrollTop), top);
+  assert.equal(await page.locator('.orbit-remote-address input').inputValue(), query);
+  await enter('.orbit-remote-address input', 'pizza near me');
+  await page.getByText('pizza near me result 0', { exact: true }).waitFor();
+  assert.match(await page.locator('.web-direct').getAttribute('href'), /maps\/search\/.*pizza%20near%20me/);
+  assert.equal(await button('Forward in browser').isDisabled(), true);
+  await button('Close browser').click();
+  await enter('#command-input', 'Minecraft videos');
+  await page.getByText('Minecraft videos result 0', { exact: true }).waitFor();
+  assert.equal(await page.locator('.web-direct').getAttribute('href'), 'https://www.youtube.com/results?search_query=Minecraft%20videos');
+  assert.deepEqual(searched, [{ query }, { query: 'pizza near me' }, { query: 'Minecraft videos' }]);
+  assert.equal(await page.locator('.orbit-agent-turn').count(), 0);
+  const stored = await page.evaluate(() => localStorage.getItem('orbit.source-browser.v1'));
+  assert.doesNotMatch(stored, /Minecraft videos result 0/);
+  await page.reload();
+  await page.getByText('Minecraft videos result 0', { exact: true }).waitFor();
+  assert.equal(searched.length, 4);
+});
+
+test('a failed public question in the browser falls back to web results without making up an AI turn', async t => {
+  const { page, enter } = await launch(t);
+  const queries = [];
+  await page.route('**/api/orbit-sources', route => route.fulfill({ status: 429, json: { error: 'provider details' } }));
+  await page.route('**/api/orbit-search', route => {
+    const { query } = route.request().postDataJSON();
+    queries.push(query);
+    return route.fulfill({ json: indexed(query) });
+  });
+  await enter('#command-input', 'What is an axolotl?');
+  await page.locator('[data-result]').waitFor();
+  assert.deepEqual(queries, ['What is an axolotl?']);
+  assert.equal(await page.locator('.orbit-agent-turn[data-turn]').count(), 0);
+  assert.equal(await page.locator('.orbit-recovery').count(), 0);
+  assert.equal(await page.locator('.orbit-remote-address input').inputValue(), 'What is an axolotl?');
+});
+
+test('web search keeps a phone query through errors, shows real external destinations and can retry', async t => {
+  const { page, button, enter, calls } = await launch(t, '/', {
+    viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true,
+    init: () => localStorage.setItem('orbit.settings', JSON.stringify({ engine: 'google' })),
+  });
+  const query = 'dogs & cats #1';
+  const outcomes = [
+    { status: 429, json: { error: 'internal details' } }, { status: 504, json: {} },
+    { contentType: 'text/html', body: '<script>invalid</script>' }, { json: { results: [] } },
+    { json: indexed(query) },
+  ];
+  await page.route('**/api/orbit-search', route => route.fulfill(outcomes.shift()));
+  await enter('#hero-search-input', query);
+  const list = page.locator('[data-search-results]');
+  const retry = button('Retry web search');
+  for (const phrase of [/busy/i, /too long/i, /unreadable/i, /No matching pages/i]) {
+    await list.getByRole('status').filter({ hasText: phrase }).waitFor();
+    assert.doesNotMatch(await list.innerText(), /unavailable|internal details/i);
+    assert.ok(await list.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    assert.equal(await page.locator('.orbit-remote-address input').inputValue(), query);
+    const engine = list.getByRole('link', { name: 'Search on Google' });
+    assert.equal(await engine.getAttribute('href'), 'https://www.google.com/search?q=dogs%20%26%20cats%20%231');
+    assert.equal(await engine.getAttribute('target'), '_blank');
+    assert.equal(await page.evaluate(() => localStorage.getItem('orbit.recent-searches.v1')), null);
+    await retry.click();
+  }
+  await page.locator('[data-result]').waitFor();
+  assert.deepEqual(calls, []);
+  assert.ok(await list.evaluate(el => el.clientHeight > innerHeight * .6));
+  await button('Back to workspace').click();
+  await button('Resume browser').click();
+  await page.locator('[data-result]').waitFor();
+  assert.equal(outcomes.length, 0);
+});
+
+test('index markup stays text, unsafe results drop out and a blocked destination keeps its excerpt', async t => {
+  const { page, enter } = await launch(t);
+  const payload = indexed('snow');
+  payload.results[0].snippet = '<img src=x onerror="throw Error()"> A snowy day.';
+  for (const url of ['javascript:alert(1)', 'https://127.0.0.1/', 'https://user@example.org/', 'http://example.com', origin]) {
+    payload.results.push({ title: 'unsafe result', url });
+  }
+  await page.route('**/api/orbit-search', route => route.fulfill({ json: payload }));
+  await page.route('**/api/orbit-reader', route => route.fulfill({ status: 502, json: { reason: 'signin', error: 'Sign-in is required.' } }));
+  await enter('#command-input', 'snow guide');
+  await page.locator('[data-result]').click();
+  const reader = page.locator('.orbit-remote-reader');
+  await reader.waitFor();
+  assert.match(await reader.innerText(), /Source excerpt/);
+  assert.match(await reader.innerText(), /A snowy day/);
+  assert.equal(await page.locator('.orbit-remote img, iframe, .orbit-recovery').count(), 0);
+  assert.equal(await reader.getByRole('link', { name: /Open results.example.org/ }).getAttribute('href'), payload.results[0].url);
+});
+
+test('a search stopped before completion cannot replace a subsequent query or persist a false success', async t => {
+  const { page, enter, button } = await launch(t);
+  const pending = Promise.withResolvers(), started = Promise.withResolvers();
+  await page.route('**/api/orbit-search', async route => {
+    const { query } = route.request().postDataJSON();
+    if (query === 'slow latte recipes') { started.resolve(); await pending.promise; }
+    return route.fulfill({ json: indexed(query) }).catch(() => {});
+  });
+  await enter('#command-input', 'slow latte recipes');
+  await started.promise;
+  await button('Stop search').click();
+  await page.getByText('Search stopped.').waitFor();
+  await enter('.orbit-remote-address input', 'tea recipes');
+  await page.locator('[data-result]').waitFor();
+  pending.resolve();
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator('[data-result]').innerText(), 'tea recipes guide');
+  assert.doesNotMatch(await page.evaluate(() => localStorage.getItem('orbit.recent-searches.v1')), /latte/);
+});
+
+test('web queries respect online search preferences, keep local filters local and open saved matches', async t => {
+  const requests = [];
+  const { page, enter, calls } = await launch(t, '/', { requests, init: () => {
+    localStorage.setItem('orbit.privacy.v1', JSON.stringify({ features: { ai: false } }));
+    localStorage.setItem('orbit.saved-readings.v1', JSON.stringify([{
+      title: 'Walking routes', url: 'https://example.org/walks', paragraphs: ['Look for brightly colored desert flowers.'],
+    }]));
+  } });
+  await enter('#command-input', 'desert flowers');
+  await page.getByText(/Online search is off/).first().waitFor();
+  for (const text of ['is:note diary', 'my notes about exams', 'file:///secret', 'token=sample', 'localhost:8080']) {
+    await enter('.orbit-remote-address input', text);
+    await page.locator('.orbit-remote-address-error').waitFor();
+  }
+  await page.locator('.web-saved a').first().click();
+  await page.locator('.orbit-remote-excerpt').filter({ hasText: /desert flowers/ }).waitFor();
+  assert.deepEqual(requests.filter(value => value.includes('/api/')), []);
+  assert.deepEqual(calls, []);
+  assert.doesNotMatch(await page.evaluate(() => localStorage.getItem('orbit.source-browser.v1')), /exams|token=sample|diary/);
+});
+
+test('saved searches and repeated submissions preserve punctuation, history and pinned result tabs', async t => {
+  const { page, enter, button } = await launch(t);
+  const queries = [];
+  await page.route('**/api/orbit-search', route => {
+    const { query } = route.request().postDataJSON();
+    queries.push(query);
+    return route.fulfill({ json: indexed(query) });
+  });
+  const first = "women's shoes";
+  const second = 'tennis shoes';
+  const third = '山の写真';
+  for (const text of [first, second]) {
+    await enter('#command-input', text);
+    await page.getByText(text + ' guide', { exact: true }).waitFor();
+  }
+  assert.equal(await page.locator('.orbit-source-tab').count(), 1);
+  await button('Back in browser').click();
+  await page.getByText(first + ' guide', { exact: true }).waitFor();
+  assert.equal(await page.locator('.orbit-remote-address input').inputValue(), first);
+  await button('Forward in browser').click();
+  await button('Pin tab ' + second).click();
+  await enter('#hero-search-input', third);
+  await page.getByText(third + ' guide', { exact: true }).waitFor();
+  assert.equal(await page.locator('.orbit-source-tab').count(), 2);
+  await button('Unpin tab ' + second).waitFor();
+  assert.deepEqual(queries, [first, second, third]);
+  await page.reload();
+  await page.getByText(third + ' guide', { exact: true }).waitFor();
+  await page.locator('.orbit-source-tab').getByTitle(second, { exact: true }).click();
+  await button('Back in browser').click();
+  await page.getByText(first + ' guide', { exact: true }).waitFor();
+});
+
+test('a typed web query can be summarized on device with links back to the results', async t => {
+  const { page, enter, button, calls } = await launch(t, '/', { viewport: { width: 390, height: 844 }, hasTouch: true });
+  const queries = [];
+  await page.route('**/api/orbit-search', route => {
+    queries.push(route.request().postDataJSON());
+    return route.fulfill({ json: { provider: 'wiby', results: [
+      { title: 'Cycling', url: 'https://example.org/bikes', snippet: 'The riverside cycle trail has a smooth paved surface.' },
+      { title: 'East trail map', url: 'https://example.org/map' },
+    ] } });
+  });
+  await enter('#command-input', 'cycling routes');
+  await button('Summarize results').click();
+  const digest = page.locator('.or-kind-digest');
+  await digest.waitFor();
+  assert.match(await digest.innerText(), /riverside cycle trail/);
+  assert.match(await digest.innerText(), /East trail map/);
+  assert.match(await digest.innerText(), /search titles and excerpts/);
+  assert.deepEqual(queries, [{ query: 'cycling routes' }]);
+  assert.deepEqual(calls, []);
+  await button('Resume browser').click();
+  await page.locator('[data-result]').first().waitFor();
+  assert.equal(queries.length, 1);
+});
+
+test('site search opens an actual new tab for a blocked home page and protects private input', async t => {
+  const { page, enter, button } = await launch(t, '/', {
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+  });
+  await page.route('**/api/orbit-reader', route => {
+    const { url } = route.request().postDataJSON();
+    return route.fulfill({ json: { url, title: 'YouTube', paragraphs: [], blockedBy: 'x-frame-options' } });
+  });
+  await page.context().route('https://www.youtube.com/**', route => route.fulfill({ body: 'YouTube search' }));
+  await enter('#command-input', 'youtube.com');
+  await button('Back to workspace').waitFor();
+  const panel = page.getByRole('search', { name: 'Search YouTube' });
+  const input = panel.getByRole('searchbox');
+  await input.fill('token=private');
+  await input.press('Enter');
+  await panel.getByRole('alert').waitFor();
+  assert.equal(page.context().pages().length, 1);
+  const term = 'music & films #1';
+  await input.fill(term);
+  const newTab = page.waitForEvent('popup');
+  await button('Search YouTube in a new tab').click();
+  const popup = await newTab;
+  await popup.waitForLoadState();
+  const address = new URL(popup.url());
+  assert.equal(address.origin + address.pathname, 'https://www.youtube.com/results');
+  assert.deepEqual([...address.searchParams], [['search_query', term]]);
+  assert.equal(await popup.evaluate(() => window.opener === null && document.referrer === ''), true);
+  assert.equal(await page.locator('iframe').count(), 0);
+  assert.doesNotMatch(await page.evaluate(() => JSON.stringify(localStorage)), /token=private|music & films/);
+  await popup.close();
+});
+
+test('wider search shortcut opens a separate tab and the in-app option loads results without losing the draft', async t => {
+  const { page, enter, button } = await launch(t, '/#turbo-search');
+  await page.route('**/api/orbit-sources', route => route.fulfill({
+    contentType: 'application/x-ndjson', body: '{"type":"done","count":0}\n',
+  }));
+  await page.context().route('https://duckduckgo.com/**', route => route.fulfill({ body: 'External results' }));
+  await page.route('**/api/orbit-search', route => route.fulfill({ json: indexed(route.request().postDataJSON().query) }));
+  const query = 'Unlisted species';
+  await enter('#turbo-input', query);
+  const link = page.getByRole('link', { name: 'Search the wider web' });
+  await link.waitFor();
+  const external = page.waitForEvent('popup');
+  await link.click();
+  const popup = await external;
+  await popup.waitForLoadState();
+  assert.equal(popup.url(), 'https://duckduckgo.com/?q=Unlisted%20species');
+  await popup.close();
+  assert.equal(await page.locator('.orbit-remote, iframe').count(), 0);
+  await button('Search the web in Orbit').click();
+  await page.getByText(query + ' guide', { exact: true }).waitFor();
+  assert.equal(await page.locator('#turbo-input').inputValue(), query);
+  assert.equal(await page.locator('.turbo-message').count(), 0);
+});
+
 test('recent searches persist, support individual deletion, and clear from both menus', async t => {
   const { page, enter, button } = await launch(t);
+  await page.route('**/api/orbit-search', route => route.fulfill({ json: indexed(route.request().postDataJSON().query) }));
   for (const query of ['Photosynthesis', 'Chlorophyll']) {
     await enter('#hero-search-input', query);
-    await page.locator('.orbit-agent-turn').last().locator('.or-answer-actions').waitFor();
-    await button('Workspaces').click();
+    await page.getByText(query + ' guide', { exact: true }).waitFor();
     await button('Close browser').click();
   }
   await page.reload();
@@ -396,19 +671,19 @@ test('recent search actions are reachable from the keyboard', async t => {
 test('blocked sites stay in the tab and support retry, Reader, external open, summary, copy and saved notes', async t => {
   const { page, calls, enter, button } = await launch(t, '/', { permissions: ['clipboard-read', 'clipboard-write'] });
   await enter('#hero-search-input', 'example.com');
-  await page.locator('.orbit-recovery').waitFor();
+  await page.locator('.orbit-remote-reader').waitFor();
   assert.equal(await page.locator('iframe').count(), 0);
   const external = page.getByRole('link', { name: 'Open Externally' });
   assert.equal(await external.getAttribute('href'), web.url);
   assert.equal(await external.getAttribute('target'), '_blank');
   assert.equal(await external.getAttribute('rel'), 'noopener noreferrer');
-  await button('Retry').click();
-  await button('Open in Reader View').waitFor();
+  await button('Refresh page').click();
+  await button('Refresh page').waitFor();
   assert.equal(calls.length, 2);
-  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-reader').waitFor();
   assert.match(await page.locator('.orbit-remote-reader').innerText(), /moving through space/);
-  await button('Web page').click();
-  await button('Summarize with Turbo AI').click();
+  assert.equal(await page.locator('iframe, .orbit-recovery').count(), 0);
+  await button('Summarize').click();
   await page.locator('.or-kind-digest').waitFor();
   assert.match(await page.locator('.or-kind-digest').innerText(), /the atmosphere/);
   assert.equal(calls.length, 2);
@@ -484,7 +759,7 @@ test('a slow site times out and a new page can load in the same pane', async t =
   await page.getByText(/security policy prevents/).waitFor();
   await enter('.orbit-remote-address input', 'file:///invalid');
   await page.locator('.orbit-remote-address-error').waitFor();
-  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-reader').waitFor();
   assert.match(await page.locator('.orbit-remote-reader').innerText(), /Example/);
 });
 
@@ -612,7 +887,7 @@ test('switching source tabs restores safe reader text and scroll position, and a
       paragraphs: ['<img src=x onerror="throw Error()"> is just text.', ...Array(60).fill(web.paragraphs[0])] } });
   });
   await enter('#command-input', web.url);
-  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-reader').waitFor();
   const article = page.locator('.orbit-remote-reader');
   await article.waitFor();
   assert.equal(await article.locator('img').count(), 0);
@@ -621,13 +896,13 @@ test('switching source tabs restores safe reader text and scroll position, and a
     element.scrollTop = 310;
   }));
   await enter('#command-input', 'another.example.com');
-  await page.locator('.orbit-recovery').waitFor();
+  await page.locator('.orbit-remote-reader').waitFor();
   await button('example.com').click();
   await article.waitFor();
   assert.equal(await article.evaluate(element => element.scrollTop), 310);
   assert.equal(opened.length, 2);
-  await button('Web page').click();
-  await page.locator('.orbit-recovery').waitFor();
+  await button('Refresh page').click();
+  await page.locator('.orbit-remote-reader').waitFor();
   assert.equal(opened.length, 3);
 });
 
@@ -1103,7 +1378,7 @@ test('typos jump to a note or bookmark, and each Orbit Today keeps its own recen
   await button('Orbit home').click();
   assert.match(await first.innerText(), /A curious collection/);
   await enter('#hero-search-input', 'example.com');
-  await page.locator('.orbit-recovery').waitFor();
+  await page.locator('.orbit-remote-reader').waitFor();
   await button('Close browser').click();
   assert.match(await first.innerText(), /Example/);
   await page.locator('[data-space="workshop"]').click();
@@ -1193,11 +1468,11 @@ test('Resume browser restores workspace, reader and split layout without overwri
   });
   await enter('#hero-search-input', 'Reaction rates');
   await enter('#command-input', 'one.example.org');
-  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-reader').waitFor();
   const article = page.locator('.orbit-remote-reader');
   await article.evaluate(el => { el.scrollTop = 270; });
   await enter('#command-input', 'two.example.org');
-  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-reader').waitFor();
   await button('Swap panes').click();
   await button('Expand browser').click();
   await page.locator('.page-notes').evaluate(el => { el.scrollTop = 160; });
@@ -1331,7 +1606,7 @@ test('a paused Canvas restores its filter, scope and active space through a relo
   const { page, enter, button } = await launch(t);
   await enter('#hero-search-input', 'Study');
   await enter('#command-input', 'example.com');
-  await page.locator('.orbit-recovery').waitFor();
+  await page.locator('.orbit-remote-reader').waitFor();
   await button('Canvas').click();
   await page.getByRole('button', { name: 'Tabs view' }).click();
   await page.locator('[data-canvas-filter="current"]').click();
@@ -1593,7 +1868,7 @@ test('a timed plan sent to Canvas remembers each block, updates remaining minute
 test('Reader Ask captures a whole paragraph, keeps a scoped draft private and rejects later navigation', async t => {
   const { page, enter, calls, button } = await launch(t);
   await enter('#hero-search-input', 'example.com');
-  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-reader').waitFor();
   const paragraph = page.locator('.orbit-remote-excerpt').last();
   await paragraph.evaluate(node => getSelection().selectAllChildren(node));
   await button('Ask about this page').click();
@@ -1609,7 +1884,7 @@ test('Reader Ask captures a whole paragraph, keeps a scoped draft private and re
   await first.locator('.or-tab-list button').click();
   await page.waitForFunction(() => CSS.highlights.get('orbit-reader-hit')?.values().next().value.toString().includes('atmosphere'));
   await enter('.orbit-remote-address input', 'https://example.org/');
-  await button('Open in Reader View').waitFor();
+  await button('Refresh page').waitFor();
   await enter('#orbit-dashboard-query', 'What is it about?');
   const last = page.locator('.orbit-agent-turn[data-turn]').nth(1);
   assert.match(await last.innerText(), /changed or closed/);
@@ -1623,7 +1898,7 @@ test('Reader Ask captures a whole paragraph, keeps a scoped draft private and re
 test('on a phone, a Reader quiz gets the full screen and can resume its page without fetching again', async t => {
   const { page, button, calls, enter } = await launch(t, '/', { viewport: { width: 320, height: 568 }, hasTouch: true });
   await enter('#hero-search-input', 'example.com');
-  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-reader').waitFor();
   await page.locator('.orbit-remote-excerpt').last().evaluate(node => getSelection().selectAllChildren(node));
   await button('Ask about this page').click();
   await button('Quiz me').click();
@@ -1666,7 +1941,7 @@ test('research can resolve an ordinal citation and start a quiz without looking 
 test('a selection can expand to the already loaded Reader text with browsing off, without sending the question', async t => {
   const { page, enter, button, calls } = await launch(t);
   await enter('#hero-search-input', 'example.com');
-  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-reader').waitFor();
   await page.locator('.orbit-remote-excerpt').first().evaluate(node => getSelection().selectAllChildren(node));
   await button('Ask about this page').click();
   await button('Off').click();
@@ -1938,7 +2213,6 @@ test('Reader pages save offline, and source tabs can duplicate and pin', async t
     return route.fallback();
   });
   await enter('#command-input', 'example.com');
-  await button('Open in Reader View').click();
   await page.locator('.orbit-remote-reader').waitFor();
   assert.match(await page.locator('.orbit-remote-reader').innerText(), /moving through space/);
   await button('Save offline').click();
@@ -2000,7 +2274,7 @@ test('accent color and ambient background settings persist and stay keyboard acc
 test('Reader highlights save selected text, locate it again, remove it and appear on Orbit Today', async t => {
   const { page, enter, button } = await launch(t);
   await enter('#command-input', 'example.com');
-  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-reader').waitFor();
   const paragraph = page.locator('.orbit-remote-excerpt').last();
   await paragraph.waitFor();
   await paragraph.evaluate(node => getSelection().selectAllChildren(node));
@@ -2171,7 +2445,6 @@ test('skip link reaches the workspace and high contrast setting persists with ke
 test('Reader find-in-page highlights every match and cycles through them', async t => {
   const { page, enter, button } = await launch(t);
   await enter('#command-input', 'example.com');
-  await button('Open in Reader View').click();
   await page.locator('.orbit-remote-reader').waitFor();
   const find = page.getByLabel('Find in Reader');
   await find.fill('the');
@@ -2194,7 +2467,7 @@ test('Reader find-in-page highlights every match and cycles through them', async
 test('Reader shows reading progress for the full document', async t => {
   const { page, enter, button } = await launch(t);
   await enter('#command-input', 'example.com');
-  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-reader').waitFor();
   await page.locator('.orbit-reader-progress').waitFor();
   assert.equal(await page.locator('.orbit-reader-progress').getAttribute('role'), 'progressbar');
   assert.equal(await page.locator('.orbit-reader-progress').getAttribute('aria-valuenow'), '100');
@@ -2210,7 +2483,7 @@ test('Alt+Shift+T reopens a closed source tab, re-fetches Reader text and the sh
   await page.keyboard.press('Escape');
   await page.locator('#command-input').fill('example.com');
   await page.locator('#command-input').press('Enter');
-  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-reader').waitFor();
   await page.locator('.orbit-source-tab').waitFor();
   await page.locator('.orbit-remote-reader').waitFor();
   assert.match(await page.locator('.orbit-remote-reader').innerText(), /moving through space/);
@@ -2824,7 +3097,6 @@ test('Settings refreshes storage sizes and drops cancelled edits', async t => {
 test('Reader Save offline reports when browser storage is full', async t => {
   const { page, enter, button } = await launch(t);
   await enter('#command-input', 'example.com');
-  await button('Open in Reader View').click();
   await page.locator('.orbit-remote-reader').waitFor();
   await page.evaluate(() => {
     const original = Storage.prototype.setItem;
@@ -3101,7 +3373,7 @@ test('a late saved-reading match opens the exact passage offline even over an ex
   await find();
   assert.equal(calls.length, 0);
   await button('Web page').click();
-  await button('Open in Reader View').waitFor();
+  await button('Refresh page').waitFor();
   assert.equal(calls.length, 1);
   await page.context().setOffline(true);
   await find();
@@ -3166,11 +3438,10 @@ test('compact Reader can hand a blocked page to the dashboard and return to the 
   await back.waitFor();
   const header = page.locator('.orbit-remote-header');
   assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth));
-  await button('Summarize with Turbo AI').click();
+  await button('Summarize').click();
   await page.locator('.or-kind-digest').waitFor();
   assert.match(await page.locator('.or-kind-digest').innerText(), /the atmosphere/);
   await button('Resume browser').click();
-  await button('Open in Reader View').click();
   await page.locator('.orbit-remote-reader').waitFor();
   const beforeResume = calls.length;
   await back.click();
@@ -3254,7 +3525,7 @@ test('failed deletion leaves saved chats and Reader highlights visible with an e
 
   await button('Workspaces').click();
   await enter('#command-input', 'example.com');
-  await button('Open in Reader View').click();
+  await page.locator('.orbit-remote-reader').waitFor();
   await page.locator('.orbit-remote-excerpt').first().evaluate(node => getSelection().selectAllChildren(node));
   await button('Highlight selected text').click();
   await page.locator('.orbit-reader-highlights summary').click();
@@ -4152,7 +4423,8 @@ async function openPrivacyCenter(page) {
 
 test('the Privacy Center downloads, validates, restores and undoes a real workspace backup', async t => {
   const { page, enter } = await launch(t);
-  await enter('#hero-search-input', 'Photosynthesis');
+  await page.locator('#hero-search-input').fill('Photosynthesis');
+  await page.getByRole('option', { name: /Search with sources/ }).click();
   await page.locator('.orbit-agent-turn .or-answer-actions').first().waitFor();
   await page.getByRole('button', { name: 'Workspaces', exact: true }).click();
   await page.getByRole('button', { name: 'Close browser', exact: true }).click();

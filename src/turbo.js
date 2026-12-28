@@ -4,7 +4,8 @@ import './turbo-screen.css';
 import { icon } from './icons.js';
 import { evidenceAnswer, evidenceRequest } from './citation-evidence.js';
 import { chatStorage, chatVersions, reconcileChats } from './chat-storage.js';
-import { canPersist } from './privacy.js';
+import { canPersist, featureEnabled } from './privacy.js';
+import { publicSearchText } from './search-request.js';
 import { TURBO_APPS as UNIVERSE_APPS, EXTERNAL_APPS, TURBO_AI_DESTINATIONS, TURBO_UNIVERSE_URL } from './turbo-catalog.js';
 import { localModel, modelPresentation, modelLabels } from './local-model.js';
 import { lengthOptions, creativityOptions, generationSummary } from './local-ai.js';
@@ -583,14 +584,17 @@ export function mountTurbo(root, {
   }
 
   function webLink(text) {
+    if (!publicSearchText(text) || !featureEnabled('ai')) return '';
     return `<a class="turbo-web-link" href="${escape(webSearch(text))}" ${attrs}>Search the wider web ${icon('diagonal', 14)}</a>`;
   }
 
   function renderSearchFallback() {
     const container = query('.turbo-search-fallback');
-    const show = agent() === SEARCH && searchFallback?.key === draftKey();
+    const links = searchFallback && webLink(searchFallback.text);
+    const show = links && agent() === SEARCH && searchFallback?.key === draftKey();
     container.hidden = !show;
-    container.innerHTML = show ? webLink(searchFallback.text) : '';
+    container.innerHTML = show
+      ? '<button type="button" class="turbo-web-link" data-web-search>Search the web in Orbit</button>' + links : '';
   }
 
   let alignedAt = 0;
@@ -1558,6 +1562,10 @@ export function mountTurbo(root, {
     const action = event.target.closest('button');
     if (!action) return;
     if (action.dataset.reply) return useReply(action);
+    if (action.hasAttribute('data-web-search') && searchFallback && featureEnabled('ai')) {
+      navigation.openSearch?.(searchFallback.text);
+      return;
+    }
     if (action.hasAttribute('data-edit-message')) {
       editPrompt(Number(action.dataset.editMessage));
       return;

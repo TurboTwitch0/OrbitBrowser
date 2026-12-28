@@ -25,6 +25,8 @@ import { bindSearchField } from './search-field.js';
 import { localModel, modelPresentation } from './local-model.js';
 import { LocalModelControl } from './LocalModelControl.jsx';
 import { read, save } from './state.js';
+import { searchVisit } from './search-request.js';
+import { setSessionBrowse } from './web-search.js';
 import { canPersist, featureEnabled } from './privacy.js';
 import { icon } from './icons.js';
 import { planCoordinator, updateCoordinatorStep } from './agent-plan.js';
@@ -98,10 +100,18 @@ function RequestProgress({ request }) {
   </div>;
 }
 
+function webAlternative(question, result) {
+  if (result.kind !== 'unavailable' || result.agent !== 'browser' || result.private || result.followup ||
+      !['no-results', 'timeout', 'network', 'invalid-response', 'response-too-large', 'interrupted',
+        'rate-limit', 'search-unavailable', 'query-too-long'].includes(result.error?.code)) return null;
+  return searchVisit(question, read('orbit.settings', {})?.engine);
+}
+
 // Completed answers are immutable. Typing a draft or streaming a new reply
 // should not rebuild every list, source card and quiz in the previous turns.
 // Event handlers read the last committed composer state, including retries.
 const FinishedTurn = React.memo(function FinishedTurn({ turn, browse, actions }) {
+  const alternative = browse === 'auto' && !turn.retryScope && !turn.retrySource && webAlternative(turn.question, turn.result);
   return <article data-turn={turn.id} data-outcome={replyState(turn.result)} className="orbit-agent-turn">
     <p className="orbit-agent-question">{turn.question}</p>
     {turn.result.private && <p className="orbit-agent-not-saved">Not saved on this device. It clears when you reload.</p>}
@@ -111,6 +121,7 @@ const FinishedTurn = React.memo(function FinishedTurn({ turn, browse, actions })
     </details>}
     <AnswerBoundary>
       <OrbitResults result={turn.result} question={turn.question}
+        onWebSearch={alternative ? () => actions.current.onOpenSource(alternative) : undefined}
         onOpenSource={(...args) => actions.current.onOpenSource(...args)}
         onSelectSource={(...args) => actions.current.onSelectSource(...args)}
         onTab={(...args) => actions.current.onTab(...args)}
@@ -411,7 +422,7 @@ export function AgentDashboard({
     anchor.current = null;
   }
 
-  async function submit({ question: value, workflow: requested = workflow, source, previous, fromComposer = false, scope, expandPage = false }) {
+  async function submit({ question: value, workflow: requested = workflow, source, previous, fromComposer = false, scope, expandPage = false, webFallback = false }) {
     const question = typeof value === 'string' ? value.trim() : '';
     if (!question) return focus();
     setAnnounce('');
@@ -566,6 +577,16 @@ export function AgentDashboard({
         : await runWorkflow(question, workflowOptions);
       if (signal.aborted) return;
       const status = replyState(result);
+      // Only a public question submitted from a browser search field can
+      // switch to web results automatically. Do not forward any chat context.
+      if (webFallback && !fromComposer && !source && !target && !coordinatorSteps && !pageScope &&
+          browse === 'auto' && location.hash === '#orbit-dashboard' && !document.hidden) {
+        const alternative = webAlternative(question, result);
+        if (alternative && onOpenSource(alternative)) {
+          onWorkspace();
+          return;
+        }
+      }
       if (status === 'unavailable' && result.kind !== 'unavailable') throw new Error('No answer was returned. Try again.');
       if (status === 'complete' && !result.private && browse === 'auto' && result.kind !== 'address' && !source && !target && canPersist(DASHBOARD_STORAGE)) rememberSearch(question, next);
       if (status === 'unavailable' && fromComposer) setDraft(text => text || question);
@@ -629,6 +650,7 @@ export function AgentDashboard({
     pending.current?.abort();
     if (next === 'off') meaning.cancel();
     setBrowse(next);
+    setSessionBrowse(next);
     setNotice('');
     setNeedsModel(false);
   }
