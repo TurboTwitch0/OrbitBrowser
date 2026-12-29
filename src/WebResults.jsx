@@ -4,6 +4,8 @@ import { fold } from './match.js';
 import { READINGS_KEY } from './readings.js';
 import { searchDestination } from './search-request.js';
 import { videoPlayer } from './video.js';
+import { findVideos, videoProblem, videoTopic } from './video-search.js';
+import { Icon } from './RemoteControls.jsx';
 import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
 import { browsingEnabled, dashboardKey, engineLinks, findWebPages, searchProblem, webShortcut } from './web-search.js';
 import './web-results.css';
@@ -11,7 +13,14 @@ import './web-results.css';
 // Keep the list and its position on Back, without storing provider responses
 // in the user's history or sharing a cache between browser profiles.
 const visits = new WeakMap();
+const videoVisits = new WeakMap();
 const external = { target: '_blank', rel: 'noopener noreferrer' };
+
+// Only a live, validated Commons result has provider-supplied media metadata.
+// Restored entries, bookmarks and pasted URLs go through the usual site check.
+export function selectedVideo(previous, url) {
+  return videoVisits.get(previous)?.find(item => item.url === url);
+}
 
 export function resultSources(entry) {
   return (visits.get(entry)?.items || []).slice(0, 5).map(({ url, title, snippet }) =>
@@ -44,6 +53,71 @@ export function useSearchAllowed(job) {
     };
   }, [job]);
   return allowed;
+}
+
+function videoDetails({ seconds, size }) {
+  const duration = seconds ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') + ' · ' : '';
+  return duration + (size > 1e9 ? (size / 1e9).toFixed(1) + ' GB' :
+    size < 1e6 ? Math.ceil(size / 1000) + ' KB' : (size / 1e6).toFixed(1) + ' MB');
+}
+
+// Commons is an explicit, second search. An empty or busy media index must
+// not replace normal web results, and opening a list never fetches a video.
+function VideoSearch({ entry, query, openPage }) {
+  const [items, setItems] = useState(() => videoVisits.get(entry) || []);
+  const [problem, setProblem] = useState('');
+  const [pending, setPending] = useState(false);
+  const job = useRef(null);
+  useEffect(() => () => job.current?.abort(), []);
+  async function search() {
+    const request = new AbortController();
+    job.current?.abort();
+    job.current = request;
+    setPending(true);
+    setProblem('');
+    try {
+      const matches = await findVideos(query, request.signal);
+      if (request.signal.aborted) return;
+      if (!matches.length) { setProblem('No supported videos matched on Wikimedia Commons. Try a shorter topic.'); return; }
+      videoVisits.set(entry, matches);
+      setItems(matches);
+    } catch (error) {
+      if (!request.signal.aborted) setProblem(videoProblem(error));
+    } finally {
+      if (!request.signal.aborted) setPending(false);
+    }
+  }
+  function close() {
+    job.current?.abort();
+    videoVisits.delete(entry);
+    setItems([]);
+    setPending(false);
+    setProblem('');
+  }
+  const count = items.length;
+  return <section className="web-videos" aria-label="Wikimedia Commons videos">
+    <div className="web-video-actions">
+      {count || pending ? <span>{pending ? 'Searching Wikimedia Commons…' : 'Wikimedia Commons'}</span> : null}
+      {!count && !pending && <button type="button" onClick={search}>
+        <Icon name={problem ? 'refresh' : 'play'} /> {problem ? 'Retry video search' : 'Find videos on Wikimedia Commons'}
+      </button>}
+      {(count > 0 || pending || problem) && <button type="button" onClick={close}>
+        <Icon name="close" /> {pending ? 'Stop video search' : 'Hide videos'}
+      </button>}
+    </div>
+    <div role="status" className={problem ? 'web-hint' : 'orbit-remote-sr-only'}>
+      {problem || (pending ? 'Searching for videos' : count ? count + (count === 1 ? ' video' : ' videos') + ' from Wikimedia Commons' : '')}
+    </div>
+    {count > 0 && <ol>
+      {items.map(item => <li key={item.url}>
+        <a data-video-result="" href={item.url} {...external} onClick={event => openPage(event, item)}>
+          <Icon name="play" size={19} />
+          <span><bdi>{item.title}</bdi><small>{videoDetails(item)}</small></span>
+        </a>
+        <NewTab href={item.credits} label={'Source and license for ' + item.title}>Source</NewTab>
+      </li>)}
+    </ol>}
+  </section>;
 }
 
 export function WebResults({ entry, query, engine, onNavigate, controller, onSummarize }) {
@@ -118,7 +192,7 @@ export function WebResults({ entry, query, engine, onNavigate, controller, onSum
     if (result && list.current) {
       list.current.scrollTop = result.top || 0;
       if (result.active) {
-        const links = list.current.querySelectorAll('[data-result]');
+        const links = list.current.querySelectorAll('[data-result], [data-video-result]');
         Array.from(links).find(link => link.href === result.active)?.focus({ preventScroll: true });
       }
     }
@@ -145,6 +219,8 @@ export function WebResults({ entry, query, engine, onNavigate, controller, onSum
     : loading ? (result ? 'Refreshing results…' : 'Searching the web…')
     : problem || (!result ? 'Ready to search the web.' : '');
   const status = result ? (notice ? notice + ' Showing ' + count + ' from earlier.' : count) : notice;
+  const videoIntent = /\b(?:youtube|videos?|clips?|footage|watch|documentary|movies?)\b/i.test(query);
+  const videoSearch = enabled && videoTopic(query) && <VideoSearch entry={entry} query={query} openPage={openPage} />;
   return <section data-search-results="" className="web-results" aria-label="Web results" ref={list}
     onScroll={event => { if (result) result.top = event.currentTarget.scrollTop; }}>
     <div className="web-inner">
@@ -157,6 +233,7 @@ export function WebResults({ entry, query, engine, onNavigate, controller, onSum
         <strong>{shortcut.label}</strong><small>{new URL(shortcut.url).hostname.replace(/^www\./, '')}</small>
       </NewTab>}
       {shortcut?.note && enabled && <p className="web-hint">{shortcut.note}</p>}
+      {videoIntent && videoSearch}
       <div className="web-status">
         <span role="status">{status}</span>
         {loading && <button type="button" onClick={stop}>Stop search</button>}
@@ -194,6 +271,7 @@ export function WebResults({ entry, query, engine, onNavigate, controller, onSum
         <p className="web-credit">{REFERENCE_ATTRIBUTION.notice}{' '}
           <NewTab href={REFERENCE_ATTRIBUTION.licenseUrl}>{REFERENCE_ATTRIBUTION.license}</NewTab>
         </p>}
+      {!videoIntent && videoSearch}
       {result && <div className="web-bottom">
         {enabled && <NewTab className="web-more" href={links[0].url}>More results on {links[0].label}</NewTab>}
         <button type="button" className="web-more" onClick={() => onSummarize({ ...entry, results: resultSources(entry) })}>

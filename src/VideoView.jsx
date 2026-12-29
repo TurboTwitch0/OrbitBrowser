@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CopyLink, Icon } from './RemoteControls.jsx';
 import { featureEnabled } from './privacy.js';
+import { commonsCredits } from './video-search.js';
 
 function FilePlayer({ url, title, onStatus }) {
   const ref = useRef(null);
@@ -38,6 +39,7 @@ export function VideoView({ source, entry, player, file, onRead }) {
   const [attempt, setAttempt] = useState(0);
   const active = !disabled && status !== 'idle' && status !== 'failed';
   const host = new URL(file?.url || source.href).hostname.replace(/^www\./, '');
+  const credits = file && commonsCredits(file.url);
   const title = entry.title && entry.title !== source.hostname ? entry.title :
     player ? player.name + ' video' : decodeName(new URL(file.url).pathname);
   const provider = player?.name || host;
@@ -65,7 +67,7 @@ export function VideoView({ source, entry, player, file, onRead }) {
     setStatus('loading');
   }
   const message = disabled || ({
-    idle: player ? 'Loading the player connects to ' + provider + ' and shares Orbit’s site origin.'
+    idle: player ? 'Loading the player connects to ' + provider + ' and shares Orbit’s domain.'
       : 'Play directly from ' + host + ' using your browser’s video controls.',
     loading: player ? 'Loading the player…' : 'Buffering video…',
     slow: 'This is taking longer than usual. Retry or open the original.',
@@ -95,6 +97,7 @@ export function VideoView({ source, entry, player, file, onRead }) {
         <p role="status">{message}</p>
         <div className="orbit-video-actions">
           <a href={source.href} target="_blank" rel="noopener noreferrer"><Icon name="diagonal" /> {destination}</a>
+          {credits && <a href={credits} target="_blank" rel="noopener noreferrer"><Icon name="diagonal" /> Source and license</a>}
           {active && <>
             <button type="button" onClick={load}><Icon name="refresh" /> Retry player</button>
             <button type="button" onClick={() => setStatus('idle')}><Icon name="close" /> Close player</button>

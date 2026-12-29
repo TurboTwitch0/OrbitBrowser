@@ -391,7 +391,7 @@ export function installRequestGuard() {
       const raw = typeof input === 'string' || input instanceof URL ? String(input) : input.url;
       const url = new URL(raw, page?.href);
       if (url.origin === page?.origin) path = url.pathname.replace(/\/+$/, '');
-      directSearch = url.hostname === 'en.wikipedia.org' && url.pathname === '/w/api.php';
+      directSearch = (url.hostname === 'en.wikipedia.org' || url.hostname === 'commons.wikimedia.org') && url.pathname === '/w/api.php';
     } catch { path = ''; }
     if (path === READER_PATH && !featureEnabled('reader')) throw privacyError('Reader page fetch is off in Privacy settings.');
     if ((AI_PATHS.has(path) || directSearch) && !featureEnabled('ai')) throw privacyError('Online search and hosted AI are off in Privacy settings.');

@@ -10,6 +10,8 @@ Started **2026-12-29 16:33:52 UTC**. Execution deadline **2026-12-30 16:33:52 UT
 
 - 16:46 UTC (12 minutes elapsed). Video viewer commit `15ad048`. Reader now exposes up to 20 checked HTTPS links, including on link-only pages. Keyboard navigation, Back, copying a destination and pasting a YouTube link into the site search are supported. The build, 602 unit tests and ten focused browser tests passed. Live samples from MDN, Wikipedia, GitHub and Hacker News returned links. A verification page on Khan Academy contained no links.
 
+- 16:50 UTC (16 minutes elapsed). Reader link navigation is in `cf6eaf2`. Optional Commons search returned real clips in Chromium. The initial video selections failed because this environment could not establish the Reader server’s direct connection. The updated path uses the public file metadata from the selected Commons result and loads the video only on Play. Eclipse, cat and Minecraft clips advanced by 0.66 s, 1.10 s and 0.74 s respectively before taking screenshots. Back restored each six-item list. All 605 unit tests, the production build and focused browser tests passed. The dependency audit reported zero vulnerabilities.
+
 ## 2026-12-28 · Web search and page display
 
 Started **2026-12-28 04:28:14 UTC**. Execution deadline **2026-12-29 04:28:12 UTC**.

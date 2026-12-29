@@ -51,6 +51,44 @@
   border-radius: 13px;
 }
 .web-direct small { color: #dfc8c3; font-size: 12px; }
+.web-videos { margin-block: 12px; }
+.web-video-actions, .web-videos li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--remote-muted);
+}
+.web-video-actions button, .web-videos a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  color: #ffc29d;
+  font-size: 13px;
+}
+.web-video-actions button {
+  padding: 8px 12px;
+  background: #ffad860a;
+  border: 1px solid #ffae8447;
+  border-radius: 10px;
+  text-align: left;
+}
+.web-video-actions button:hover { background: #ffad861a; }
+.web-videos ol {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  border: 1px solid var(--remote-border);
+  border-radius: 12px;
+}
+.web-videos li { padding: 8px 12px; }
+.web-videos li + li { border-top: 1px solid var(--remote-border); }
+.web-videos [data-video-result] { flex: 1 1 140px; color: #f2eefa; font-size: 14px; font-weight: 550; line-height: 1.4; }
+.web-videos small { display: block; margin-top: 3px; color: var(--remote-muted); font-size: 12px; font-weight: 400; }
+.web-videos .orbit-remote-icon { color: #ffa77e; }
 .web-hint { color: #cdc4da; font-size: 13px; line-height: 1.5; margin: 10px 0 0; }
 .web-inner .web-direct svg { grid-area: 1 / 2 / 3; width: 24px; height: 24px; }
 .web-status, .web-site, .web-saved a { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }

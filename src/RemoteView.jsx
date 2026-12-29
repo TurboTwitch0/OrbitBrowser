@@ -5,7 +5,7 @@ import { videoPlayer } from './video.js';
 import { addressIntent, publicAddress, read as readStorage } from './state.js';
 import { publicSearchText, searchDetails, searchVisit } from './search-request.js';
 import { browsingEnabled, homeSearchName, siteSearch } from './web-search.js';
-import { useSearchAllowed, WebResults } from './WebResults.jsx';
+import { selectedVideo, useSearchAllowed, WebResults } from './WebResults.jsx';
 import { currentSource } from './browser-tabs.js';
 import { getReaderPage } from './online.js';
 import { restorePosition } from './workspace-session.js';
@@ -177,9 +177,10 @@ function Reader({ source, title, paragraphs, excerpt, truncated, offset, onScrol
 function SiteSearch({ site, onFollow }) {
   const allowed = useSearchAllowed();
   const [error, setError] = useState('');
-  const [video, setVideo] = useState(false);
+  const [text, setText] = useState('');
   if (!allowed) return null;
   const label = 'Search ' + site.name;
+  const video = onFollow && site.name === 'YouTube' && videoPlayer(text)?.name === 'YouTube';
   function submit(event) {
     const input = event.currentTarget.elements.namedItem(site.field);
     const address = publicAddress(input.value);
@@ -192,6 +193,15 @@ function SiteSearch({ site, onFollow }) {
       event.preventDefault();
       setError('Enter a public search without private details.');
       input.focus();
+      return;
+    }
+    if (onFollow && event.nativeEvent.submitter?.value === 'orbit') {
+      event.preventDefault();
+      const visit = searchVisit(input.value, readStorage('orbit.settings', {})?.engine);
+      if (!visit || onFollow(visit) === false) {
+        setError('Enter a public search without private details.');
+        input.focus();
+      }
     }
   }
   return <form className="orbit-site-search" role="search" aria-label={label} action={site.action}
@@ -199,10 +209,12 @@ function SiteSearch({ site, onFollow }) {
     <input type="search" name={site.field} placeholder={label} aria-label={label} maxLength={500}
       enterKeyHint="search" autoComplete="off" required aria-invalid={Boolean(error)} onChange={event => {
         setError('');
-        setVideo(Boolean(onFollow && site.name === 'YouTube' && videoPlayer(event.target.value)?.name === 'YouTube'));
+        setText(event.target.value);
       }} />
     {video ? <button type="submit"><Icon name="play" /> Open in Orbit</button>
       : <button type="submit" aria-label={label + ' in a new tab'}><Icon name="search" /> Search <Icon name="diagonal" size={14} /></button>}
+    {onFollow && text.trim() && !video &&
+      <button type="submit" value="orbit" className="orbit-site-local"><Icon name="orbit" /> Search in Orbit</button>}
     {site.name === 'YouTube' && onFollow && <small>Paste a YouTube video link to open the player here.</small>}
     {error && <span role="alert">{error}</span>}
   </form>;
@@ -648,6 +660,7 @@ export function RemoteView({
   const entry = currentSource(tab);
   const source = publicAddress(entry?.url);
   const search = searchDetails(entry);
+  const clip = selectedVideo(tab?.entries[tab.index - 1], entry?.url);
   const searchView = useRef(null);
   const [reload, setReload] = useState(0);
   const key = tab?.id + ':' + tab?.index + ':' + source?.href + (entry?.deferred ? ':deferred' : search ? ':results' : '');
@@ -685,7 +698,9 @@ export function RemoteView({
       canBack={tab?.index > 0} canForward={tab?.index < tab?.entries.length - 1} />
     {source && <BrowserBoundary key={key + ':' + reload + ':' + readerRequest} entry={entry} onSummarize={onSummarize} onClose={onClose}>
       {(readerOnly, attempt) => search ? <WebResults key={attempt} entry={entry} {...search} onNavigate={onNavigate}
-        controller={searchView} onSummarize={onSummarize} /> : <RemoteDocument key={attempt} entry={entry} source={source} readerOnly={readerOnly}
+        controller={searchView} onSummarize={onSummarize} /> :
+        clip && !readerOnly ? <VideoView entry={entry} source={source} file={clip} /> :
+        <RemoteDocument key={attempt} entry={entry} source={source} readerOnly={readerOnly}
         passage={passage?.id === tab.id && passage.url === source.href ? passage : null} onLocated={onLocated} onAskPage={onAskPage}
         onSummarize={onSummarize} restore={() => attempt ? null : restorePage(tab.id, entry)}
         onFollow={value => onNavigate(value)}

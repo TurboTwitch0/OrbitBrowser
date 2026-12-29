@@ -746,6 +746,54 @@ test('a typed web query can be summarized on device with links back to the resul
   assert.equal(queries.length, 1);
 });
 
+test('video search is opt-in, preserves web results during provider errors and returns to the chosen clip', async t => {
+  const { page, enter, button, calls } = await launch(t, '/', { viewport: { width: 320, height: 568 } });
+  const requests = [];
+  const clip = 'https://upload.wikimedia.org/wikipedia/commons/d/d2/Eclipse.webm';
+  const info = { url: clip, size: 3700000, duration: 17.5, mime: 'video/webm' };
+  const rows = [{ title: 'File:Eclipse.webm', ns: 6, imageinfo: [info] },
+    { title: 'File:Other.webm', ns: 6, imageinfo: [{ ...info, url: 'https://untrusted.org/other.webm' }] }];
+  await page.route('**/api/orbit-search', route => route.fulfill({ json: indexed('Eclipse') }));
+  await page.route('https://commons.wikimedia.org/w/api.php*', route => {
+    requests.push(route.request().url());
+    return route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' },
+      json: requests.length === 1 ? { error: { code: 'cirrussearch-too-busy-error' } } : { query: { pages: rows } } });
+  });
+  await page.route('https://upload.wikimedia.org/**', route => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  await enter('#hero-search-input', 'solar eclipse videos');
+  await page.getByText('Eclipse guide', { exact: true }).waitFor();
+  assert.deepEqual(requests, []);
+  await button('Find videos on Wikimedia Commons').click();
+  await page.getByText(/Wikimedia Commons is busy/).waitFor();
+  assert.equal(await page.locator('[data-result]').count(), 1);
+  assert.equal(new URL(requests[0]).searchParams.get('gsrsearch'), 'solar eclipse filetype:video');
+  await button('Retry video search').click();
+  const result = page.locator('[data-video-result]');
+  await result.waitFor();
+  assert.equal(await result.count(), 1);
+  assert.match(await result.innerText(), /0:18 · 3.7 MB/);
+  assert.equal(await page.locator('.web-results').evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+  await result.click();
+  await button('Play video').waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Source and license' }).getAttribute('href'),
+    'https://commons.wikimedia.org/wiki/File:Eclipse.webm');
+  assert.equal(requests.length, 2);
+  assert.deepEqual(calls, []);
+  await button('Back in browser').click();
+  await result.waitFor();
+  assert.equal(await result.evaluate(el => el === document.activeElement), true);
+  await button('Hide videos').click();
+  assert.equal(await result.count(), 0);
+  await page.evaluate(async () => (await import('/src/privacy.js')).setFeature('ai', false));
+  await button('Find videos on Wikimedia Commons').waitFor({ state: 'detached' });
+  const reason = await page.evaluate(() => fetch('https://commons.wikimedia.org/w/api.php').catch(error => error.reason));
+  assert.equal(reason, 'privacy-disabled');
+  assert.equal(requests.length, 2);
+});
+
 test('a video result waits for consent, opens a fixed player and keeps its original, excerpt and search', async t => {
   const { page, calls, enter, button } = await launch(t);
   const address = 'https://www.youtube.com/watch?v=M7lc1UVf-VE&t=2m&si=tracking';
@@ -970,6 +1018,16 @@ test('site search opens an actual new tab for a blocked home page and protects p
   assert.equal(await page.locator('iframe').count(), 0);
   assert.doesNotMatch(await page.evaluate(() => JSON.stringify(localStorage)), /token=private|music & films/);
   await popup.close();
+  const inOrbit = [];
+  await page.route('**/api/orbit-search', route => {
+    inOrbit.push(route.request().postDataJSON());
+    return route.fulfill({ json: indexed('Wildlife') });
+  });
+  await input.fill('wildlife videos');
+  await panel.getByRole('button', { name: 'Search in Orbit' }).click();
+  await page.getByText('Wildlife guide', { exact: true }).waitFor();
+  assert.deepEqual(inOrbit, [{ query: 'wildlife videos' }]);
+  await button('Back in browser').click();
   await input.fill('https://youtu.be/M7lc1UVf-VE');
   await panel.getByRole('button', { name: 'Open in Orbit' }).click();
   await button('Load YouTube player').waitFor();

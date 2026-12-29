@@ -588,6 +588,12 @@
   font: inherit;
 }
 .orbit-site-search button:hover { background: #ffb48c; }
+.orbit-site-search button.orbit-site-local {
+  color: #ffbf9e;
+  border: 1px solid #ff996c57;
+  background: #ff996c0e;
+}
+.orbit-site-search button.orbit-site-local:hover { border-color: #ffb48c; }
 .orbit-site-search span[role="alert"] { flex: 1 0 100%; color: #ffbdad; }
 .orbit-recovery:has(.orbit-site-search) > div { width: 100%; }
 .orbit-recovery:has(.orbit-site-search) .orbit-recovery-actions a:first-child { color: #ffbf9e; background: #ff996c0e; }
