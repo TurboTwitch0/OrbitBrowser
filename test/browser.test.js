@@ -882,6 +882,64 @@ test('direct video checks the final URL, waits for a click, recovers from a brok
   assert.equal(await page.locator('.orbit-video video').count(), 0);
 });
 
+test('Reader links are safe, keyboard accessible and keep the open list, focus and position on Back', async t => {
+  const { page, enter, button } = await launch(t, '/', { viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true });
+  const requests = [];
+  const links = Array.from({ length: 18 }, (_, index) => ({
+    url: 'https://example.org/doc/' + index, title: index ? 'Reader document ' + index : '<em>Article</em>',
+  }));
+  await page.route('**/api/orbit-reader', route => {
+    const { url } = route.request().postDataJSON();
+    requests.push(url);
+    return route.fulfill({ json: { url, title: 'Guide', paragraphs: ['Start reading this guide here.'], blockedBy: 'frame-ancestors',
+      links: url === web.url ? [
+        { url: 'javascript:alert(1)', title: 'Script' }, { url: 'https://127.0.0.1', title: 'Private network' },
+        { url: 'https://example.com/?token=private', title: 'Private link' }, ...links, links[1],
+      ] : [] } });
+  });
+  await enter('#hero-search-input', web.url);
+  const disclosure = page.locator('.orbit-page-links summary');
+  await disclosure.focus();
+  await disclosure.press('Enter');
+  const list = page.getByRole('navigation', { name: 'Links on this page' });
+  await list.waitFor();
+  assert.equal(await list.locator('a').count(), 18);
+  assert.equal(await list.locator('em, script').count(), 0);
+  assert.match(await list.innerText(), /<em>Article<\/em>/);
+  assert.doesNotMatch(await list.innerText(), /Private network|Private link|Script/);
+  assert.deepEqual(requests, [web.url]);
+  const link = list.getByRole('link', { name: /Reader document 16/ });
+  await link.focus();
+  await page.waitForFunction(() => document.querySelector('.orbit-remote-reader').scrollTop > 100);
+  const top = await page.locator('.orbit-remote-reader').evaluate(el => el.scrollTop);
+  await link.press('Enter');
+  await page.waitForFunction(() => document.querySelector('.orbit-remote-address input').value.endsWith('/doc/16'));
+  await page.locator('.orbit-remote-reader').waitFor();
+  assert.deepEqual(requests, [web.url, links[16].url]);
+  assert.equal(await page.locator('iframe').count(), 0);
+  await button('Back in browser').click();
+  await link.waitFor();
+  await page.waitForFunction(offset => Math.abs(document.querySelector('.orbit-remote-reader').scrollTop - offset) < 3, top);
+  assert.equal(await link.evaluate(el => document.activeElement === el), true);
+  assert.equal(await page.locator('.orbit-source-tab').count(), 1);
+  assert.doesNotMatch(await page.evaluate(() => JSON.stringify(localStorage)), /doc\/17|token=private/);
+});
+
+test('Reader navigation works even with just links and never offers to summarize absent text', async t => {
+  const { page, enter, button } = await launch(t);
+  await page.route('**/api/orbit-reader', route => route.fulfill({ json: {
+    url: route.request().postDataJSON().url, title: 'Video directory', paragraphs: [], blockedBy: 'x-frame-options',
+    links: [{ url: 'https://youtu.be/M7lc1UVf-VE', title: 'Demo video' }],
+  } }));
+  await enter('#command-input', 'example.com');
+  const link = page.getByRole('link', { name: /Demo video/ });
+  await link.waitFor();
+  assert.equal(await page.locator('iframe, .orbit-recovery, .orbit-summarize, .orbit-ask-reader, .orbit-save-offline').count(), 0);
+  await link.click();
+  await button('Load YouTube player').waitFor();
+  assert.equal(await page.locator('iframe').count(), 0);
+});
+
 test('site search opens an actual new tab for a blocked home page and protects private input', async t => {
   const { page, enter, button } = await launch(t, '/', {
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
@@ -912,6 +970,11 @@ test('site search opens an actual new tab for a blocked home page and protects p
   assert.equal(await page.locator('iframe').count(), 0);
   assert.doesNotMatch(await page.evaluate(() => JSON.stringify(localStorage)), /token=private|music & films/);
   await popup.close();
+  await input.fill('https://youtu.be/M7lc1UVf-VE');
+  await panel.getByRole('button', { name: 'Open in Orbit' }).click();
+  await button('Load YouTube player').waitFor();
+  assert.equal(page.context().pages().length, 1);
+  assert.equal(await page.locator('iframe').count(), 0);
 });
 
 test('a blocked home page offers a name search without submitting site content or embedding a restricted page', async t => {

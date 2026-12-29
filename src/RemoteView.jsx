@@ -80,6 +80,38 @@ function AddressBar({ source, search, onNavigate, onBack, onForward, canBack, ca
   );
 }
 
+// Following a link should leave Back at the same list. Keep this per visit,
+// without serializing the extracted links or sending them to a search service.
+const linkVisits = new WeakMap();
+function PageLinks({ entry, links, only, onFollow }) {
+  const list = useRef(null);
+  const last = linkVisits.get(entry);
+  useLayoutEffect(() => {
+    if (last?.active && list.current?.open) {
+      const link = [...list.current.querySelectorAll('a')].find(el => el.href === last.active);
+      link?.focus({ preventScroll: true });
+    }
+  }, [entry]);
+  function follow(event, link) {
+    if (event.button !== 0 || event.ctrlKey || event.shiftKey || event.metaKey || event.altKey) return;
+    linkVisits.set(entry, { open: true, active: link.url });
+    if (onFollow({ url: link.url, title: link.title, direct: true }) !== false) event.preventDefault();
+  }
+  return <details className="orbit-page-links" ref={list} open={last?.open ?? only}
+    onToggle={event => {
+      const open = event.currentTarget.open;
+      if (linkVisits.get(entry)?.open !== open) linkVisits.set(entry, { open });
+    }}>
+    <summary>Links on this page <span>{links.length}</span></summary>
+    <nav aria-label="Links on this page">
+      {links.map(link => <a key={link.url} href={link.url} {...external} onClick={event => follow(event, link)}>
+        <span><bdi>{link.title}</bdi><small>{new URL(link.url).hostname}</small></span>
+        <Icon name={videoPlayer(link.url) ? 'play' : 'right'} />
+      </a>)}
+    </nav>
+  </details>;
+}
+
 function Reader({ source, title, paragraphs, excerpt, truncated, offset, onScroll, passage, onLocated, children }) {
   const wikipedia = source.hostname === 'wikipedia.org' || source.hostname.endsWith('.wikipedia.org');
   const reader = useRef(null);
@@ -120,7 +152,7 @@ function Reader({ source, title, paragraphs, excerpt, truncated, offset, onScrol
       <div className="orbit-remote-reader-inner">
         <div className="orbit-reader-topline">
           <span className="orbit-remote-reader-label"><Icon name="note" size={14} /> {excerpt ? 'Source excerpt' : 'Reader View'}</span>
-          {!excerpt && <form className="orbit-reader-find" onSubmit={event => { event.preventDefault(); search(findText, found.count ? found.index + 1 : 0); }}>
+          {!excerpt && paragraphs.length > 0 && <form className="orbit-reader-find" onSubmit={event => { event.preventDefault(); search(findText, found.count ? found.index + 1 : 0); }}>
             <input type="search" value={findText} maxLength={120} placeholder="Find in Reader" aria-label="Find in Reader"
               onChange={event => { setFindText(event.target.value); search(event.target.value); }} />
             <span className="orbit-reader-find-status" role="status">{findText.trim().length >= 2 ? (found.count ? (found.index + 1) + ' of ' + found.count : 'No matches') : ''}</span>
@@ -142,13 +174,20 @@ function Reader({ source, title, paragraphs, excerpt, truncated, offset, onScrol
   );
 }
 
-function SiteSearch({ site }) {
+function SiteSearch({ site, onFollow }) {
   const allowed = useSearchAllowed();
   const [error, setError] = useState('');
+  const [video, setVideo] = useState(false);
   if (!allowed) return null;
   const label = 'Search ' + site.name;
   function submit(event) {
     const input = event.currentTarget.elements.namedItem(site.field);
+    const address = publicAddress(input.value);
+    if (onFollow && browsingEnabled() && site.name === 'YouTube' && videoPlayer(address?.href)?.name === 'YouTube') {
+      event.preventDefault();
+      onFollow({ url: address.href, direct: true });
+      return;
+    }
     if (!browsingEnabled() || !publicSearchText(input.value)) {
       event.preventDefault();
       setError('Enter a public search without private details.');
@@ -158,8 +197,13 @@ function SiteSearch({ site }) {
   return <form className="orbit-site-search" role="search" aria-label={label} action={site.action}
     method="get" {...external} onSubmit={submit}>
     <input type="search" name={site.field} placeholder={label} aria-label={label} maxLength={500}
-      enterKeyHint="search" autoComplete="off" required aria-invalid={Boolean(error)} onChange={() => setError('')} />
-    <button type="submit" aria-label={label + ' in a new tab'}><Icon name="search" /> Search <Icon name="diagonal" size={14} /></button>
+      enterKeyHint="search" autoComplete="off" required aria-invalid={Boolean(error)} onChange={event => {
+        setError('');
+        setVideo(Boolean(onFollow && site.name === 'YouTube' && videoPlayer(event.target.value)?.name === 'YouTube'));
+      }} />
+    {video ? <button type="submit"><Icon name="play" /> Open in Orbit</button>
+      : <button type="submit" aria-label={label + ' in a new tab'}><Icon name="search" /> Search <Icon name="diagonal" size={14} /></button>}
+    {site.name === 'YouTube' && onFollow && <small>Paste a YouTube video link to open the player here.</small>}
     {error && <span role="alert">{error}</span>}
   </form>;
 }
@@ -186,7 +230,7 @@ function Recovery({ entry, message, onRetry, onReader, onEmbed, onSummarize, onC
       <span className="orbit-recovery-mark"><Icon name="globe" size={24} /></span>
       <h2>{site?.name || (siteOnly ? entry.title || url.hostname : url?.hostname || 'This page')}</h2>
       <p role={siteOnly ? 'status' : 'alert'}>{message}</p>
-      {site && <SiteSearch site={site} />}
+      {site && <SiteSearch site={site} onFollow={onFollow} />}
       <div className="orbit-recovery-actions">
         {url && <a href={url.href} title="Open on my device" {...external}><Icon name="diagonal" /> {site ? 'Open ' + site.name : 'Open Externally'}</a>}
         {url && <CopyLink href={url.href} />}
@@ -245,6 +289,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
   const title = page?.title || entry.title || source.hostname;
   const site = siteSearch(source);
   const hasText = Boolean(page?.paragraphs.length);
+  const hasLinks = Boolean(page?.links?.length);
   const reader = target === 'reader' || target === 'excerpt';
   const [offline, setOffline] = useState(() => Boolean(getReading(source.href)));
   useEffect(() => {
@@ -258,7 +303,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
   const [highlightStatus, setHighlightStatus] = useState('');
   const [noteEdit, setNoteEdit] = useState(null);
   const blocked = !reader && !embedOnly && Boolean(page?.blockedBy);
-  const emptyReader = target === 'reader' && page && !hasText;
+  const emptyReader = target === 'reader' && page && !hasText && !hasLinks;
   const message = error || (blocked ? 'Open the interactive site in a new tab.' :
     emptyReader ? (page.requiresJavaScript
       ? 'This page builds its text with JavaScript. Reader cannot run scripts, so it found no public text. Try the web page or open the original.'
@@ -302,8 +347,8 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
   }
 
   function showText(reason) {
-    if (!hasText && !excerpt) { setError(reason); return; }
-    const mode = hasText ? 'reader' : 'excerpt';
+    if (!hasText && !excerpt && !hasLinks) { setError(reason); return; }
+    const mode = hasText || hasLinks && !excerpt ? 'reader' : 'excerpt';
     setTarget(mode);
     setNotice(reason);
     onPage(page, mode, 0);
@@ -322,7 +367,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
       // A failed frame check does not mean the site was unreadable. Display
       // the public text immediately without navigating the frame at all.
       let mode = target;
-      if (data.blockedBy && data.paragraphs.length) mode = 'reader';
+      if (data.blockedBy && (data.paragraphs.length || data.links?.length)) mode = 'reader';
       else if (excerpt && !data.paragraphs.length && (data.blockedBy || reader)) {
         mode = 'excerpt';
         setNotice('The page has no readable text. This is the source excerpt.');
@@ -486,7 +531,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
         title={offline ? 'Remove saved offline copy' : 'Save this Reader page for offline reading'} onClick={toggleOffline}>
         <Icon name={offline ? 'check' : 'bookmark'} size={14} /> {offline ? 'Saved offline' : 'Save offline'}
       </button>}
-      {!message && <button type="button" className="orbit-summarize" onClick={() => onSummarize(summarySource)}>
+      {!message && (!reader || canAsk) && <button type="button" className="orbit-summarize" onClick={() => onSummarize(summarySource)}>
         <Icon name="sparkles" size={14} /> Summarize
       </button>}
     </div>
@@ -544,13 +589,15 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
         offset={!attempt && previous?.mode === target ? previous.scrollTop : 0}
         onScroll={top => onPage(page, target, top)}
         truncated={page?.truncated}>
-        {(notice || page?.offline || page?.blockedBy || page?.descriptionOnly) && <div className="orbit-reader-access">
+        {(notice || page?.offline || page?.blockedBy || page?.descriptionOnly || hasLinks && !hasText) && <div className="orbit-reader-access">
           <span role="status">{notice || (page.offline ? 'Saved copy on this device.' :
+            !hasText && hasLinks ? 'Follow a link below or open the interactive site in a new tab.' :
             page.descriptionOnly ? 'Site description. Open the original for the full page.' : 'Showing page text. The interactive site opens in a new tab.')}</span>
           {notice && <button type="button" onClick={() => changeView('web', true)}>Retry</button>}
           {!page?.offline && <a href={url} {...external}>Open {source.hostname.replace(/^www\./, '')} <Icon name="diagonal" size={14} /></a>}
         </div>}
-        {site && !page?.offline && (page?.blockedBy || page?.descriptionOnly || notice) && <SiteSearch site={site} />}
+        {site && !page?.offline && (page?.blockedBy || page?.descriptionOnly || notice) && <SiteSearch site={site} onFollow={onFollow} />}
+        {target === 'reader' && hasLinks && <PageLinks entry={entry} links={page.links} only={!hasText} onFollow={onFollow} />}
       </Reader>}
       {frame && <iframe key={attempt} data-loaded={loaded} className="orbit-remote-frame" title={'Source page: ' + title}
         src={url} sandbox="allow-scripts allow-forms allow-same-origin" referrerPolicy="no-referrer"

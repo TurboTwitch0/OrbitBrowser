@@ -8,6 +8,8 @@ Started **2026-12-29 16:33:52 UTC**. Execution deadline **2026-12-30 16:33:52 UT
 
 - 16:43 UTC (9 minutes elapsed). Fixed the 415 response for public video files and added opt-in YouTube and Vimeo players. All 599 unit tests and eight targeted browser checks passed. With a local Reader fixture, real MDN WebM and MP4 streams advanced in Chromium. The official YouTube demo loaded but its stream was refused by the test network. The Vimeo demo reported a playback rights issue. Neither was counted as successful playback.
 
+- 16:46 UTC (12 minutes elapsed). Video viewer commit `15ad048`. Reader now exposes up to 20 checked HTTPS links, including on link-only pages. Keyboard navigation, Back, copying a destination and pasting a YouTube link into the site search are supported. The build, 602 unit tests and ten focused browser tests passed. Live samples from MDN, Wikipedia, GitHub and Hacker News returned links. A verification page on Khan Academy contained no links.
+
 ## 2026-12-28 · Web search and page display
 
 Started **2026-12-28 04:28:14 UTC**. Execution deadline **2026-12-29 04:28:12 UTC**.

@@ -10,7 +10,7 @@ export function highlightText(root, quote) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.parentElement.closest('script,style,textarea,dialog,[hidden]') || !node.data.trim()) continue;
+    if (node.parentElement.closest('script,style,textarea,dialog,[hidden],.orbit-page-links') || !node.data.trim()) continue;
     nodes.push(node);
   }
   for (const needle of candidates) {

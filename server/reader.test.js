@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import test from 'node:test';
 import { extractReaderText, readPublicPage } from './reader.js';
+import { readerLinks } from '../src/reader-links.js';
 import { publicAddress, addressIntent } from '../src/state.js';
 import { addSourceTabs, closeSourceTab, currentSource, navigateSource, reopenClosedSourceTab, restoreDock } from '../src/browser-tabs.js';
 
@@ -57,6 +58,61 @@ test('reader uses a validated numeric peer, checks redirects and exposes only te
     resolve: async () => [allowed], open: async () => response({ 'x-frame-options': 'SAMEORIGIN' }, responseBody),
   });
   assert.equal(denied.blockedBy, 'x-frame-options');
+});
+
+test('Reader links use the final address, prioritize article links and never cause a follow-up request', async () => {
+  const requests = [];
+  const page = await readPublicPage(origin, {
+    resolve: async () => [allowed], ownHost: 'orbitcloudbrowser.vercel.app',
+    open: async url => {
+      requests.push(url.href);
+      if (requests.length === 1) return response({ location: 'https://developer.mozilla.org/docs/index' }, '', 302);
+      return response({ 'x-frame-options': 'SAMEORIGIN' }, [
+        '<header><a href="/features">Features</a></header>',
+        '<main><p>Read about these useful topics in more depth.</p>',
+        '<a href="guide">The <strong>guide</strong> &amp; tips</a>',
+        '<a href="guide#other">Repeated</a>',
+        '<a href="//youtu.be/M7lc1UVf-VE">Watch <i hidden>do not show</i> this video</a>',
+        '<a href="#section">Jump</a><a href="/docs/index#top">Also jump</a>',
+        '<a download href="/app">Download</a><a href="mailto:contact@example.org">Email</a>',
+        '<a href="https://orbitcloudbrowser.vercel.app/">Recursive</a>',
+        '<a href="https://admin.local/secret">Local</a><a href="/?token=secret">Private</a>',
+        '<a href="javascript:alert(1)">Script</a><a href="http://example.org/">Plain HTTP</a>',
+        '<a href="/logout">Sign out</a><a style="display: none" href="/secret">Invisible</a></main>',
+        '<form><a href="/settings">Settings</a></form><footer><a href="/legal">Terms</a></footer>',
+      ].join(' '));
+    },
+  });
+  assert.deepEqual(requests, [origin, 'https://developer.mozilla.org/docs/index']);
+  assert.equal(page.blockedBy, 'x-frame-options');
+  assert.deepEqual(page.links, [
+    { title: 'The guide & tips', url: 'https://developer.mozilla.org/docs/guide' },
+    { title: 'Watch this video', url: 'https://youtu.be/M7lc1UVf-VE' },
+    { title: 'Features', url: 'https://developer.mozilla.org/features' },
+  ]);
+});
+
+test('Reader honors a local base, rejects cross-origin base rewrites, and bounds labels and result counts', () => {
+  const stories = '<a href="/login">Login</a><a href="/past">Yesterday</a><a href="/story">Discover the night sky</a>';
+  assert.equal(extractReaderText(stories, origin).links[0].url, origin + 'story');
+  const links = '<a href="guide">Guide</a><a href="https://example.com/intro">Intro</a>';
+  assert.equal(extractReaderText('<base href="/static/">' + links, origin).links[0].url, origin + 'static/guide');
+  assert.deepEqual(extractReaderText('<base href="https://elsewhere.org/">' + links, origin).links,
+    [{ title: 'Intro', url: 'https://example.com/intro' }]);
+  const html = Array.from({ length: 140 }, (_, i) => '<a href="/post/' + i + '">' + 'x'.repeat(500) + '</a>').join('');
+  const result = extractReaderText(html, origin);
+  assert.equal(result.links.length, 20);
+  assert.equal(result.links[0].title.length, 150);
+  assert.equal(extractReaderText(html).links, undefined);
+});
+
+test('Reader rechecks untrusted link objects and only accepts absolute safe destinations', () => {
+  const unsafe = ['#here', 'example.org', 'http://example.org/', 'https://localhost', 'https://127.0.0.1',
+    'https://user@example.com/', 'https://example.org/?%74oken=secret', 'https://orbitcloudbrowser.vercel.app/',
+    origin + '#section', 'javascript:alert(1)', 'https://example.org:88/page'];
+  assert.deepEqual(readerLinks([null, {}, ...unsafe.map(url => ({ url, title: 'Invalid' })),
+    { url: 'https://example.com/', title: '\u202eHello\nWorld' }, { url: 'https://example.com/', title: 'Repeat' }],
+  new URL(origin), 'orbitcloudbrowser.vercel.app'), [{ url: 'https://example.com/', title: 'Hello World' }]);
 });
 
 test('mixed DNS replies, rebinding on the same host, local redirects and nonstandard ports cannot open a private connection', async () => {

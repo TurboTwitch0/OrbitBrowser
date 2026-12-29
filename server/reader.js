@@ -5,6 +5,7 @@ import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { Parser } from 'htmlparser2';
 import { publicAddress } from '../src/state.js';
 import { supportedVideoType } from '../src/video.js';
+import { readerLinks } from '../src/reader-links.js';
 
 const maxBytes = 1_200_000;
 const maxRedirects = 4;
@@ -84,8 +85,24 @@ const isContents = attrs => contentsClasses.has(String(attrs.id || '').toLowerCa
   String(attrs.class || '').toLowerCase().split(/\s+/).some(name => contentsClasses.has(name));
 const appShell = /(?:id=["'](?:root|app|__next|__nuxt|main-app)["']|__NEXT_DATA__|__NUXT__|data-reactroot|window\.__[A-Z_]+__)/i;
 
-export function extractReaderText(html) {
+export function extractReaderText(html, address, ownHost) {
   const paragraphs = [];
+  const source = publicAddress(address);
+  const candidates = { article: [], main: [], other: [] };
+  let anchor;
+  let base = source;
+  let baseSpecified = false;
+  function collectLink() {
+    const { href, label, group } = anchor;
+    anchor = null;
+    if (!label.trim() || group.length >= 80) return;
+    try {
+      // A cross-site base can silently change the destination of every
+      // relative link. In that case only keep explicitly absolute links.
+      const url = new URL(href, base || undefined);
+      if (url.protocol === 'https:') group.push({ url: url.href, title: label });
+    } catch { /* Skip invalid anchors without losing the article. */ }
+  }
   let title = '';
   let ogTitle = '';
   let heading = '';
@@ -117,6 +134,7 @@ export function extractReaderText(html) {
       if (hiddenAt) return;
       if (attrs.id === 'mw-content-text' || attrs.id === 'content' && /\bmw-body\b/.test(attrs.class)) mediaWiki = true;
       if (omitTags.has(name) || 'hidden' in attrs || attrs['aria-hidden'] === 'true' ||
+          /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(attrs.style || '') ||
           ['navigation', 'banner', 'complementary', 'menu', 'menubar'].includes(attrs.role) ||
           furniture.test((attrs.id || '') + ' ' + (attrs.class || '')) || isContents(attrs) ||
           mediaWiki && (wikiFurniture.test(attrs.class) || ['figure', 'figcaption'].includes(name))) {
@@ -124,6 +142,19 @@ export function extractReaderText(html) {
         return;
       }
       if (blocks.has(name)) flush();
+      if (source && name === 'base' && !baseSpecified && attrs.href) {
+        baseSpecified = true;
+        try {
+          const candidate = publicAddress(new URL(attrs.href, source).href);
+          base = candidate?.origin === source.origin ? candidate : null;
+        } catch { base = null; }
+      }
+      if (source && name === 'a' && !anchor && !('download' in attrs)) {
+        const href = attrs.href?.trim();
+        if (href && href.length <= 2048 && !href.startsWith('#') && !/[\p{Cc}\p{Cf}\\]/u.test(href)) {
+          anchor = { depth, href, label: '', group: bodyAt ? candidates.article : mainAt ? candidates.main : candidates.other };
+        }
+      }
       if (!bodyAt && (attrs.id === 'mw-content-text' || attrs.itemprop === 'articleBody')) bodyAt = depth;
       if (name === 'title') inTitle = true;
       if (name === 'h1') inHeading = true;
@@ -137,6 +168,7 @@ export function extractReaderText(html) {
     },
     ontext(value) {
       if (hiddenAt) return;
+      if (anchor && anchor.label.length < 320) anchor.label += value.slice(0, 320 - anchor.label.length);
       if (inTitle) {
         if (title.length < 400) title += value;
       } else {
@@ -146,6 +178,7 @@ export function extractReaderText(html) {
       }
     },
     onclosetag(name) {
+      if (anchor?.depth === depth) collectLink();
       if (!hiddenAt && blocks.has(name)) flush();
       if (hiddenAt === depth) hiddenAt = 0;
       if (bodyAt === depth) bodyAt = 0;
@@ -188,8 +221,14 @@ export function extractReaderText(html) {
   const descriptionOnly = !unique.size && Boolean(description);
   if (descriptionOnly) unique.add(description);
   const requiresJavaScript = !unique.size && (appShell.test(html) || /<script\b/i.test(html));
+  // Index pages often have no main element. Put story titles ahead of short
+  // menus, bylines and timestamps while preserving the order of the stories.
+  const headline = item => Number(item.title.trim().length >= 18 && /\S\s+\S/.test(item.title));
+  candidates.other.sort((a, b) => headline(b) - headline(a));
+  const links = source ? readerLinks([...candidates.article, ...candidates.main, ...candidates.other], source, ownHost) : [];
   return {
     title: clean(title || ogTitle || heading).slice(0, 180), paragraphs: [...unique], truncated,
+    ...(links.length && { links }),
     requiresJavaScript, ...(descriptionOnly && { descriptionOnly: true }),
   };
 }
@@ -214,7 +253,7 @@ function decoderFor(encoding) {
   return undefined;
 }
 
-async function readDocument(response, signal) {
+async function readDocument(response, signal, address, ownHost) {
   const type = String(response.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
   const attachment = /attachment/i.test(response.headers['content-disposition'] || '');
   // Stop after the headers. Reader never proxies or buffers a video. The
@@ -249,7 +288,7 @@ async function readDocument(response, signal) {
   }
   const body = Buffer.concat(chunks).toString('utf8');
   const plain = type === 'text/plain' ? clean(body) : null;
-  const document = plain === null ? extractReaderText(body) : {
+  const document = plain === null ? extractReaderText(body, address, ownHost) : {
     title: '', paragraphs: [plain.slice(0, maxCharacters)].filter(Boolean), truncated: plain.length > maxCharacters,
     requiresJavaScript: false,
   };
@@ -313,7 +352,7 @@ export async function readPublicPage(value, {
         continue;
       }
       if (response.statusCode !== 200) throw statusError(response.statusCode);
-      const document = await readDocument(response, signal);
+      const document = await readDocument(response, signal, url.href, ownHost);
       return { url: url.href, redirected: Boolean(first && url.href !== first.href), ...document };
     } finally {
       response.destroy();

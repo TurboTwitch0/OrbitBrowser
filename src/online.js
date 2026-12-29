@@ -2,6 +2,7 @@ import { sourceCache as cache, articleCache, request } from './web-request.js';
 export { clearSourceCache, getInstantData } from './web-request.js';
 import { publicAddress } from './state.js';
 import { supportedVideoType } from './video.js';
+import { readerLinks } from './reader-links.js';
 import { normalizeQuery, searchReferences } from './turbo-search.js';
 import { referenceError, referenceIssue } from './reference-issue.js';
 
@@ -60,6 +61,7 @@ export async function getReaderPage(value, signal, { citation = false, fresh = f
   if (!destination || destination.origin === globalThis.location?.origin || !Array.isArray(data.paragraphs)) {
     throw new Error('The site returned an unreadable page.');
   }
+  const links = readerLinks(data.links, destination, globalThis.location?.hostname);
   const page = {
     url: destination.href,
     redirected: data.redirected === true || destination.href !== url.href,
@@ -68,6 +70,7 @@ export async function getReaderPage(value, signal, { citation = false, fresh = f
     blockedBy: data.blockedBy || null, truncated: data.truncated === true,
     requiresJavaScript: data.requiresJavaScript === true,
     ...(!data.blockedBy && supportedVideoType(data.mediaType) && { mediaType: data.mediaType }),
+    ...(links.length && { links }),
     ...(data.descriptionOnly === true && { descriptionOnly: true }),
   };
   if (reuse && destination.hostname === 'en.wikipedia.org' && page.paragraphs.length) {
