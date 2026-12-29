@@ -14,6 +14,8 @@ Started **2026-12-29 16:33:52 UTC**. Execution deadline **2026-12-30 16:33:52 UT
 
 - 16:56 UTC (22 minutes elapsed). Commons search and the alternative in-Orbit site search are in `048eecc`. Chromium passed the existing 175 layout checks. Chromium, Firefox and WebKit each passed 80 browser-pane checks at 16 sizes. A separate keyboard trace found focus fell back to the document body on player changes. The fix returned focus to Load after Close and moved it to the player after Load. At 320×568 the shorter card now fits without scrolling. The full Chromium suite, updated focus assertions and disconnected checks are the release gates still running or pending.
 
+- 16:58 UTC (24 minutes elapsed). `0a8eb06` added live playback verification, keyboard focus and mobile layout checks. During the disconnected run an empty second status made the web search announcement ambiguous on reconnection. Kept a single web status and gave video updates a separate polite live region. Four focused tests passed, including fresh assertions for both announcements. Chromium now reopened a saved search, followed its matching saved reading and reconnected without repeating the search.
+
 ## 2026-12-28 · Web search and page display
 
 Started **2026-12-28 04:28:14 UTC**. Execution deadline **2026-12-29 04:28:12 UTC**.

@@ -765,9 +765,13 @@ test('video search is opt-in, preserves web results during provider errors and r
   });
   await enter('#hero-search-input', 'solar eclipse videos');
   await page.getByText('Eclipse guide', { exact: true }).waitFor();
+  const webStatus = page.getByRole('region', { name: 'Web results' }).getByRole('status');
+  assert.equal(await webStatus.count(), 1);
+  assert.match(await webStatus.innerText(), /1 web result/);
   assert.deepEqual(requests, []);
   await button('Find videos on Wikimedia Commons').click();
   await page.getByText(/Wikimedia Commons is busy/).waitFor();
+  assert.match(await webStatus.innerText(), /1 web result/);
   assert.equal(await page.locator('[data-result]').count(), 1);
   assert.equal(new URL(requests[0]).searchParams.get('gsrsearch'), 'solar eclipse filetype:video');
   await button('Retry video search').click();
@@ -775,6 +779,7 @@ test('video search is opt-in, preserves web results during provider errors and r
   await result.waitFor();
   assert.equal(await result.count(), 1);
   assert.match(await result.innerText(), /0:18 · 3.7 MB/);
+  assert.match(await page.locator('.web-videos [aria-live="polite"]').innerText(), /1 video from Wikimedia Commons/);
   assert.equal(await page.locator('.web-results').evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
   await result.click();
   await button('Play video').waitFor();

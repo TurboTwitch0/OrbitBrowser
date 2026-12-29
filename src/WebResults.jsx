@@ -105,7 +105,7 @@ function VideoSearch({ entry, query, openPage }) {
         <Icon name="close" /> {pending ? 'Stop video search' : 'Hide videos'}
       </button>}
     </div>
-    <div role="status" className={problem ? 'web-hint' : 'orbit-remote-sr-only'}>
+    <div aria-live="polite" aria-atomic="true" className={problem ? 'web-hint' : 'orbit-remote-sr-only'}>
       {problem || (pending ? 'Searching for videos' : count ? count + (count === 1 ? ' video' : ' videos') + ' from Wikimedia Commons' : '')}
     </div>
     {count > 0 && <ol>
