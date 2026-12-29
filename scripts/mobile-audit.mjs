@@ -5,7 +5,8 @@
 // Run the production build first: npm run build && node scripts/mobile-audit.mjs
 // Set ORBIT_TEST_BROWSER to firefox or webkit to run another engine.
 // ORBIT_AUDIT_OUT can direct each run to a separate JSON report.
-// ORBIT_SEARCH_SHOTS also saves the search view at every viewport.
+// ORBIT_SEARCH_SHOTS also saves the search, Reader links and video controls at every viewport.
+// Pass --browser-pane for only those checks, without the rest of the workspace.
 
 import { launchCheckBrowser, touchContext } from './browser-checks.mjs';
 import { dirname } from 'node:path';
@@ -328,7 +329,64 @@ async function auditSearch(browser, size) {
     return issues;
   });
   results.push({ size: size.name, step: 'scroll to last web result', ok: !problems.length, problems });
+  await auditMedia(page, size);
   await context.close();
+}
+
+async function auditMedia(page, size) {
+  const snapshot = async label => {
+    if (!process.env.ORBIT_SEARCH_SHOTS) return;
+    const path = process.env.ORBIT_SEARCH_SHOTS + '/media/' + size.width + 'x' + size.height + '-' + label + '.png';
+    mkdirSync(dirname(path), { recursive: true });
+    await page.screenshot({ path, animations: 'disabled' });
+  };
+  const url = 'https://garden.example.org/directory';
+  const links = Array.from({ length: 8 }, (_, i) => ({
+    title: 'Growing tomatoes in small spaces ' + (i + 1) + (i === 6 ? 'T'.repeat(100) : ''),
+    url: i === 7 ? 'https://youtu.be/M7lc1UVf-VE' : 'https://garden.example.org/crops/' + i,
+  }));
+  await page.route('**/api/orbit-reader', route => route.fulfill({
+    json: { url, title: 'Video directory', paragraphs: [], links, blockedBy: 'x-frame-options' },
+  }));
+  await page.route('https://www.youtube-nocookie.com/**', route => route.fulfill({
+    contentType: 'text/html', body: '<body style="background:#16151d;color:#fff">Player layout test</body>',
+  }));
+  const address = page.locator('.orbit-remote-address input');
+  await address.fill(url);
+  await address.press('Enter');
+  const last = page.locator('.orbit-page-links a').last();
+  await last.waitFor();
+  record(size, 'Reader links', await page.evaluate(scanPage));
+  await snapshot('links');
+  await last.focus();
+  await last.press('Enter');
+  const load = page.getByRole('button', { name: 'Load YouTube player' });
+  await load.waitFor();
+  record(size, 'video controls', await page.evaluate(scanPage));
+  await snapshot('video');
+  await load.focus();
+  await load.press('Enter');
+  await page.frameLocator('iframe.orbit-media-frame').getByText('Player layout test').waitFor();
+  const focused = await page.locator('.orbit-media-frame').evaluate(el => el === document.activeElement);
+  const close = page.getByRole('button', { name: 'Close player' });
+  await close.focus();
+  const problems = await page.locator('.orbit-video').evaluate(view => {
+    const issues = [];
+    const frame = view.querySelector('iframe').getBoundingClientRect();
+    if (frame.width < 200 || frame.height < 200) issues.push('player is smaller than 200 × 200');
+    if (view.scrollWidth > view.clientWidth + 1) issues.push('video controls scroll horizontally');
+    const box = view.getBoundingClientRect();
+    const active = document.activeElement.getBoundingClientRect();
+    const front = document.elementFromPoint(active.left + active.width / 2, active.top + active.height / 2);
+    if (active.bottom > box.bottom + 1 || active.top < box.top - 1 || !document.activeElement.contains(front)) issues.push('Close player is hidden');
+    return issues;
+  });
+  await snapshot('frame');
+  await close.press('Enter');
+  await load.waitFor();
+  if (!focused) problems.push('keyboard focus did not move into the player');
+  if (!await load.evaluate(el => el === document.activeElement)) problems.push('keyboard focus did not return to Load');
+  results.push({ size: size.name, step: 'video frame and keyboard', ok: !problems.length, problems });
 }
 
 async function auditDraft(browser, size) {
@@ -406,15 +464,16 @@ let browser;
 try {
   browser = await launchCheckBrowser();
   for (const size of [...SIZES, ...SHORT]) await auditSearch(browser, size);
-  for (const size of SIZES) await audit(browser, size);
-  for (const size of SHORT) await audit(browser, size);
-  for (const size of [{ width: 320, height: 568, name: '320 phone' }, { width: 390, height: 844, name: '390 phone' }, { width: 768, height: 1024, name: '768 tablet' }]) {
-    await auditLongChat(browser, size);
-    await auditLargeNote(browser, size);
-    await auditReader(browser, size);
+  if (!process.argv.includes('--browser-pane')) {
+    for (const size of [...SIZES, ...SHORT]) await audit(browser, size);
+    for (const size of [{ width: 320, height: 568, name: '320 phone' }, { width: 390, height: 844, name: '390 phone' }, { width: 768, height: 1024, name: '768 tablet' }]) {
+      await auditLongChat(browser, size);
+      await auditLargeNote(browser, size);
+      await auditReader(browser, size);
+    }
+    await auditDraft(browser, { width: 320, height: 568, name: '320 phone' });
+    await auditSwipe(browser);
   }
-  await auditDraft(browser, { width: 320, height: 568, name: '320 phone' });
-  await auditSwipe(browser);
 } finally {
   await browser?.close();
   await server.close();

@@ -105,6 +105,13 @@
 .orbit-video button.orbit-video-play:hover { background: #ffb491; }
 .orbit-video-play:disabled { opacity: .6; cursor: default; }
 .orbit-video-excerpt { padding-block: 12px; border-top: 1px solid var(--remote-border); }
+@container (max-height: 600px) and (max-width: 430px) {
+  .orbit-video { padding-block: 10px; }
+  .orbit-video-cover { padding: 16px 12px; gap: 6px; }
+  .orbit-video-mark { width: 46px; height: 46px; margin-bottom: 5px; }
+  .orbit-video-mark svg { width: 28px; height: 28px; }
+  .orbit-video-details { gap: 9px; padding-block: 12px; }
+}
 @container (max-height: 470px) {
   .orbit-video { padding-block: 8px; }
   .orbit-video-cover { padding-block: 15px; }

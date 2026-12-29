@@ -12,6 +12,8 @@ Started **2026-12-29 16:33:52 UTC**. Execution deadline **2026-12-30 16:33:52 UT
 
 - 16:50 UTC (16 minutes elapsed). Reader link navigation is in `cf6eaf2`. Optional Commons search returned real clips in Chromium. The initial video selections failed because this environment could not establish the Reader server’s direct connection. The updated path uses the public file metadata from the selected Commons result and loads the video only on Play. Eclipse, cat and Minecraft clips advanced by 0.66 s, 1.10 s and 0.74 s respectively before taking screenshots. Back restored each six-item list. All 605 unit tests, the production build and focused browser tests passed. The dependency audit reported zero vulnerabilities.
 
+- 16:56 UTC (22 minutes elapsed). Commons search and the alternative in-Orbit site search are in `048eecc`. Chromium passed the existing 175 layout checks. Chromium, Firefox and WebKit each passed 80 browser-pane checks at 16 sizes. A separate keyboard trace found focus fell back to the document body on player changes. The fix returned focus to Load after Close and moved it to the player after Load. At 320×568 the shorter card now fits without scrolling. The full Chromium suite, updated focus assertions and disconnected checks are the release gates still running or pending.
+
 ## 2026-12-28 · Web search and page display
 
 Started **2026-12-28 04:28:14 UTC**. Execution deadline **2026-12-29 04:28:12 UTC**.

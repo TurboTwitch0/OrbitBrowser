@@ -37,6 +37,8 @@ export function VideoView({ source, entry, player, file, onRead }) {
   const [disabled, setDisabled] = useState(accessMessage);
   const [status, setStatus] = useState('idle');
   const [attempt, setAttempt] = useState(0);
+  const view = useRef(null);
+  const keyboard = useRef(false);
   const active = !disabled && status !== 'idle' && status !== 'failed';
   const host = new URL(file?.url || source.href).hostname.replace(/^www\./, '');
   const credits = file && commonsCredits(file.url);
@@ -60,11 +62,28 @@ export function VideoView({ source, entry, player, file, onRead }) {
     const timer = setTimeout(() => setStatus('slow'), 12000);
     return () => clearTimeout(timer);
   }, [status, attempt]);
-  function load() {
+  useLayoutEffect(() => {
+    if (!attempt || disabled) return;
+    // Retry and Close can be below the player on short screens. Reveal the
+    // new control and keep keyboard focus when its predecessor is removed.
+    view.current.scrollTop = 0;
+    if (keyboard.current) {
+      const control = view.current.querySelector(active ? 'iframe, video' : '.orbit-video-play');
+      control?.focus({ preventScroll: true });
+      control?.scrollIntoView({ block: 'nearest' });
+      keyboard.current = false;
+    }
+  }, [active, attempt, disabled]);
+  function load(event) {
     const reason = accessMessage();
     if (reason) { setDisabled(reason); return; }
+    keyboard.current = event.detail === 0;
     setAttempt(count => count + 1);
     setStatus('loading');
+  }
+  function close(event) {
+    keyboard.current = event.detail === 0;
+    setStatus('idle');
   }
   const message = disabled || ({
     idle: player ? 'Loading the player connects to ' + provider + ' and shares Orbit’s domain.'
@@ -76,7 +95,7 @@ export function VideoView({ source, entry, player, file, onRead }) {
     paused: 'Press play to continue.',
     ended: 'Video ended.',
   })[status];
-  return <section className="orbit-video" aria-label="Video viewer">
+  return <section ref={view} className="orbit-video" aria-label="Video viewer">
     <div className="orbit-video-inner">
       {active ? <div className="orbit-video-screen" key={attempt}>
         {player ? <iframe className="orbit-media-frame" title={provider + ' player'} src={player.src}
@@ -100,7 +119,7 @@ export function VideoView({ source, entry, player, file, onRead }) {
           {credits && <a href={credits} target="_blank" rel="noopener noreferrer"><Icon name="diagonal" /> Source and license</a>}
           {active && <>
             <button type="button" onClick={load}><Icon name="refresh" /> Retry player</button>
-            <button type="button" onClick={() => setStatus('idle')}><Icon name="close" /> Close player</button>
+            <button type="button" onClick={close}><Icon name="close" /> Close player</button>
           </>}
           <CopyLink href={source.href} />
           {onRead && <button type="button" onClick={onRead}><Icon name="note" /> Reader</button>}
