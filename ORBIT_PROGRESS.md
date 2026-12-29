@@ -16,6 +16,10 @@ Started **2026-12-29 16:33:52 UTC**. Execution deadline **2026-12-30 16:33:52 UT
 
 - 16:58 UTC (24 minutes elapsed). `0a8eb06` added live playback verification, keyboard focus and mobile layout checks. During the disconnected run an empty second status made the web search announcement ambiguous on reconnection. Kept a single web status and gave video updates a separate polite live region. Four focused tests passed, including fresh assertions for both announcements. Chromium now reopened a saved search, followed its matching saved reading and reconnected without repeating the search.
 
+- 17:05 UTC (31 minutes elapsed). Pushed the five implementation commits through `8fa35f3` to GitHub `main` after all 605 unit tests and 199 browser tests passed. The four affected video tests also passed with the updated status assertions. Disconnected reloads passed in Chromium, Firefox and WebKit. All 19 service worker checks passed. The updated Chromium layout run passed 223 checks. Local intelligence, reliability and grounded follow-ups scored 297/297, 94/94 and 20/20. A separate production profile installed `562d835` and reopened offline with its sample note intact before deployment. See [the audit](docs/audit/2026-12-29-reader-and-video.md) for files, timing, checks and limits.
+
+- 17:07 UTC (33 minutes elapsed). Vercel published `8fa35f3` as `8c0be704155412eb7ab8`. Eight live checks passed. All 64 static files matched (30,986,391 bytes). A profile installed on `562d835` updated all 61 shell entries, kept its note and reopened offline. The final focus checks passed across all 16 sizes on Chromium, Firefox and WebKit. Production played MDN’s two direct files and three selected Commons clips. The optional YouTube and Vimeo demos failed to advance because of network filtering and a provider rights error, respectively. Neither counts as working playback. See the audit for the direct checks, limitations and how to rerun them on a permitted connection.
+
 ## 2026-12-28 · Web search and page display
 
 Started **2026-12-28 04:28:14 UTC**. Execution deadline **2026-12-29 04:28:12 UTC**.
