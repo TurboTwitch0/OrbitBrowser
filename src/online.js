@@ -1,6 +1,7 @@
 import { sourceCache as cache, articleCache, request } from './web-request.js';
 export { clearSourceCache, getInstantData } from './web-request.js';
 import { publicAddress } from './state.js';
+import { supportedVideoType } from './video.js';
 import { normalizeQuery, searchReferences } from './turbo-search.js';
 import { referenceError, referenceIssue } from './reference-issue.js';
 
@@ -66,6 +67,7 @@ export async function getReaderPage(value, signal, { citation = false, fresh = f
     paragraphs: data.paragraphs.filter(line => typeof line === 'string' && line.trim()).slice(0, 90),
     blockedBy: data.blockedBy || null, truncated: data.truncated === true,
     requiresJavaScript: data.requiresJavaScript === true,
+    ...(!data.blockedBy && supportedVideoType(data.mediaType) && { mediaType: data.mediaType }),
     ...(data.descriptionOnly === true && { descriptionOnly: true }),
   };
   if (reuse && destination.hostname === 'en.wikipedia.org' && page.paragraphs.length) {

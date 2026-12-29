@@ -3,6 +3,7 @@ import { readingMatches, rememberSearch } from './intent.js';
 import { fold } from './match.js';
 import { READINGS_KEY } from './readings.js';
 import { searchDestination } from './search-request.js';
+import { videoPlayer } from './video.js';
 import { REFERENCE_ATTRIBUTION } from './turbo-search.js';
 import { browsingEnabled, dashboardKey, engineLinks, findWebPages, searchProblem, webShortcut } from './web-search.js';
 import './web-results.css';
@@ -182,7 +183,7 @@ export function WebResults({ entry, query, engine, onNavigate, controller, onSum
         {items.map(item => <li key={item.url}>
           <div className="web-site">
             <span aria-hidden="true">{item.host[0].toUpperCase()}</span>
-            <bdi>{item.host}</bdi>
+            <bdi>{item.host}{videoPlayer(item.url) && ' · Video'}</bdi>
             {online && <NewTab href={item.url} label={'Open ' + item.title + ' in a new tab'}>Open site</NewTab>}
           </div>
           <a data-result="" dir="auto" className="web-title" href={item.url} {...external} onClick={event => openPage(event, item)}>{item.title}</a>

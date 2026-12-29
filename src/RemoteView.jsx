@@ -1,5 +1,7 @@
 import React, { Component, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { icon } from './icons.js';
+import { CopyLink, Icon } from './RemoteControls.jsx';
+import { VideoView } from './VideoView.jsx';
+import { videoPlayer } from './video.js';
 import { addressIntent, publicAddress, read as readStorage } from './state.js';
 import { publicSearchText, searchDetails, searchVisit } from './search-request.js';
 import { browsingEnabled, homeSearchName, siteSearch } from './web-search.js';
@@ -15,10 +17,6 @@ import './orbit-remote.css';
 
 const MAX_ADDRESS = 2048;
 const external = { target: '_blank', rel: 'noopener noreferrer' };
-
-function Icon({ name, size = 16 }) {
-  return <span className="orbit-remote-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon(name, size) }} />;
-}
 
 function Control({ label, iconName, disabled, onClick, children }) {
   return (
@@ -191,6 +189,7 @@ function Recovery({ entry, message, onRetry, onReader, onEmbed, onSummarize, onC
       {site && <SiteSearch site={site} />}
       <div className="orbit-recovery-actions">
         {url && <a href={url.href} title="Open on my device" {...external}><Icon name="diagonal" /> {site ? 'Open ' + site.name : 'Open Externally'}</a>}
+        {url && <CopyLink href={url.href} />}
         {entry?.direct && <FindSitePages source={url} onFollow={onFollow} />}
         <button type="button" onClick={onRetry}><Icon name="refresh" /> Retry</button>
         {url && <>
@@ -225,7 +224,12 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
     const record = restore();
     return record?.url === source.href ? record : null;
   });
-  const [target, setTarget] = useState(readerOnly ? 'reader' : previous?.mode || (excerpt ? 'excerpt' : 'web'));
+  const player = videoPlayer(source.href);
+  const [target, setTarget] = useState(() => {
+    if (readerOnly || player && passage || previous?.mode === 'reader') return 'reader';
+    if (player && previous?.mode !== 'excerpt') return 'player';
+    return previous?.mode || (excerpt ? 'excerpt' : 'web');
+  });
   const [attempt, setAttempt] = useState(0);
   // Only reader text can resume from memory. Always check the site again before a new embed.
   const [page, setPage] = useState(() => target === 'reader' ? previous?.page ?? null : null);
@@ -241,7 +245,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
   const title = page?.title || entry.title || source.hostname;
   const site = siteSearch(source);
   const hasText = Boolean(page?.paragraphs.length);
-  const reader = target !== 'web';
+  const reader = target === 'reader' || target === 'excerpt';
   const [offline, setOffline] = useState(() => Boolean(getReading(source.href)));
   useEffect(() => {
     const sync = event => {
@@ -259,7 +263,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
     emptyReader ? (page.requiresJavaScript
       ? 'This page builds its text with JavaScript. Reader cannot run scripts, so it found no public text. Try the web page or open the original.'
       : 'This page has no readable public text. It may need sign-in, a subscription, or JavaScript.') : '');
-  const frame = !reader && !message && (Boolean(page) || embedOnly);
+  const frame = target === 'web' && !page?.mediaType && !message && (Boolean(page) || embedOnly);
   const summarySource = hasText ? { ...entry, title, paragraphs: page.paragraphs } : entry;
   const article = useRef(null);
   const selected = useRef('');
@@ -274,7 +278,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
 
   useEffect(() => {
     if (!passage || notice) return;
-    if (target === 'excerpt' && !excerpt?.includes(passage.quote)) {
+    if (target === 'player' || target === 'excerpt' && !excerpt?.includes(passage.quote)) {
       changeView('reader');
       if (passage.page?.paragraphs?.length) {
         setPage(passage.page);
@@ -306,7 +310,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
   }
 
   useEffect(() => {
-    if (target === 'excerpt' || page) return;
+    if (target === 'player' || target === 'excerpt' || page) return;
     if (!reader && embedOnly) return;
     if ((reader || navigator.onLine === false) && showSavedCopy()) return;
     const controller = new AbortController();
@@ -358,6 +362,12 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
     setDenied(false);
     setLoaded(false);
     setEmbedOnly(false);
+    if (player && next === 'web') {
+      setPage(null);
+      setTarget('player');
+      onPage(null, 'web');
+      return;
+    }
     freshLoad.current = refresh;
     const reset = refresh || (next === 'web' && page && (page.offline || page === previous?.page));
     if (reset) setPage(null);
@@ -440,12 +450,17 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
     setOffline(true);
     setHighlightStatus(result.reading.truncated ? 'Saved a shortened copy offline on this device.' : 'Saved offline on this device.');
   }
+  if (target === 'player' || page?.mediaType) {
+    return <VideoView source={source} entry={entry} player={player} file={page?.mediaType ? page : null}
+      onRead={player ? () => changeView(excerpt ? 'excerpt' : 'reader') : null} />;
+  }
   return <>
     <div className="orbit-remote-mode-row" role="group" aria-label="Source view">
       <button type="button" aria-pressed={reader} onClick={read}>
         <Icon name="note" size={14} /> Reader
       </button>
-      {page?.blockedBy && reader
+      {player ? <button type="button" onClick={() => changeView('web')}><Icon name="play" size={14} /> Video</button>
+        : page?.blockedBy && reader
         ? <button type="button" aria-label="Refresh page" onClick={() => changeView('web', true)}><Icon name="refresh" size={14} /> Refresh</button>
         : <button type="button" aria-pressed={!reader} onClick={() => changeView('web', Boolean(message))}>
           <Icon name="globe" size={14} /> Web page
@@ -508,7 +523,7 @@ function RemoteDocument({ entry, source, onSummarize, onPage, onFollow, readerOn
       {message && <Recovery entry={summarySource} message={message} siteOnly={blocked && !error} onFollow={onFollow}
         onSummarize={hasText || excerpt ? onSummarize : null}
         onRetry={() => changeView('web', true)} onReader={offline || hasText || excerpt ? read : null}
-        onEmbed={page?.blockedBy || denied ? undefined : tryEmbed} />}
+        onEmbed={player || page?.blockedBy || denied ? undefined : tryEmbed} />}
       {waiting && <div className="orbit-remote-loading">
         <div className="orbit-wait-label" role="status"><Icon name="orbit" size={23} />
           {reader ? 'Preparing Reader View…' : 'Opening ' + source.hostname + '…'}

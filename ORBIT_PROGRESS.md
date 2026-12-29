@@ -1,5 +1,13 @@
 # Orbit Browser — 15-Hour Autonomous Session Progress
 
+## 2026-12-29 · Video playback and restricted sites
+
+Started **2026-12-29 16:33:52 UTC**. Execution deadline **2026-12-30 16:33:52 UTC**.
+
+- 16:36 UTC (2 minutes elapsed). The clean local checkout, GitHub `main` and Vercel all matched `562d835`. The baseline build, all 594 unit tests and 15 focused browser checks passed. YouTube’s standard website failed at the environment’s HTTPS proxy. An isolated Chromium check loaded YouTube’s official privacy-enhanced player and the public title of the YouTube Developers demo. Playback stayed at zero when the media host was refused. Testing permitted playback, useful results inside Orbit and safer navigation for sites that restrict frames.
+
+- 16:43 UTC (9 minutes elapsed). Fixed the 415 response for public video files and added opt-in YouTube and Vimeo players. All 599 unit tests and eight targeted browser checks passed. With a local Reader fixture, real MDN WebM and MP4 streams advanced in Chromium. The official YouTube demo loaded but its stream was refused by the test network. The Vimeo demo reported a playback rights issue. Neither was counted as successful playback.
+
 ## 2026-12-28 · Web search and page display
 
 Started **2026-12-28 04:28:14 UTC**. Execution deadline **2026-12-29 04:28:12 UTC**.

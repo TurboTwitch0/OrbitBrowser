@@ -746,6 +746,142 @@ test('a typed web query can be summarized on device with links back to the resul
   assert.equal(queries.length, 1);
 });
 
+test('a video result waits for consent, opens a fixed player and keeps its original, excerpt and search', async t => {
+  const { page, calls, enter, button } = await launch(t);
+  const address = 'https://www.youtube.com/watch?v=M7lc1UVf-VE&t=2m&si=tracking';
+  const frames = [];
+  await page.route('**/api/orbit-search', route => route.fulfill({ json: indexed('Video player', address) }));
+  await page.route('https://www.youtube-nocookie.com/**', route => {
+    frames.push(route.request().url());
+    return route.fulfill({ contentType: 'text/html', body: '<main>Player controls</main>' });
+  });
+  await enter('#hero-search-input', 'Video player tutorial');
+  await page.locator('[data-result]').first().click();
+  await button('Load YouTube player').waitFor();
+  assert.deepEqual(calls, []);
+  assert.deepEqual(frames, []);
+  assert.equal(await page.locator('iframe').count(), 0);
+  assert.equal(await page.getByRole('link', { name: 'Open on YouTube' }).getAttribute('href'), address);
+  await button('Load YouTube player').click();
+  const frame = page.locator('iframe');
+  await page.frameLocator('iframe').getByText('Player controls').waitFor();
+  assert.deepEqual(frames, ['https://www.youtube-nocookie.com/embed/M7lc1UVf-VE?playsinline=1&start=120']);
+  assert.equal(await frame.getAttribute('sandbox'), 'allow-scripts allow-same-origin');
+  assert.equal(await frame.getAttribute('referrerpolicy'), 'strict-origin');
+  assert.match(await frame.getAttribute('allow'), /microphone 'none'/);
+  assert.doesNotMatch(await page.locator('.orbit-video [role=status]').innerText(), /playing|success|ready/i);
+  await button('Retry player').click();
+  await page.frameLocator('iframe').getByText('Player controls').waitFor();
+  assert.equal(frames.length, 2);
+  await button('Reader').click();
+  await page.locator('.orbit-remote-excerpt').getByText('An indexed excerpt about Video player.').waitFor();
+  assert.equal(await frame.count(), 0);
+  await button('Video').click();
+  await button('Load YouTube player').waitFor();
+  await button('Back in browser').click();
+  await page.locator('[data-result]').first().waitFor();
+  await button('Forward in browser').click();
+  await button('Load YouTube player').waitFor();
+  assert.equal(frames.length, 2);
+  assert.deepEqual(calls, []);
+});
+
+test('mobile video unloads on disconnect, privacy changes, close and workspace return without silently restarting', async t => {
+  const { page, enter, button, calls } = await launch(t, '/', {
+    viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true,
+  });
+  const frames = [];
+  await page.route('https://player.vimeo.com/**', route => {
+    frames.push(route.request().url());
+    return route.fulfill({ body: 'Player controls', contentType: 'text/html' });
+  });
+  await enter('#command-input', 'vimeo.com/76979871');
+  const start = button('Load Vimeo player');
+  await start.waitFor();
+  const view = page.locator('.orbit-video');
+  const play = async () => {
+    await start.click();
+    await page.frameLocator('iframe').getByText('Player controls').waitFor();
+    assert.equal(await view.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+  };
+  await play();
+  await button('Close player').click();
+  await start.waitFor();
+  assert.equal(await page.locator('iframe').count(), 0);
+  await play();
+  await page.context().setOffline(true);
+  await view.getByText(/Reconnect to load/).waitFor();
+  assert.equal(await start.isDisabled(), true);
+  await page.context().setOffline(false);
+  await play();
+  const setReader = value => page.evaluate(async enabled => (await import('/src/privacy.js')).setFeature('reader', enabled), value);
+  await setReader(false);
+  await view.getByText(/Reader page fetch is off/).waitFor();
+  assert.equal(await page.locator('iframe').count(), 0);
+  assert.equal(await start.isDisabled(), true);
+  await setReader(true);
+  await play();
+  await button('Back to workspace').click();
+  await page.locator('iframe').waitFor({ state: 'detached' });
+  await button('Resume browser').click();
+  await start.waitFor();
+  assert.deepEqual(frames, Array(4).fill('https://player.vimeo.com/video/76979871?dnt=1'));
+  assert.deepEqual(calls, []);
+});
+
+test('direct video checks the final URL, waits for a click, recovers from a broken stream and plays real frames', async t => {
+  const { page, enter, button } = await launch(t);
+  const url = 'https://example.org/flower';
+  const media = 'https://media.example.org/video.webm';
+  // Create a tiny, deterministic local clip without downloading a test asset.
+  const clip = Buffer.from(await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    const stream = canvas.captureStream(20);
+    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8' });
+    const chunks = [];
+    recorder.ondataavailable = event => chunks.push(event.data);
+    const done = new Promise(resolve => { recorder.onstop = resolve; });
+    recorder.start();
+    for (let frame = 0; frame < 8; frame++) {
+      ctx.fillStyle = frame % 2 ? '#932' : '#453';
+      ctx.fillRect(0, 0, 64, 64);
+      await new Promise(resolve => setTimeout(resolve, 65));
+    }
+    recorder.stop();
+    await done;
+    stream.getTracks().forEach(track => track.stop());
+    return Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()));
+  }));
+  const requests = [];
+  await page.route('**/api/orbit-reader', route => route.fulfill({ json: {
+    url: media, title: '', paragraphs: [], mediaType: 'video/webm', redirected: true,
+  } }));
+  await page.route(media, route => {
+    requests.push(route.request().url());
+    return route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'video/webm',
+      body: requests.length === 1 ? Buffer.from('damaged') : clip });
+  });
+  await enter('#command-input', url);
+  await button('Play video').waitFor();
+  assert.deepEqual(requests, []);
+  assert.equal(await page.locator('.orbit-video video, .orbit-remote iframe').count(), 0);
+  assert.match(await page.locator('.orbit-video-cover').innerText(), /media\.example\.org/);
+  await button('Play video').click();
+  await page.getByText(/The player could not start/).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Open original' }).getAttribute('href'), url);
+  await button('Retry player').click();
+  await page.waitForFunction(() => {
+    const video = document.querySelector('.orbit-video video');
+    return video?.videoWidth === 64 && video.currentTime > 0.1;
+  });
+  assert.equal(await page.locator('.orbit-video video').getAttribute('crossorigin'), 'anonymous');
+  assert.deepEqual(requests, [media, media]);
+  await button('Close player').click();
+  assert.equal(await page.locator('.orbit-video video').count(), 0);
+});
+
 test('site search opens an actual new tab for a blocked home page and protects private input', async t => {
   const { page, enter, button } = await launch(t, '/', {
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,

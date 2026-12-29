@@ -4,6 +4,7 @@ import { BlockList, isIP } from 'node:net';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { Parser } from 'htmlparser2';
 import { publicAddress } from '../src/state.js';
+import { supportedVideoType } from '../src/video.js';
 
 const maxBytes = 1_200_000;
 const maxRedirects = 4;
@@ -62,7 +63,7 @@ function connect(url, peer, signal) {
       hostname: peer.address, family: peer.family, port: 443, servername: url.hostname,
       path: url.pathname + url.search, signal, agent: false, maxHeaderSize: 32768,
       headers: {
-        Host: url.hostname, Accept: 'text/html, application/xhtml+xml, text/plain',
+        Host: url.hostname, Accept: 'text/html, application/xhtml+xml, text/plain, video/webm;q=0.8, video/mp4;q=0.8, video/ogg;q=0.8',
         'Accept-Encoding': 'gzip, deflate, br', 'User-Agent': 'OrbitBrowser/1.0 (public reader; https://orbitcloudbrowser.vercel.app/)',
       },
     }, resolve);
@@ -215,8 +216,13 @@ function decoderFor(encoding) {
 
 async function readDocument(response, signal) {
   const type = String(response.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
-  if (!['text/plain', 'text/html', 'application/xhtml+xml'].includes(type) ||
-      /attachment/i.test(response.headers['content-disposition'] || '')) {
+  const attachment = /attachment/i.test(response.headers['content-disposition'] || '');
+  // Stop after the headers. Reader never proxies or buffers a video. The
+  // browser must still be able to play the file directly with anonymous CORS.
+  if (supportedVideoType(type) && !attachment && !framePolicy(response.headers)) {
+    return { mediaType: type, title: '', paragraphs: [], truncated: false, blockedBy: null };
+  }
+  if (!['text/plain', 'text/html', 'application/xhtml+xml'].includes(type) || attachment) {
     throw new ReaderError(415, 'This file format cannot be displayed in Reader View.', 'format');
   }
   const encoding = String(response.headers['content-encoding'] || 'identity').split(',')[0].trim().toLowerCase();
